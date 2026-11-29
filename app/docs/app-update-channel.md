@@ -1223,12 +1223,19 @@ v31, live channel, 2026-11-13):**
   `dumpsys dbinfo` shows the scoped accountability file open; Partner tab intact with no
   pairing-loss card (detail in ADR #322). Settings → Updates was already reading "You're on
   version 1.1.51, the latest version." The forced fresh check at 16:44–16:45 could not refresh
-  "Last verified update check" because the handset's data connection was failing all network
-  traffic at that moment (logcat: `MyExodusVpn: dns upstream exhausted v4 attempts=3
-  servfail-written=true`, `MyExodusPairUidResolver: FirebaseNetworkException`); the live
-  channel was verified independently from the workstation. **The in-app download of a newer
-  release while the protection VPN is on remains unexercised** (the phone was already on v53)
-  — the next release is its first live exercise (ADR #321 limit 1).
+  "Last verified update check" because the handset's DNS was failing at that moment (logcat:
+  `MyExodusVpn: dns upstream exhausted v4 attempts=3 servfail-written=true`,
+  `MyExodusPairUidResolver: FirebaseNetworkException`); the live channel was verified
+  independently from the workstation. **The same check succeeded at 17:02** on v53: the sheet
+  read "Last verified update check: 0 minutes ago" through the protection VPN, with zero DNS
+  retry logs. The earlier failure was environmental, not the app: the phone had landed on a
+  Wi-Fi extender whose resolver silently stopped answering it while its IP path stayed up (a
+  raw probe with the protection VPN off failed identically, while ICMP to 8.8.8.8 succeeded);
+  a Wi-Fi reconnect moved it to the main router and DNS worked again. The VPN's ADR #318 path
+  behaved as designed (1 s bounded retries across 8.8.8.8 and the network resolver, then fast
+  SERVFAIL). **The in-app download of a newer release while the protection VPN is on remains
+  unexercised** (the phone was already on v53) — the next release is its first live exercise
+  (ADR #321 limit 1).
 - **Restricted settings after a self-update (the 2026-11-18 block, resolved on the X6532
   2026-11-27).** After the in-app replacement the accessibility service was off
   (`enabled_accessibility_services` null, `accessibility_enabled` 0) and switching it on hit
