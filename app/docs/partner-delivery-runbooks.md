@@ -78,6 +78,14 @@ Symptom: the server answers `RECIPIENT_KEY_STALE`, or rows park in `WAITING_FOR_
 - A row whose sealed source is gone (`SourceUnavailable`) cannot mint new bytes; it parks WAITING and a probe only succeeds if the seal becomes readable again.
 - Sustained waiting-age growth on an online pair means the partner never re-registered a key: check their device's foreground enrollment, not the sender.
 
+### Wrong-store bind after an update (false pairing-loss) — fixed v53 (ADR #322)
+
+Symptom (partner phone, 2026-11-28): after updating to v52 the partner side shows the AD-22 "Pairing data was lost" card while the pair is still active on the other side; re-pairing creates no duplicate partner (deterministic pair id) but delivery still stalls; `RECIPIENT_KEY_STALE`/`RECIPIENT_KEY_REVOKED` follow on envelopes to the ceremony key.
+
+Diagnose: compare the partner's `deviceRegistrations` installation ids across days — `ensureInstallation` keeps one row per uid per store, so a changed installation id under the same FCM token proves a second store. A registration created at ceremony time carrying a fallback recipient key and never rotating proves the ceremony's pair key never reached the server. Cause: `provideAccountabilityDatabase` named the Room file without resolving the UID scope; a worker's Hilt graph built it before `MyExodusApp.onCreate` reached `LocalDatabaseMigration.start`, and Room freezes the name at construction (sibling of the 2026-11-10 wipe). v53 calls `start()` in the provider first, mirroring `AppRulesStoreFactory.openInternal`.
+
+Recovery: update both devices to v53; do not uninstall, clear data, or unpair (rules/streaks live in the other scoped stores and are untouched); pair once on v53; keep both apps foreground and online for the key refresh. Events terminally rejected during the stall are not backfilled (ADR #309). No code path adopts the stranded legacy store: its one-time adoption flag has already fired, and the row-count guard refuses an equal count.
+
 ### Migration checkpoint and crash recovery (§13.4)
 
 - Migration runs only when the vault is already open through the normal foreground unlock (`AppRulesStoreFactory.open()` throws `VaultLockedException` while the app-lock gate is closed). A locked vault never migrates; the mailbox document stays unreceipted and retries after unlock.

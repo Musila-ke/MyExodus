@@ -11,6 +11,7 @@ import com.example.myexodus.backup.BackupRestoreMarkStore
 import com.example.myexodus.backup.BackupStaging
 import com.example.myexodus.backup.BackupUploadSessionStore
 import com.example.myexodus.backup.RemoteBackupAnchorStore
+import com.example.myexodus.di.AccountabilityModule
 import java.io.File
 import java.util.Arrays
 import javax.inject.Provider
@@ -298,6 +299,28 @@ class LocalDatabaseMigrationInstrumentedTest {
 
         assertTrue(LocalDatabaseMigration.forgetScope(context, scopeOf(UID).uidHash))
         assertFalse("the journal scope's purge still erases them", legacyAccountabilityFile().exists())
+    }
+
+    /**
+     * 2026-11-28 partner-phone field report: a worker's Hilt graph built the Room store while
+     * the process cache was empty, so Room froze the legacy name and the live pair reported a
+     * false pairing loss. The provider must resolve the persisted scope before naming the file,
+     * exactly like AppRulesStoreFactory.openInternal.
+     */
+    @Test
+    fun accountabilityProviderResolvesTheScopeBeforeNamingTheStore() {
+        assertTrue(LocalDatabaseMigration.migrateForTest(context, UID))
+        LocalDatabaseMigration.resetForTest()
+        assertNull("the race starts from an empty process cache", LocalDatabaseMigration.scopeOrNull())
+
+        AccountabilityModule.provideAccountabilityDatabase(context).close()
+
+        // The provider names the file from this cache immediately after resolving it; an empty
+        // cache here is exactly the legacy-name bind that produced the false pairing loss.
+        assertEquals(
+            LocalDatabaseMigration.uidHash(UID),
+            LocalDatabaseMigration.scopeOrNull()?.uidHash,
+        )
     }
 
     @Test

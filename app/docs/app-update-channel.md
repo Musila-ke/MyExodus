@@ -1204,6 +1204,31 @@ v31, live channel, 2026-11-13):**
   HTTPS check to the live channel ("Last verified update check: 0 minutes ago") — the app's
   own network path works under protection on v52. Screenshots: `/tmp/dev-2*.png` …
   `/tmp/dev-49-recheck.png`.
+- **v53 publication record (2026-11-29).** `artifact-v53` is an immutable prerelease whose
+  asset is `app-release.apk` (uploaded from the original build path); the APK is versionCode
+  53 / 1.1.51, 39,824,254 bytes, SHA-256
+  `b3e8ded9300f4a73d8bb0d539dc4339d1ecf15b6dc75454b6c680e3291c2a29b`, signed by the release
+  identity (certificate SHA-256 `8f881880…854b`). `policy-000027` (sequence 27, OFFER
+  53/1.1.51, rollout 100, cohort salt `aca7ddb0ba924f829bf63f317846dde6`) is the latest
+  non-prerelease; the live envelope SHA-256 is
+  `c386ffeffe5d0eb4ec77f3b8db7bd704570817ac7cc0267210f30e022e2eafbf` (byte-identical to the
+  signed envelope; `/releases/latest/download/update-manifest.json` redirects to
+  policy-000027), and the pinned APK downloads anonymously byte-exact (39,824,254 bytes,
+  digest above). Publisher state after publication:
+  `{"highestPolicySequence": 27, "highestVersionCode": 53}`. Release notes carry the
+  pairing-loss fix and the one-pairing recovery instruction (ADR #322).
+- **v53 device leg (physical X6532, 2026-11-29, release build).** v53 was installed by
+  `adb install -r` over v52 at 16:35:16 (`firstInstallTime` 2026-11-15 17:13:06 preserved; this
+  leg did not exercise the in-app transfer). Post-install: no FATAL/VaultLockedException;
+  `dumpsys dbinfo` shows the scoped accountability file open; Partner tab intact with no
+  pairing-loss card (detail in ADR #322). Settings → Updates was already reading "You're on
+  version 1.1.51, the latest version." The forced fresh check at 16:44–16:45 could not refresh
+  "Last verified update check" because the handset's data connection was failing all network
+  traffic at that moment (logcat: `MyExodusVpn: dns upstream exhausted v4 attempts=3
+  servfail-written=true`, `MyExodusPairUidResolver: FirebaseNetworkException`); the live
+  channel was verified independently from the workstation. **The in-app download of a newer
+  release while the protection VPN is on remains unexercised** (the phone was already on v53)
+  — the next release is its first live exercise (ADR #321 limit 1).
 - **Restricted settings after a self-update (the 2026-11-18 block, resolved on the X6532
   2026-11-27).** After the in-app replacement the accessibility service was off
   (`enabled_accessibility_services` null, `accessibility_enabled` 0) and switching it on hit

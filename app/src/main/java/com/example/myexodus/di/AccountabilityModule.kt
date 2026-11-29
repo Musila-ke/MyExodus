@@ -132,15 +132,21 @@ object AccountabilityModule {
     /** 30-day retention holds few rows: 100 makes the live-rule fold exact. */
     private const val RULE_FEED_LIMIT = 100
 
+    /** The scope guard mirrors [AppRulesStoreFactory.openInternal]: a worker's graph can build
+     *  this provider before MyExodusApp.onCreate reaches LocalDatabaseMigration.start, and Room
+     *  freezes the name at construction — an empty process cache binds the legacy store and the
+     *  live pair reports a false pairing-loss (2026-11-28, partner phone). */
     @Provides @Singleton
-    fun provideAccountabilityDatabase(@ApplicationContext context: Context): AccountabilityDatabase =
-        Room.databaseBuilder(
+    fun provideAccountabilityDatabase(@ApplicationContext context: Context): AccountabilityDatabase {
+        LocalDatabaseMigration.start(context)
+        return Room.databaseBuilder(
             context,
             AccountabilityDatabase::class.java,
             LocalDatabaseMigration.accountabilityDbName(context),
         )
             .addMigrations(*AccountabilityDatabase.ALL_MIGRATIONS)
             .build()
+    }
 
     @Provides
     fun provideChainEventDao(db: AccountabilityDatabase): ChainEventDao = db.chainEventDao()
