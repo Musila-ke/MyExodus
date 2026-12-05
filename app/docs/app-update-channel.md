@@ -1236,6 +1236,33 @@ v31, live channel, 2026-11-13):**
   SERVFAIL). **The in-app download of a newer release while the protection VPN is on remains
   unexercised** (the phone was already on v53) — the next release is its first live exercise
   (ADR #321 limit 1).
+- **v54 publication record (2026-12-05).** `:app:assembleRelease` with
+  `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases` built `versionCode=54`,
+  `versionName=1.1.52`, `minSdk 26`, `targetSdk 36`, 39,843,562 bytes, SHA-256
+  `0192c9f066a846d59ba70ed977ccfa6ef9e0e34d42858518f373697d268c1427`, signed by the release
+  identity (`apksigner verify --print-certs`, certificate SHA-256 `8f881880…854b`), with the
+  pinned repository string present in the packaged dex. `artifact-v54` is an immutable
+  prerelease whose asset is `app-release.apk` (uploaded from the original build path); the
+  GitHub asset digest equals the local SHA-256. `policy-000028` (sequence 28, OFFER
+  54/1.1.52, rollout 100, cohort salt `6a6d2c71f59fb08ad39ca03984ec8247`) is the latest
+  non-prerelease; the live envelope SHA-256 is
+  `8a04de356e7c5a37d22bcfdd50e59c8d485a36206486842728ed188533e4b06f` (byte-identical to the
+  signed envelope, with no CDN lag observed), and the pinned APK downloads anonymously
+  byte-exact (39,843,562 bytes, digest above). Publisher state after publication:
+  `{"highestPolicySequence": 28, "highestVersionCode": 54}`; `UpdatePolicyTest` passed against
+  the shipping tree. Release notes carry the support report, the off-vs-not-running
+  accessibility copy split, and the corrupt-ledger recovery.
+- **v54 device leg (physical X6532, 2026-12-05, release build).** v54 was installed by
+  `adb install -r` over the unreleased v53-branded build at 18:35:30 (`firstInstallTime`
+  2026-11-15 17:13:06 preserved; this leg did not exercise the in-app transfer). Post-install:
+  the one-time notice read "MyExodus is now on version 1.1.52"; no FATAL/VaultLockedException;
+  Settings → About "Version 1.1.52"; Settings → Updates ran a fresh check against
+  policy-000028 through the protection VPN — "You're on version 1.1.52, the latest version",
+  "Last verified update check: 0 minutes ago"; the Partner tab stayed intact ("Ceo Arsene ·
+  Since Nov 29, 2026 · Shared activity is verified", no pairing-loss card).
+  `accelerometer_rotation=0` verified after the injected input (`scripts/rotation-guard.sh`).
+  The phone already ran v54 at publication, so the first live in-app transfer of a newer
+  release under the protection VPN remains unexercised (ADR #321 limit 1).
 - **Restricted settings after a self-update (the 2026-11-18 block, resolved on the X6532
   2026-11-27).** After the in-app replacement the accessibility service was off
   (`enabled_accessibility_services` null, `accessibility_enabled` 0) and switching it on hit
