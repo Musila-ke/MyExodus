@@ -69,6 +69,27 @@ labels, rule targets, cap messages, durations or limits — the reason codes abo
 entire payload. Both seams are defaulted constructor params, so unwired construction
 (tests, harnesses) emits nothing and telemetry can never throw into a write.
 
+### 1b. Local diagnostics ledger (task #13, owner direction 2026-12-05)
+
+`telemetry/DiagnosticsRecorder` is the on-device complement to the Crashlytics rails: a
+bounded local ledger (500 entries, 30-day retention) covering **every** feature area —
+VPN, App Lock, backup, partner sync/pairing, plans, recovery, updates, accessibility,
+permissions, database, notifications, SOS, blocking, domain usage, widget, account,
+streaks. Each `record(area, code, detail)` also forwards to the same
+`CrashReporting.featureOutcome` rail as `diag/<area>`, so the opt-in remote path and the
+opt-out local path carry identical rows. Codes/details are closed-vocabulary tokens
+(Decision 12: never labels, names, targets, or user text; charset `[A-Za-z0-9_.:+-]`,
+64-char cap). Settings → Support report (`ui/settings/SupportReportScreen.kt`) previews
+`exportText()` and shares it as plain text through the system sheet — the owner-runbook
+replacement for logcat on a device that cannot be plugged in. Instrumentation is
+transition-gated (flip guards, one row per outage) so the ledger cannot cycle itself out
+inside its retention window. The complete per-area site/code checklist — the owner-requested
+list — is `diagnostics-coverage.md`; keep it in sync when adding a record site.
+
+The accessibility cause block (#324) records its own rows here: `ACCESSIBILITY/cause_off` /
+`cause_down` at snapshot time and `PERMISSIONS/gap_raised_<capability>` (detail = cause) at
+every partner gap raise.
+
 ## 2. Server-side rails (code, done — queryable, console charts pending)
 
 | §14 metric | Rail | Query shape |

@@ -11,6 +11,8 @@ import com.example.myexodus.applock.crypto.VaultSecretBundleCodec
 import com.example.myexodus.data.db.ActivityLogStore
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.VaultLockedException
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.MessageDigest
 import java.util.Arrays
@@ -61,6 +63,7 @@ class AppLockController @Inject constructor(
     private val rulesStoreFactory: AppRulesStoreFactory,
     private val activityLogStore: ActivityLogStore,
     private val reset: VaultRecoveryReset,
+    private val diagnostics: DiagnosticsRecorder,
 ) {
 
     private val mutex = Mutex()
@@ -100,6 +103,7 @@ class AppLockController @Inject constructor(
         // verified open refuses to recreate it under the vault and lands in recovery.
         if (!withContext(Dispatchers.IO) { activityLogStore.open() }) {
             Log.w(TAG, "App Lock enrollment refused: activity log unavailable")
+            diagnostics.record(DiagnosticArea.APP_LOCK, "enroll_refused", "activity_log_unavailable")
             coordinator.concludeAttempt(AppLockState.DISABLED)
             return AppLockResult.Failed(AppLockFailure.Unavailable)
         }
@@ -111,6 +115,7 @@ class AppLockController @Inject constructor(
             when (val outcome = migration.enroll(quiesce = ::quiesce, authorize = authorize)) {
                 VaultMigrationOutcome.Done -> {
                     // §6.1 step 7: close and show LOCKED; step 8 verifies on the next unlock.
+                    diagnostics.record(DiagnosticArea.APP_LOCK, "enroll_ok")
                     coordinator.concludeAttempt(AppLockState.LOCKED)
                     AppLockResult.Done
                 }
@@ -120,6 +125,7 @@ class AppLockController @Inject constructor(
                 }
                 is VaultMigrationOutcome.Failed -> {
                     Log.w(TAG, "App Lock enrollment failed: ${outcome.reason}")
+                    diagnostics.record(DiagnosticArea.APP_LOCK, "enroll_failed", outcome.reason)
                     val next =
                         if (statusStore.isFeatureEnabled()) AppLockState.LOCKED else AppLockState.DISABLED
                     coordinator.concludeAttempt(next)
@@ -201,6 +207,7 @@ class AppLockController @Inject constructor(
             VaultEnvelope.parse(encoded)
         } catch (e: VaultEnvelopeException) {
             Log.e(TAG, "Disable: vault envelope unreadable", e)
+            diagnostics.record(DiagnosticArea.APP_LOCK, "disable_refused", "envelope_unreadable")
             return AppLockResult.RecoveryRequired
         }
         val cipher = try {
@@ -221,6 +228,7 @@ class AppLockController @Inject constructor(
             coordinator.concludeAttempt(AppLockState.LOCKED)
             wipeSession()
             Log.e(TAG, "Disable: envelope plaintext does not match the live session")
+            diagnostics.record(DiagnosticArea.APP_LOCK, "disable_failed", "plaintext_mismatch")
             return AppLockResult.Failed(AppLockFailure.Unavailable)
         }
         coordinator.publish(AppLockState.DISABLING)
@@ -229,12 +237,14 @@ class AppLockController @Inject constructor(
             zero(snapshot)
             when (outcome) {
                 VaultMigrationOutcome.Done -> {
+                    diagnostics.record(DiagnosticArea.APP_LOCK, "disable_ok")
                     coordinator.publishDisabled()
                     reopenUnderLegacyKeys()
                     AppLockResult.Done
                 }
                 is VaultMigrationOutcome.Failed -> {
                     Log.w(TAG, "App Lock disable rolled back: ${outcome.reason}")
+                    diagnostics.record(DiagnosticArea.APP_LOCK, "disable_failed", outcome.reason)
                     coordinator.concludeAttempt(AppLockState.LOCKED)
                     wipeSession()
                     AppLockResult.Failed(AppLockFailure.Unavailable)
@@ -274,6 +284,7 @@ class AppLockController @Inject constructor(
                 reset.erase()
             } catch (e: Exception) {
                 Log.e(TAG, "App Lock reset failed; recovery evidence kept", e)
+                diagnostics.record(DiagnosticArea.APP_LOCK, "reset_failed", e.javaClass.simpleName)
                 return@withContext AppLockResult.Failed(AppLockFailure.Unavailable)
             }
             statusStore.commitDisabled()
@@ -380,6 +391,7 @@ class AppLockController @Inject constructor(
     private suspend fun failRecovery(attempt: Long, reason: String): AppLockResult {
         if (!coordinator.isAttemptCurrent(attempt)) return abandon()
         Log.e(TAG, "App Lock recovery required: $reason")
+        diagnostics.record(DiagnosticArea.APP_LOCK, "unlock_failed", reason)
         withContext(NonCancellable) {
             wipeSession()
             coordinator.concludeAttempt(AppLockState.RECOVERY_REQUIRED)

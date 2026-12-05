@@ -2,6 +2,8 @@ package com.example.myexodus.update
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -11,7 +13,12 @@ import java.time.Instant
  * protection data. Only the user-initiated copy action leaves the app.
  */
 internal class UpdateDiagnostics(context: Context) {
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** The same event also lands in the shared support ledger (owner 2026-12-05); the
+     *  updater's own pane keeps the numbers the closed-vocabulary detail has no room for. */
+    private val ledger by lazy { diagnosticsRecorderOrNull(appContext) }
 
     fun record(
         code: String,
@@ -38,6 +45,17 @@ internal class UpdateDiagnostics(context: Context) {
             },
         )
         prefs.edit { putString(KEY_ENTRIES, bounded(entries, nowMs).toString()) }
+        ledger?.record(
+            DiagnosticArea.UPDATE,
+            code,
+            listOfNotNull(
+                policySequence?.let { "seq:$it" },
+                mode,
+                versionCode?.let { "ver:$it" },
+                bytes?.let { "bytes:$it" },
+                installerStatus,
+            ).joinToString("_").takeIf { it.isNotEmpty() },
+        )
     }
 
     fun summary(): String {

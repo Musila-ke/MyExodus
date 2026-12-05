@@ -93,6 +93,22 @@ enum class MonitoringCapability(val wire: String) {
     }
 }
 
+/**
+ * Closed cause vocabulary for a missing ACCESSIBILITY grant (v4, owner direction 2026-12-05):
+ * the platform grant was absent when the snapshot was taken, or the service was unbound past
+ * the settle window while the grant remained — a restart/crash, not a setting. A v3 body
+ * states no cause and the receiver must fall back to the grant-agnostic copy.
+ */
+enum class AccessibilityGapCause(val wire: String) {
+    GRANT_OFF("OFF"),
+    SERVICE_DOWN("DOWN"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): AccessibilityGapCause? = entries.firstOrNull { it.wire == value }
+    }
+}
+
 /** Coarse outbox age for a monitoring snapshot — a bucket, never a raw timestamp delta. */
 enum class OutboxAgeBucket(val wire: String) {
     UNDER_1H("UNDER_1H"),
@@ -232,6 +248,8 @@ data class AccountabilityEvent(
     val ruleIdentity: RuleIdentity? = null,
     /** Grants held when the snapshot was taken; null on pre-v3 bodies. */
     val capabilities: Set<MonitoringCapability>? = null,
+    /** Why ACCESSIBILITY is missing; null on pre-v4 bodies and whenever the grant is held. */
+    val accessibilityCause: AccessibilityGapCause? = null,
     /** The body version this event encodes as; decode sets it to what arrived. */
     val schemaVersion: Int = AccountabilityEventWire.SCHEMA_VERSION,
 ) {
@@ -249,8 +267,18 @@ data class AccountabilityEvent(
             require((schemaVersion >= 3) == (capabilities != null)) {
                 "capabilities ride only on v3 monitoring bodies"
             }
+            require((schemaVersion >= 4) == (accessibilityCause != null)) {
+                "the accessibility cause rides only on v4 monitoring bodies"
+            }
+            if (accessibilityCause != null) {
+                require(
+                    capabilities != null &&
+                        MonitoringCapability.ACCESSIBILITY !in capabilities,
+                ) { "a cause is stated only for a missing accessibility grant" }
+            }
         } else {
             require(capabilities == null) { "only monitoring snapshots carry capabilities" }
+            require(accessibilityCause == null) { "only monitoring snapshots carry a cause" }
         }
         when (kind) {
             AccountabilityEventKind.ACCOUNTABILITY_EVENT -> require(
@@ -305,12 +333,18 @@ data class AccountabilityEvent(
 object AccountabilityEventWire {
 
     /** v2 adds the bounded [RuleIdentity] to RULE_CONTROL (owner mandate 2026-10-31); v3 adds
-     *  the held-grant set to MONITORING_STATUS (owner directive 2026-11-10). Older versions
-     *  still decode so a queued pre-upgrade journal row is never stranded. */
-    const val SCHEMA_VERSION = 3
+     *  the held-grant set to MONITORING_STATUS (owner directive 2026-11-10); v4 adds the
+     *  missing-accessibility cause (owner direction 2026-12-05). Older versions still decode
+     *  so a queued pre-upgrade journal row is never stranded, and a snapshot with nothing to
+     *  explain still encodes as v3 so older receivers keep decoding it. */
+    const val SCHEMA_VERSION = 4
 
     /** Hard body bound. Relay ciphertext ceiling is 4096 bytes; this leaves ample envelope room. */
     const val MAX_BODY_BYTES = 512
+
+    /** Accountability, gap, and rule-control bodies gained nothing in v4, so they keep encoding
+     *  at 3 — a v3 receiver in the mixed-version window still accepts them. */
+    private const val NON_MONITORING_SCHEMA_VERSION = 3
 
     private val EVENT_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -332,12 +366,13 @@ object AccountabilityEventWire {
     private const val K_RULE_ITEMS = "cnt"
     private const val K_RULE_BATCH = "bat"
     private const val K_CAPABILITIES = "caps"
+    private const val K_ACCESS_CAUSE = "ac"
 
     private val ALL_KEYS = setOf(
         K_VERSION, K_EVENT_ID, K_SEQUENCE, K_KIND, K_CATEGORY, K_TIME,
         K_MONITORING_STATE, K_OUTBOX_AGE, K_LATEST_SEQUENCE, K_MISSING_START, K_MISSING_END,
         K_RULE_ID, K_RULE_CHANGE, K_RULE_LABEL, K_RULE_TARGET, K_RULE_ITEMS, K_RULE_BATCH,
-        K_CAPABILITIES,
+        K_CAPABILITIES, K_ACCESS_CAUSE,
     )
 
     private val WHITESPACE = Regex("\\s+")
@@ -372,7 +407,10 @@ object AccountabilityEventWire {
         require(category.kind == AccountabilityEventKind.ACCOUNTABILITY_EVENT) {
             "not an accountability category"
         }
-        return AccountabilityEvent(eventId, sequence, category, minuteOf(occurredAtMillis))
+        return AccountabilityEvent(
+            eventId, sequence, category, minuteOf(occurredAtMillis),
+            schemaVersion = NON_MONITORING_SCHEMA_VERSION,
+        )
     }
 
     fun monitoring(
@@ -384,9 +422,15 @@ object AccountabilityEventWire {
         outboxAge: OutboxAgeBucket,
         latestSequence: Long,
         capabilities: Set<MonitoringCapability>? = null,
+        accessibilityCause: AccessibilityGapCause? = null,
         // A snapshot that cannot state its grants degrades to v2 — it must never encode as a
-        // v3 body claiming an empty set.
-        schemaVersion: Int = if (capabilities == null) 2 else SCHEMA_VERSION,
+        // v3 body claiming an empty set. Nothing to explain stays v3 so older receivers keep
+        // decoding; only a stated cause needs v4.
+        schemaVersion: Int = when {
+            capabilities == null -> 2
+            accessibilityCause == null -> 3
+            else -> SCHEMA_VERSION
+        },
     ): AccountabilityEvent {
         require(category.kind == AccountabilityEventKind.MONITORING_STATUS) {
             "not a monitoring category"
@@ -400,6 +444,7 @@ object AccountabilityEventWire {
             outboxAgeBucket = outboxAge,
             latestRelationshipSequence = latestSequence,
             capabilities = capabilities,
+            accessibilityCause = accessibilityCause,
             schemaVersion = schemaVersion,
         )
     }
@@ -419,6 +464,7 @@ object AccountabilityEventWire {
         ruleId = ruleId,
         ruleChange = change,
         ruleIdentity = identity,
+        schemaVersion = NON_MONITORING_SCHEMA_VERSION,
     )
 
     fun gap(
@@ -434,6 +480,7 @@ object AccountabilityEventWire {
         occurredAtMinute = minuteOf(occurredAtMillis),
         missingSequenceStart = missingStart,
         missingSequenceEnd = missingEnd,
+        schemaVersion = NON_MONITORING_SCHEMA_VERSION,
     )
 
     fun encode(event: AccountabilityEvent): ByteArray {
@@ -452,6 +499,9 @@ object AccountabilityEventWire {
         event.missingSequenceEnd?.let { entries += K_MISSING_END to CanonicalCbor.int(it) }
         event.capabilities?.let {
             entries += K_CAPABILITIES to CanonicalCbor.text(MonitoringCapability.encodeSet(it))
+        }
+        event.accessibilityCause?.let {
+            entries += K_ACCESS_CAUSE to CanonicalCbor.text(it.wire)
         }
         event.ruleId?.let { entries += K_RULE_ID to CanonicalCbor.text(it.toString()) }
         event.ruleChange?.let { entries += K_RULE_CHANGE to CanonicalCbor.text(it.wire) }
@@ -538,6 +588,13 @@ object AccountabilityEventWire {
         } else {
             null
         }
+        val accessibilityCause = if (keys.contains(K_ACCESS_CAUSE)) {
+            if (version < 4L) return null
+            map.textOrNull(K_ACCESS_CAUSE)
+                ?.let(AccessibilityGapCause::fromWire) ?: return null
+        } else {
+            null
+        }
         val identityKeys = setOf(K_RULE_LABEL, K_RULE_TARGET, K_RULE_ITEMS, K_RULE_BATCH)
         val ruleIdentity = if (keys.any(identityKeys::contains)) {
             if (version < 2L) return null
@@ -573,6 +630,7 @@ object AccountabilityEventWire {
                         ),
                     )
                     if (version >= 3L) add(K_CAPABILITIES)
+                    if (version >= 4L) add(K_ACCESS_CAUSE)
                 }
             }
 
@@ -623,6 +681,7 @@ object AccountabilityEventWire {
                 ruleChange = ruleChange,
                 ruleIdentity = ruleIdentity,
                 capabilities = capabilities,
+                accessibilityCause = accessibilityCause,
                 schemaVersion = version.toInt(),
             ).takeIf { it.kind == kind }
         } catch (e: IllegalArgumentException) {

@@ -111,7 +111,7 @@ import com.example.myexodus.domainusage.RuleUsageDao
         PartnerActivityAlert::class,
         RemoteBackupAnchor::class,
     ],
-    version = 33,
+    version = 34,
     exportSchema = true,
 )
 abstract class AppRulesStore : RoomDatabase() {

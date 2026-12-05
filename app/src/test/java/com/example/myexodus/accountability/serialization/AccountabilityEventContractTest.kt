@@ -47,12 +47,14 @@ class AccountabilityEventContractTest {
     private fun raw(vararg entries: Pair<String, CBORObject>): ByteArray =
         CanonicalCbor.encodeMap(entries.toList())
 
+    /** A v3 baseline body: every kind assembled here was valid at 3, so a test that mutates
+     *  one field is exercising that field, not a stale version rule. */
     private fun validEntries(
         kind: AccountabilityEventKind,
         category: AccountabilityEventCategory,
     ): MutableList<Pair<String, CBORObject>> {
         val entries = mutableListOf<Pair<String, CBORObject>>(
-            "v" to CanonicalCbor.int(AccountabilityEventWire.SCHEMA_VERSION.toLong()),
+            "v" to CanonicalCbor.int(3L),
             "id" to CanonicalCbor.text(id),
             "s" to CanonicalCbor.int(7),
             "k" to CanonicalCbor.text(kind.wire),
@@ -377,6 +379,141 @@ class AccountabilityEventContractTest {
                     *validEntries(AccountabilityEventKind.ACCOUNTABILITY_EVENT, AccountabilityEventCategory.BLOCKED_APP_ATTEMPT)
                         .toTypedArray(),
                     "caps" to CanonicalCbor.text("A11Y"),
+                ),
+            ),
+        )
+    }
+
+    /** v4 states why ACCESSIBILITY is missing; the cause is closed to one missing grant. */
+    @Test
+    fun accessibilityCauseRidesOnlyOnV4MonitoringBodies() {
+        val lost = AccountabilityEventWire.monitoring(
+            eventId = id,
+            sequence = 7,
+            category = AccountabilityEventCategory.MONITORING_PERMISSION_CHANGED,
+            occurredAtMillis = now,
+            state = MonitoringState.DEGRADED,
+            outboxAge = OutboxAgeBucket.UNDER_1H,
+            latestSequence = 9,
+            capabilities = setOf(MonitoringCapability.USAGE_ACCESS),
+            accessibilityCause = AccessibilityGapCause.GRANT_OFF,
+        )
+        assertEquals(4, lost.schemaVersion)
+        assertEquals(
+            lost,
+            AccountabilityEventWire.decodeOrNull(AccountabilityEventWire.encode(lost)),
+        )
+        assertEquals(
+            AccessibilityGapCause.SERVICE_DOWN,
+            AccountabilityEventWire.decodeOrNull(
+                AccountabilityEventWire.encode(
+                    lost.copy(accessibilityCause = AccessibilityGapCause.SERVICE_DOWN),
+                ),
+            )?.accessibilityCause,
+        )
+
+        val entries = validEntries(
+            AccountabilityEventKind.MONITORING_STATUS,
+            AccountabilityEventCategory.DEVICE_STATUS_CHANGED,
+        ).map { if (it.first == "v") "v" to CanonicalCbor.int(4L) else it }
+            .map {
+                if (it.first == "caps") {
+                    "caps" to CanonicalCbor.text(
+                        MonitoringCapability.encodeSet(setOf(MonitoringCapability.USAGE_ACCESS)),
+                    )
+                } else {
+                    it
+                }
+            }
+        val withCause = entries + ("ac" to CanonicalCbor.text(AccessibilityGapCause.GRANT_OFF.wire))
+        assertNotNull(
+            "a v4 monitoring body stating a cause is valid",
+            AccountabilityEventWire.decodeOrNull(raw(*withCause.toTypedArray())),
+        )
+        assertNull(
+            "a v4 monitoring body must state its cause",
+            AccountabilityEventWire.decodeOrNull(raw(*entries.toTypedArray())),
+        )
+        assertNull(
+            "a cause before v4 is outside the contract",
+            AccountabilityEventWire.decodeOrNull(
+                raw(
+                    *validEntries(
+                        AccountabilityEventKind.MONITORING_STATUS,
+                        AccountabilityEventCategory.DEVICE_STATUS_CHANGED,
+                    ).map {
+                        if (it.first == "caps") {
+                            "caps" to CanonicalCbor.text(
+                                MonitoringCapability.encodeSet(setOf(MonitoringCapability.USAGE_ACCESS)),
+                            )
+                        } else {
+                            it
+                        }
+                    }.toTypedArray(),
+                    "ac" to CanonicalCbor.text(AccessibilityGapCause.GRANT_OFF.wire),
+                ),
+            ),
+        )
+        assertNull(
+            "an unknown cause token poisons the body",
+            AccountabilityEventWire.decodeOrNull(
+                raw(*entries.toTypedArray(), "ac" to CanonicalCbor.text("PANIC")),
+            ),
+        )
+        assertNull(
+            "a cause is stated only while the grant is missing",
+            AccountabilityEventWire.decodeOrNull(
+                raw(
+                    *(withCause.map {
+                        if (it.first == "caps") {
+                            "caps" to CanonicalCbor.text(
+                                MonitoringCapability.encodeSet(
+                                    setOf(MonitoringCapability.ACCESSIBILITY),
+                                ),
+                            )
+                        } else {
+                            it
+                        }
+                    }).toTypedArray(),
+                ),
+            ),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            AccountabilityEventWire.monitoring(
+                eventId = id,
+                sequence = 7,
+                category = AccountabilityEventCategory.MONITORING_PERMISSION_CHANGED,
+                occurredAtMillis = now,
+                state = MonitoringState.ACTIVE,
+                outboxAge = OutboxAgeBucket.UNDER_1H,
+                latestSequence = 9,
+                capabilities = setOf(MonitoringCapability.ACCESSIBILITY),
+                accessibilityCause = AccessibilityGapCause.GRANT_OFF,
+            )
+        }
+        assertThrows(
+            "a cause cannot ride a snapshot that states no grants",
+            IllegalArgumentException::class.java,
+        ) {
+            AccountabilityEventWire.monitoring(
+                eventId = id,
+                sequence = 7,
+                category = AccountabilityEventCategory.DEVICE_STATUS_CHANGED,
+                occurredAtMillis = now,
+                state = MonitoringState.DEGRADED,
+                outboxAge = OutboxAgeBucket.UNDER_1H,
+                latestSequence = 9,
+                capabilities = null,
+                accessibilityCause = AccessibilityGapCause.GRANT_OFF,
+            )
+        }
+        assertNull(
+            "only monitoring snapshots carry a cause",
+            AccountabilityEventWire.decodeOrNull(
+                raw(
+                    *validEntries(AccountabilityEventKind.ACCOUNTABILITY_EVENT, AccountabilityEventCategory.BLOCKED_APP_ATTEMPT)
+                        .toTypedArray(),
+                    "ac" to CanonicalCbor.text(AccessibilityGapCause.GRANT_OFF.wire),
                 ),
             ),
         )

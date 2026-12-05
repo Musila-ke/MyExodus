@@ -14,6 +14,7 @@ import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.entity.UsageLedgerKind
 import com.example.myexodus.data.db.entity.UsageLedgerSource
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,10 @@ class UsageDiagnosticsRecorderTest {
         val dispatcher = Dispatchers.IO.limitedParallelism(1)
         ledger = UsageLedgerRepository(factory, dispatcher, CrashReporting(context))
         state = AccountingDiagnosticsState(context)
-        recorder = UsageDiagnosticsRecorder(ledger, state, CrashReporting(context))
+        recorder = UsageDiagnosticsRecorder(
+            ledger, state, CrashReporting(context),
+            DiagnosticsRecorder(context, CrashReporting(context)),
+        )
     }
 
     @After

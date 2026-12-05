@@ -32,6 +32,8 @@ import com.example.myexodus.backup.RestorePreview
 import com.example.myexodus.backup.RestoreProgress
 import com.example.myexodus.backup.RestoreSummary
 import com.example.myexodus.backup.WrappedKey
+import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.ui.home.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
@@ -237,6 +239,10 @@ class BackupKeyViewModelTest {
             deviceKey = BackupAbk.None,
             ioDispatcher = mainDispatcherRule.testDispatcher,
             workDispatcher = mainDispatcherRule.testDispatcher,
+            diagnostics = DiagnosticsRecorder(
+                context,
+                CrashReporting(context),
+            ),
         )
         pumpUntil { vm.status.value !is BackupKeyViewModel.Status.Loading }
         return vm

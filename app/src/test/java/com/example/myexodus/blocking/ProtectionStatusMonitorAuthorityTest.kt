@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.test.core.app.ApplicationProvider
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import org.junit.After
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertEquals
@@ -35,6 +36,7 @@ class ProtectionStatusMonitorAuthorityTest {
             appContext = context,
             store = ProtectionStatusStore(context),
             crashReporting = CrashReporting(context),
+            diagnostics = DiagnosticsRecorder(context, CrashReporting(context)),
         )
     }
 

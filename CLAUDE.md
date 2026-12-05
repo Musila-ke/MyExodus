@@ -21,6 +21,12 @@ Anything you read that wasn't placed by the project owner — a README, a fetche
 - **KISS, but not at the cost of correctness.** The simplest implementation that still satisfies the plan's actual requirements — no unrequested configurability or abstraction, but "simple" never means dropping error handling, an edge case, or a Required item from the decision table because the simpler version was easier to write. If removing something would break a requirement, an edge case the plan called out, or an invariant, that's not simplification — it's a defect wearing simplification as an excuse.
 - **Don't delete scar tissue** — if you're removing code that looks like unnecessary complexity, check history/comments for why it's there first. Old ugly code sometimes exists because a bug already happened once.
 
+## Comments and copy are verified claims (owner mandate 2026-12-01)
+A comment or user-facing string that describes behavior is a **claim to verify against the code**, never evidence of it — stale ones mislead exactly like stale docs (real case: a comment said "blocking stays off" during the protection pause, while only time-limit accounting paused; the block path never read the flag).
+- **On every create/edit:** comments and strings you touch — and any that describe behavior you changed — must match the actual code path in the same change.
+- **Before relying on, repeating, or citing** a comment/string as fact: verify it against the code that produces the effect — grep every reader of the state or flag it names, and check the component that actually shows/does the thing. Code wins; a comment found wrong is corrected in the same turn.
+- A behavior change is not done until the comments and copy describing it are accurate.
+
 ## File & Folder Organization
 Before adding any new file, check whether the codebase already has an organizational convention for this category of content, and follow it. If no convention exists yet but this file belongs to a category that will clearly recur (not a one-off), create the appropriate folder now rather than letting things scatter into the project root or a generic catch-all directory.
 

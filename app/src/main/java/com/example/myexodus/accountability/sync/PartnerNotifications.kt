@@ -13,6 +13,7 @@ import com.example.myexodus.MainActivity
 import com.example.myexodus.R
 import com.example.myexodus.accountability.delivery.PartnerRegistrationBlock
 import com.example.myexodus.accountability.enrollment.EnrollmentRecord
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.ActivityStateAfter
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.serialization.MonitoringCapability
@@ -433,12 +434,13 @@ object PartnerNotifications {
         pairId: String,
         partnerName: String,
         lost: Map<MonitoringCapability, List<String>>,
+        accessibilityCause: AccessibilityGapCause? = null,
     ) {
         if (lost.isEmpty()) return
         val body = lost.entries.joinToString("\n") { (capability, rules) ->
             context.getString(
                 R.string.partner_permission_lost_line,
-                context.getString(capability.effectRes()),
+                context.getString(capability.effectRes(accessibilityCause)),
                 ruleNames(context, rules),
             )
         }
@@ -460,8 +462,13 @@ object PartnerNotifications {
         )
     }
 
-    private fun MonitoringCapability.effectRes(): Int = when (this) {
-        MonitoringCapability.ACCESSIBILITY -> R.string.partner_permission_lost_accessibility
+    private fun MonitoringCapability.effectRes(cause: AccessibilityGapCause?): Int = when (this) {
+        // The neutral line is true either way (revoking the grant also unbinds the service);
+        // the sender's stated cause only sharpens it when the toggle itself is off.
+        MonitoringCapability.ACCESSIBILITY -> when (cause) {
+            AccessibilityGapCause.GRANT_OFF -> R.string.partner_permission_lost_accessibility_off
+            else -> R.string.partner_permission_lost_accessibility
+        }
         MonitoringCapability.USAGE_ACCESS -> R.string.partner_permission_lost_usage
         MonitoringCapability.OVERLAY -> R.string.partner_permission_lost_overlay
         MonitoringCapability.WEBSITE_FILTER -> R.string.partner_permission_lost_vpn

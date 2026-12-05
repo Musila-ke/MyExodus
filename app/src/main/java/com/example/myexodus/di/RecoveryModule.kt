@@ -3,6 +3,7 @@ package com.example.myexodus.di
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.recovery.RecoveryPlanRepository
 import com.example.myexodus.recovery.RecoverySessionRepository
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -17,7 +18,8 @@ object RecoveryModule {
     @Provides @Singleton
     fun provideRecoverySessionRepository(
         storeFactory: AppRulesStoreFactory,
-    ): RecoverySessionRepository = RecoverySessionRepository(storeFactory)
+        diagnostics: DiagnosticsRecorder,
+    ): RecoverySessionRepository = RecoverySessionRepository(storeFactory, diagnostics)
 
     @Provides @Singleton
     fun provideRecoveryPlanRepository(

@@ -1,6 +1,7 @@
 package com.example.myexodus.accountability.monitoring
 
 import android.util.Log
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.AccountabilityEventCategory
 import com.example.myexodus.accountability.serialization.AccountabilityEventWire
 import com.example.myexodus.accountability.serialization.MonitoringCapability
@@ -13,6 +14,8 @@ import com.example.myexodus.data.db.AppRulesStore
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.data.db.entity.hasLiveWebsiteRule
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -61,12 +64,18 @@ class MonitoringSnapshotRecorder(
     private val liveness: () -> MonitoringLiveness,
     /** Grants held right now; null when any probe failed (the snapshot then claims nothing). */
     private val capabilities: () -> Set<MonitoringCapability>?,
+    /** Why ACCESSIBILITY is missing, when it just dropped; null when unverifiable or held. */
+    private val accessibilityCause: () -> AccessibilityGapCause?,
+    private val diagnostics: DiagnosticsRecorder,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
 
     /** Last observed grant set — the change-detection base (guarded by [mutex]). */
     private var lastCapabilities: Set<MonitoringCapability>? = null
+
+    /** Last reading was a failed capability probe; the ledger records the flip, not ticks. */
+    private var lastProbeFailed = false
 
     /** True when a journal row was written. */
     suspend fun record(force: Boolean = false): Boolean = mutex.withLock {
@@ -76,17 +85,45 @@ class MonitoringSnapshotRecorder(
         val reading = liveness()
         // Grants are only claimed from a confirmed live reading; an absent or stale service
         // says nothing about permissions, and must not read as "all revoked".
-        val caps = if (reading is MonitoringLiveness.Confirmed) capabilities() else null
+        val confirmed = reading is MonitoringLiveness.Confirmed
+        val caps = if (confirmed) capabilities() else null
+        // Recorded before the debounce gate: a probe failure is a diagnostic event even when
+        // it journals nothing, and the flip guard keeps it to one row per outage.
+        if (caps == null) {
+            if (confirmed && !lastProbeFailed) {
+                diagnostics.record(DiagnosticArea.PERMISSIONS, "probe_failed")
+            }
+            lastProbeFailed = confirmed
+        } else {
+            lastProbeFailed = false
+        }
         val nowMs = now()
         val state = protectionState(reading, caps, store, nowMs)
         val changed = previous?.lastState != state.wire
         val capsChanged = caps != null && caps != lastCapabilities
         val due = nowMs - (previous?.lastRecordedAtMs ?: 0L) >= SNAPSHOT_INTERVAL_MILLIS
         if (!force && previous != null && !changed && !capsChanged && !due) return@withLock false
+        if (caps != null) recordGrantTransitions(caps)
 
         val consented = runCatching {
             store.pairSharingDao().profileAll().any { it.shareAvailability }
         }.getOrDefault(false)
+        // The cause rides only the snapshot where the grant just dropped: a steady run of v4
+        // hourly bodies would be rejected wholesale by a v3 receiver in the mixed-version
+        // window, while one transition body is repaired by the next v3 check-in. A process
+        // that starts with the grant already missing has no transition to explain (the next
+        // drop still carries one).
+        val lostCause = if (
+            caps != null && MonitoringCapability.ACCESSIBILITY !in caps &&
+            lastCapabilities?.contains(MonitoringCapability.ACCESSIBILITY) == true
+        ) {
+            accessibilityCause()
+        } else {
+            null
+        }
+        lostCause?.let {
+            diagnostics.record(DiagnosticArea.ACCESSIBILITY, "cause_${it.wire.lowercase()}")
+        }
         var journaled = false
         if (consented) {
             journaled = runCatching {
@@ -99,6 +136,7 @@ class MonitoringSnapshotRecorder(
                         monitoringState = state,
                         outboxAgeBucket = outboxAgeBucket(nowMs),
                         capabilities = caps,
+                        accessibilityCause = lostCause,
                     ),
                 )
             }.onFailure { Log.w(TAG, "monitoring snapshot journal failed", it) }
@@ -168,6 +206,17 @@ class MonitoringSnapshotRecorder(
     private fun capsLost(current: Set<MonitoringCapability>?): Boolean {
         val previous = lastCapabilities ?: return false
         return current != null && previous - current != emptySet<MonitoringCapability>()
+    }
+
+    /** One ledger row per grant that appeared or disappeared since the last observation. */
+    private fun recordGrantTransitions(caps: Set<MonitoringCapability>) {
+        val previous = lastCapabilities ?: return
+        (previous - caps).sortedBy { it.wire }.forEach {
+            diagnostics.record(DiagnosticArea.PERMISSIONS, "lost_${it.wire.lowercase()}")
+        }
+        (caps - previous).sortedBy { it.wire }.forEach {
+            diagnostics.record(DiagnosticArea.PERMISSIONS, "restored_${it.wire.lowercase()}")
+        }
     }
 
     /**

@@ -22,6 +22,8 @@ import com.example.myexodus.data.db.RulesStoreEncryption
 import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.SqlCipherVaultKeys
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
@@ -142,6 +144,7 @@ object DatabaseModule {
         storeFactory: AppRulesStoreFactory,
         publisher: RulesSnapshotPublisher,
         crashReporting: CrashReporting,
+        diagnostics: DiagnosticsRecorder,
     ): RulesRepository = RulesRepository(
         storeFactory,
         publisher,
@@ -152,6 +155,7 @@ object DatabaseModule {
         labelOf = { _, target -> com.example.myexodus.ui.appLabel(context, target) },
         featureTelemetry = { event, outcome, reason ->
             crashReporting.featureOutcome(event, outcome, reason)
+            diagnostics.record(DiagnosticArea.BLOCKING, event, listOfNotNull(outcome, reason).joinToString(":"))
         },
     )
 }

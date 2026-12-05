@@ -2,11 +2,14 @@ package com.example.myexodus.accountability.monitoring
 
 import android.util.Log
 import com.example.myexodus.accountability.enrollment.EnrollmentDao
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.accountability.sync.displayNameOf
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.data.db.entity.PartnerProtectionGap
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 
 /**
  * Owner directive 2026-11-10, shared by both transports: a grant the other phone lost alerts
@@ -22,7 +25,9 @@ class PartnerPermissionLossReporter(
         pairId: String,
         partnerName: String,
         needing: Map<MonitoringCapability, List<String>>,
+        accessibilityCause: AccessibilityGapCause?,
     ) -> Unit,
+    private val diagnostics: DiagnosticsRecorder,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun report(
@@ -30,6 +35,7 @@ class PartnerPermissionLossReporter(
         eventId: String,
         occurredAtMinute: Long,
         lost: Set<MonitoringCapability>,
+        accessibilityCause: AccessibilityGapCause? = null,
     ) {
         if (lost.isEmpty()) return
         runCatching {
@@ -37,6 +43,13 @@ class PartnerPermissionLossReporter(
             val rows = store.partnerRuleChangeDao().recent(pairId, now(), RULE_FEED_LIMIT)
             val needing = rulesNeeding(rows, lost)
             if (needing.isEmpty()) return@runCatching
+            needing.keys.sortedBy { it.wire }.forEach { capability ->
+                diagnostics.record(
+                    DiagnosticArea.PERMISSIONS,
+                    "gap_raised_${capability.wire.lowercase()}",
+                    accessibilityCause?.takeIf { capability == MonitoringCapability.ACCESSIBILITY }?.wire,
+                )
+            }
             val nowMs = now()
             runCatching {
                 needing.forEach { (capability, rules) ->
@@ -45,6 +58,11 @@ class PartnerPermissionLossReporter(
                             pairId = pairId,
                             eventId = eventId,
                             capability = capability.wire,
+                            cause = if (capability == MonitoringCapability.ACCESSIBILITY) {
+                                accessibilityCause?.wire
+                            } else {
+                                null
+                            },
                             ruleNames = PartnerProtectionGap.encodeRuleNames(rules),
                             occurredAtMs = occurredAtMinute * 60_000L,
                             expiresAtMs = nowMs + PartnerEventJournal.RETENTION_MILLIS,
@@ -53,7 +71,7 @@ class PartnerPermissionLossReporter(
                 }
             }.onFailure { Log.w(TAG, "protection gap store failed pairId=$pairId", it) }
             enrollmentDao.getByPairId(pairId)?.let { enrollment ->
-                notifyLost(pairId, displayNameOf(enrollment), needing)
+                notifyLost(pairId, displayNameOf(enrollment), needing, accessibilityCause)
             }
         }.onFailure { Log.w(TAG, "permission-lost notification failed pairId=$pairId", it) }
     }

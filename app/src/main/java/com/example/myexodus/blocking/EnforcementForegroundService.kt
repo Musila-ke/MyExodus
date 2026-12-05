@@ -40,7 +40,10 @@ import com.example.myexodus.data.db.entity.RecoverySession
 import com.example.myexodus.data.db.entity.RestrictionRule
 import com.example.myexodus.data.db.entity.UsageLedgerSource
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.telemetry.StartupTrace
+import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import com.example.myexodus.ui.appLabel
 import com.example.myexodus.ui.seedAppLabel
 import dagger.hilt.android.AndroidEntryPoint
@@ -117,6 +120,9 @@ class EnforcementForegroundService : Service() {
     @Inject lateinit var storeFactory: AppRulesStoreFactory
     @Inject lateinit var profiler: LatencyProfiler
     @Inject lateinit var crashReporting: CrashReporting
+
+    /** Support ledger under its own name — [diagnostics] above is the accounting rail. */
+    @Inject lateinit var ledger: DiagnosticsRecorder
     // §7 Step 7: the truthful monitoring snapshot and the liveness beat only exist while this
     // service does — it is the one component that can attest the device is actually watching.
     @Inject lateinit var snapshotRecorder: MonitoringSnapshotRecorder
@@ -146,6 +152,9 @@ class EnforcementForegroundService : Service() {
      *  flag read and its write are adjacent with no binder call between, and a redundantly
      *  fired audit is idempotent (its overlap check), so a plain field suffices. */
     private var lastTickSawReenableRequired = false
+
+    /** One ledger row per service instance: a persistent wedge would otherwise flood the cap. */
+    @Volatile private var tickTimeoutRecorded = false
 
     /** §7 Step 7: the authority last reported to the partner layer by this service instance.
      *  Its change at a status refresh is the plan's "material state change" forced check-in;
@@ -685,6 +694,10 @@ class EnforcementForegroundService : Service() {
             future.get(TICK_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
             Log.w(TAG, "tick $tickNumber exceeded ${TICK_TIMEOUT_MILLIS}ms — abandoning wedged thread")
+            if (!tickTimeoutRecorded) {
+                tickTimeoutRecorded = true
+                ledger.record(DiagnosticArea.BLOCKING, "tick_timeout", "tick:$tickNumber")
+            }
             lastQueryEndMillis
         }
     }
@@ -1222,6 +1235,7 @@ class EnforcementForegroundService : Service() {
                 ContextCompat.startForegroundService(context, intent)
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "FGS start refused by the platform", e)
+                diagnosticsRecorderOrNull(context)?.record(DiagnosticArea.BLOCKING, "fgs_start_refused")
             }
         }
 

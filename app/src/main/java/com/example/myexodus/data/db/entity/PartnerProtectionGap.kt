@@ -21,6 +21,9 @@ data class PartnerProtectionGap(
     @ColumnInfo(name = "event_id") val eventId: String,
     /** The lost grant, as its [com.example.myexodus.accountability.serialization.MonitoringCapability.wire] token. */
     @ColumnInfo(name = "capability") val capability: String,
+    /** [com.example.myexodus.accountability.serialization.AccessibilityGapCause.wire] when the
+     *  sender stated one (v4 rows); null on older senders and pre-upgrade rows. */
+    @ColumnInfo(name = "cause") val cause: String? = null,
     @ColumnInfo(name = "rule_names") val ruleNames: String,
     @ColumnInfo(name = "occurred_at_ms") val occurredAtMs: Long,
     @ColumnInfo(name = "expires_at_ms") val expiresAtMs: Long,

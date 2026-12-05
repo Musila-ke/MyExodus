@@ -4,6 +4,7 @@ import androidx.room3.ColumnInfo
 import androidx.room3.Entity
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.AccountabilityEventCategory
 import com.example.myexodus.accountability.serialization.AccountabilityEventKind
 import com.example.myexodus.accountability.serialization.AccountabilityEventWire
@@ -71,6 +72,9 @@ data class PartnerEventJournal(
     @ColumnInfo(name = "route_pair_id") val routePairId: String? = null,
     /** v3 MONITORING_STATUS rows only: grants held when the snapshot was taken. */
     @ColumnInfo(name = "capabilities") val capabilities: String? = null,
+    /** v4 MONITORING_STATUS rows only: [AccessibilityGapCause.wire] when ACCESSIBILITY
+     *  is missing, so the partner hears why instead of a guess. */
+    @ColumnInfo(name = "accessibility_cause") val accessibilityCause: String? = null,
     @ColumnInfo(name = "schema_version") val schemaVersion: Int,
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
     /** §8.7: partner-local event detail is retained for 30 days, then swept. */
@@ -105,6 +109,18 @@ data class PartnerEventJournal(
             }
             require(capabilities == null || MonitoringCapability.decodeSetOrNull(capabilities) != null) {
                 "monitoring capabilities are outside the contract"
+            }
+            require((schemaVersion >= 4) == (accessibilityCause != null)) {
+                "the accessibility cause rides only on v4 monitoring rows"
+            }
+            if (accessibilityCause != null) {
+                require(AccessibilityGapCause.fromWire(accessibilityCause) != null) {
+                    "monitoring cause is outside the contract"
+                }
+                require(
+                    capabilities?.let(MonitoringCapability::decodeSetOrNull)
+                        ?.let { MonitoringCapability.ACCESSIBILITY !in it } == true,
+                ) { "a cause is stated only for a missing accessibility grant" }
             }
         } else if (parsed.kind == AccountabilityEventKind.RULE_CONTROL) {
             val rid = requireNotNull(ruleId) { "rule journal rows need a rule id" }
@@ -157,12 +173,17 @@ data class PartnerEventJournal(
         }
         if (parsed.kind != AccountabilityEventKind.MONITORING_STATUS) {
             require(capabilities == null) { "only monitoring rows carry capabilities" }
+            require(accessibilityCause == null) { "only monitoring rows carry a cause" }
         }
     }
 
     /** Held grants for a v3 row; null for a v1/v2 row queued before the upgrade. */
     fun capabilitiesOrNull(): Set<MonitoringCapability>? =
         capabilities?.let(MonitoringCapability::decodeSetOrNull)
+
+    /** The stated cause for a v4 row; null on older rows and when the grant is held. */
+    fun accessibilityCauseOrNull(): AccessibilityGapCause? =
+        accessibilityCause?.let(AccessibilityGapCause::fromWire)
 
     /** Wire identity for a v2+ row; null for a v1 row queued before the upgrade. */
     fun ruleIdentityOrNull(): RuleIdentity? {
@@ -195,6 +216,7 @@ data class PartnerEventJournal(
             monitoringState: MonitoringState? = null,
             outboxAgeBucket: OutboxAgeBucket? = null,
             capabilities: Set<MonitoringCapability>? = null,
+            accessibilityCause: AccessibilityGapCause? = null,
         ): PartnerEventJournal = PartnerEventJournal(
             eventId = eventId,
             category = category.wire,
@@ -202,14 +224,15 @@ data class PartnerEventJournal(
             monitoringState = monitoringState?.wire,
             outboxAgeBucket = outboxAgeBucket?.wire,
             capabilities = capabilities?.let(MonitoringCapability::encodeSet),
+            accessibilityCause = accessibilityCause?.wire,
             // A snapshot taken while the reading was unverifiable carries no grant claim, so
-            // it degrades to a v2 body rather than asserting "no capabilities held".
-            schemaVersion = if (category.kind == AccountabilityEventKind.MONITORING_STATUS &&
-                capabilities == null
-            ) {
-                2
-            } else {
-                AccountabilityEventWire.SCHEMA_VERSION
+            // it degrades to a v2 body rather than asserting "no capabilities held". Only a
+            // stated cause needs v4; every other row stays v3 so older receivers decode it.
+            schemaVersion = when {
+                category.kind != AccountabilityEventKind.MONITORING_STATUS -> 3
+                capabilities == null -> 2
+                accessibilityCause == null -> 3
+                else -> AccountabilityEventWire.SCHEMA_VERSION
             },
             createdAtMs = createdAtMs,
             expiresAtMs = createdAtMs + RETENTION_MILLIS,

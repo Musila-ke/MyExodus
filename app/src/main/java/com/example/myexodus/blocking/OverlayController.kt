@@ -21,6 +21,8 @@ import android.os.Process
 import android.view.Display
 import androidx.core.graphics.drawable.toDrawable
 import com.example.myexodus.BuildConfig
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -59,6 +61,9 @@ class OverlayController(
     private val shown = ConcurrentHashMap<Int, Boolean>()
     private val contents = ConcurrentHashMap<Int, OverlayContent>()
     private val main = Handler(Looper.getMainLooper())
+
+    /** EntryPoint lookup: this class is constructed by hand (service and tests) with a Context. */
+    private val diagnostics by lazy { diagnosticsRecorderOrNull(appContext) }
 
     private val useAddView = usesApplicationOverlay(applicationOverlayHost, isTranssion())
 
@@ -322,6 +327,10 @@ class OverlayController(
             if (content is OverlayContent.Warning) scheduleWarningDismiss(displayId)
         } catch (t: Throwable) {
             Log.e(TAG, "overlay show failed category=${categorizeShowFailure(t)} display=$displayId gen=$generation", t)
+            diagnostics?.record(
+                DiagnosticArea.BLOCKING, "overlay_show_failed",
+                "dialog_${categorizeShowFailure(t)}",
+            )
             shown[displayId] = false
             runCatching { dialog.hide() }
         }
@@ -434,6 +443,10 @@ class OverlayController(
             Log.i(TAG, "shown display=$displayId gen=$generation curGen=${stateMachine.currentGeneration}")
         } catch (t: Throwable) {
             Log.e(TAG, "overlay show failed category=${categorizeShowFailure(t)} display=$displayId gen=$generation", t)
+            diagnostics?.record(
+                DiagnosticArea.BLOCKING, "overlay_show_failed",
+                "addview_${categorizeShowFailure(t)}",
+            )
             shown[displayId] = false
             runCatching { if (view.isAttachedToWindow) windowManagerFor(displayId).removeView(view) }
         }

@@ -297,6 +297,8 @@
     <string name="partner_permission_lost_title_named">Protection gap on %1$s’s phone</string>
     <string name="partner_permission_lost_line">%1$s · %2$s</string>
     <string name="partner_permission_lost_accessibility">The accessibility service isn’t running, so app blocks start late</string>
+    <!-- Sender-stated cause (wire v4): the Settings toggle itself is off. -->
+    <string name="partner_permission_lost_accessibility_off">Accessibility is off, so app blocks start late</string>
     <string name="partner_permission_lost_usage">Usage access is off, so app blocking and limits run on weaker checks</string>
     <string name="partner_permission_lost_overlay">Display over other apps is off, so the block screen can’t cover a blocked app</string>
     <string name="partner_permission_lost_vpn">The website filter is off, so website rules aren’t enforced</string>
@@ -737,6 +739,13 @@
     <string name="settings_update_prompt_body">Version %1$s is available. Review the update and choose when to download it.</string>
     <string name="settings_update_prompt_review">Review update</string>
     <string name="settings_update_prompt_later">Later</string>
+
+    <!-- Support report: the on-device diagnostics ledger, previewed and shared as plain text. -->
+    <string name="settings_support_title">Support report</string>
+    <string name="settings_support_summary">Share what the app recorded when something went wrong</string>
+    <string name="settings_support_body">This is what MyExodus recorded about its own features on this device over the last 30 days, with no personal content: which feature did what, and when. Share it with whoever is helping you so they can see what happened without needing your phone in hand. Newest events are last.</string>
+    <string name="settings_support_share">Share report</string>
+    <string name="settings_support_unavailable">The report is not available right now. Try again after unlocking the app.</string>
 
     <!-- About: the recovery plans' required footer (v2 M1.5) — the docs claimed it shipped on
          Settings → About before any About surface existed. -->

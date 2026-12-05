@@ -48,6 +48,8 @@ import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.data.db.entity.PartnerPlan
 import com.example.myexodus.data.db.entity.RecoverySession
 import com.example.myexodus.data.db.entity.UserProfile
+import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
@@ -1699,6 +1701,10 @@ class PartnerSyncCoordinatorTest {
         creator = eventCreator(signer),
         chain = store,
         signer = signer,
+        diagnostics = DiagnosticsRecorder(
+            context,
+            CrashReporting(context),
+        ),
         resolveUids = { pId ->
             uids[pId]?.let { PairUidResolver.Resolved(it.first, it.second, partnerTerminated) }
         },

@@ -12,7 +12,7 @@ class PairingCeremonyTelemetryTest {
     @Test
     fun everyOutcome_reportsTheDocumentedWireString() {
         val events = mutableListOf<String>()
-        val telemetry = PairingCeremonyTelemetry { events += it }
+        val telemetry = PairingCeremonyTelemetry(report = { events += it })
 
         telemetry.outcome(PairingCeremonyTelemetry.Outcome.PAIRED)
         telemetry.outcome(PairingCeremonyTelemetry.Outcome.SAS_MISMATCH)

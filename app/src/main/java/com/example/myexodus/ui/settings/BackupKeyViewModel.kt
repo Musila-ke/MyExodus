@@ -25,6 +25,8 @@ import com.example.myexodus.backup.RestoreProgress
 import com.example.myexodus.backup.RestoreSummary
 import com.example.myexodus.di.IoDispatcher
 import com.example.myexodus.di.WorkDispatcher
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -55,6 +57,7 @@ class BackupKeyViewModel @Inject constructor(
     private val deviceKey: BackupAbk,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @WorkDispatcher private val workDispatcher: CoroutineDispatcher,
+    private val diagnostics: DiagnosticsRecorder,
 ) : ViewModel() {
 
     sealed interface Status {
@@ -261,15 +264,16 @@ class BackupKeyViewModel @Inject constructor(
             try {
                 withContext(ioDispatcher) { restores.apply(preview) }
                 pendingRestoreUnlock = null
+                diagnostics.record(DiagnosticArea.BACKUP, "restore_applied")
                 _restore.value = Restore.Applied
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // apply() already discarded staging and reopened the active file.
-                _restore.value = Restore.Failed(
-                    (e as? BackupUploadException)?.failure ?: BackupUploadFailure.STAGING_FAILED,
-                    retryable = true,
-                )
+                val failure =
+                    (e as? BackupUploadException)?.failure ?: BackupUploadFailure.STAGING_FAILED
+                diagnostics.record(DiagnosticArea.BACKUP, "restore_apply_failed", failure.name)
+                _restore.value = Restore.Failed(failure, retryable = true)
             }
         }
     }
@@ -315,6 +319,7 @@ class BackupKeyViewModel @Inject constructor(
         restoreJob?.cancel()
         if (persistentUid() == null) {
             pendingRestoreUnlock = null
+            diagnostics.record(DiagnosticArea.BACKUP, "restore_sign_in_required")
             _restore.value = Restore.Failed(BackupUploadFailure.SIGN_IN_REQUIRED, retryable = false)
             return
         }
@@ -329,6 +334,7 @@ class BackupKeyViewModel @Inject constructor(
                 }
                 pendingPreview = preview
                 pendingRestoreUnlock = null
+                diagnostics.record(DiagnosticArea.BACKUP, "restore_preview_ready", "rev:${preview.pair.revision}")
                 _restore.value = Restore.Preview(
                     summary = preview.summary,
                     revision = preview.pair.revision,
@@ -339,9 +345,11 @@ class BackupKeyViewModel @Inject constructor(
             } catch (e: BackupUploadException) {
                 val retryable = e.failure in RESTORE_RETRYABLE
                 if (!retryable) pendingRestoreUnlock = null
+                diagnostics.record(DiagnosticArea.BACKUP, "restore_prepare_failed", e.failure.name)
                 _restore.value = Restore.Failed(e.failure, retryable)
             } catch (e: Exception) {
                 pendingRestoreUnlock = null
+                diagnostics.record(DiagnosticArea.BACKUP, "restore_prepare_failed", BackupUploadFailure.UNKNOWN.name)
                 _restore.value = Restore.Failed(BackupUploadFailure.UNKNOWN, retryable = false)
             }
         }
@@ -391,6 +399,7 @@ class BackupKeyViewModel @Inject constructor(
         val uid = persistentUid()
         if (bundle == null || uid == null) {
             clearBackupSecrets()
+            diagnostics.record(DiagnosticArea.BACKUP, "upload_sign_in_required")
             _backup.value = Backup.Failed(BackupUploadFailure.SIGN_IN_REQUIRED, retryable = false)
             return
         }
@@ -406,20 +415,24 @@ class BackupKeyViewModel @Inject constructor(
                 }
                 clearBackupSecrets()
                 loadAuto(uid)
+                diagnostics.record(DiagnosticArea.BACKUP, "upload_ok", "rev:${result.revision}")
                 _backup.value = Backup.Succeeded(result.revision)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: BackupUploadException) {
                 val conflict = conflictPointer(e)
                 if (conflict != null) {
+                    diagnostics.record(DiagnosticArea.BACKUP, "upload_replace_required", e.failure.name)
                     _backup.value = Backup.Replace(conflict)
                 } else {
                     val retryable = e.failure in RETRYABLE
                     if (!retryable) clearBackupSecrets()
+                    diagnostics.record(DiagnosticArea.BACKUP, "upload_failed", e.failure.name)
                     _backup.value = Backup.Failed(e.failure, retryable)
                 }
             } catch (e: Exception) {
                 clearBackupSecrets()
+                diagnostics.record(DiagnosticArea.BACKUP, "upload_failed", BackupUploadFailure.UNKNOWN.name)
                 _backup.value = Backup.Failed(BackupUploadFailure.UNKNOWN, retryable = false)
             }
         }

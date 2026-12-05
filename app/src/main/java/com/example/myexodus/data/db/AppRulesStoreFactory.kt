@@ -12,6 +12,8 @@ import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.example.myexodus.BuildConfig
 import com.example.myexodus.data.db.entity.UsageLedgerKind
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import com.example.myexodus.util.deleteOrWarn
 import com.example.myexodus.data.db.entity.UsageLedgerSource
 import java.io.File
@@ -45,6 +47,13 @@ class AppRulesStoreFactory(
     private val vaultManaged: () -> Boolean = { false },
 ) {
     @Volatile private var database: AppRulesStore? = null
+
+    /** EntryPoint lookup on first use: tests construct this class directly, and a plain
+     *  Robolectric run simply gets null (no ledger) instead of a constructor change. */
+    private val diagnostics by lazy { diagnosticsRecorderOrNull(appContext) }
+
+    /** One ledger row per open outage per process — every DAO call retries the open. */
+    @Volatile private var openFailureRecorded = false
 
     /** How the currently/last-opened file is sealed; drives [currentDriver] and restore logic. */
     @Volatile private var encryptedMode = false
@@ -88,10 +97,18 @@ class AppRulesStoreFactory(
             val store = openInternal()
             if (store != null) {
                 database = store
+                openFailureRecorded = false
                 Log.i(
                     TAG,
                     "Rules store opened fresh in ${(System.nanoTime() - started) / 1_000_000}ms " +
                         "thread=${Thread.currentThread().name}",
+                )
+            } else if (!openFailureRecorded) {
+                openFailureRecorded = true
+                diagnostics?.record(
+                    DiagnosticArea.DATABASE,
+                    "open_failed",
+                    healthStore.health.value.javaClass.simpleName,
                 )
             }
             store
@@ -2025,6 +2042,87 @@ class AppRulesStoreFactory(
             }
         }
 
+        /**
+         * v33 → v34 (wire v4, owner direction 2026-12-05): a monitoring snapshot that states why
+         * ACCESSIBILITY is missing journals that cause, and the recipient stores it on the gap
+         * row so the feed can say "off" versus "service not running". Nullable — pre-upgrade
+         * rows and older senders stay valid, and the presenter falls back to the neutral copy.
+         */
+        val MIGRATION_33_34 = object : Migration(33, 34) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "ALTER TABLE partner_event_journal ADD COLUMN accessibility_cause TEXT",
+                ).use { it.step() }
+                connection.prepare(
+                    "ALTER TABLE partner_protection_gap ADD COLUMN cause TEXT",
+                ).use { it.step() }
+            }
+        }
+
+        /** v34 rollback (older build reinstalled): table rebuilds drop the cause columns while
+         *  every journal and gap row survives. */
+        val MIGRATION_34_33 = object : Migration(34, 33) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS partner_event_journal_old (" +
+                        "event_id TEXT NOT NULL, category TEXT NOT NULL, " +
+                        "occurred_at_minute INTEGER NOT NULL, monitoring_state TEXT, " +
+                        "outbox_age_bucket TEXT, rule_id TEXT, rule_change TEXT, " +
+                        "rule_label TEXT, rule_target_type TEXT, rule_item_count INTEGER, " +
+                        "rule_batch_label TEXT, rule_schedule TEXT, rule_previous_schedule TEXT, " +
+                        "route_pair_id TEXT, capabilities TEXT, " +
+                        "schema_version INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, " +
+                        "expires_at_ms INTEGER NOT NULL, PRIMARY KEY(event_id))",
+                ).use { it.step() }
+                connection.prepare(
+                    "INSERT INTO partner_event_journal_old (event_id, category, " +
+                        "occurred_at_minute, monitoring_state, outbox_age_bucket, rule_id, " +
+                        "rule_change, rule_label, rule_target_type, rule_item_count, " +
+                        "rule_batch_label, rule_schedule, rule_previous_schedule, route_pair_id, " +
+                        "capabilities, schema_version, created_at_ms, expires_at_ms) " +
+                        "SELECT event_id, category, occurred_at_minute, monitoring_state, " +
+                        "outbox_age_bucket, rule_id, rule_change, rule_label, rule_target_type, " +
+                        "rule_item_count, rule_batch_label, rule_schedule, rule_previous_schedule, " +
+                        "route_pair_id, capabilities, schema_version, created_at_ms, " +
+                        "expires_at_ms FROM partner_event_journal",
+                ).use { it.step() }
+                connection.prepare("DROP TABLE partner_event_journal").use { it.step() }
+                connection.prepare(
+                    "ALTER TABLE partner_event_journal_old RENAME TO partner_event_journal",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE INDEX IF NOT EXISTS index_partner_event_journal_created_at_ms " +
+                        "ON partner_event_journal (created_at_ms)",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE INDEX IF NOT EXISTS index_partner_event_journal_expires_at_ms " +
+                        "ON partner_event_journal (expires_at_ms)",
+                ).use { it.step() }
+
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS partner_protection_gap_old (" +
+                        "pair_id TEXT NOT NULL, event_id TEXT NOT NULL, " +
+                        "capability TEXT NOT NULL, rule_names TEXT NOT NULL, " +
+                        "occurred_at_ms INTEGER NOT NULL, expires_at_ms INTEGER NOT NULL, " +
+                        "PRIMARY KEY(pair_id, event_id, capability))",
+                ).use { it.step() }
+                connection.prepare(
+                    "INSERT INTO partner_protection_gap_old (pair_id, event_id, capability, " +
+                        "rule_names, occurred_at_ms, expires_at_ms) " +
+                        "SELECT pair_id, event_id, capability, rule_names, occurred_at_ms, " +
+                        "expires_at_ms FROM partner_protection_gap",
+                ).use { it.step() }
+                connection.prepare("DROP TABLE partner_protection_gap").use { it.step() }
+                connection.prepare(
+                    "ALTER TABLE partner_protection_gap_old RENAME TO partner_protection_gap",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE INDEX IF NOT EXISTS index_partner_protection_gap_occurred_at_ms " +
+                        "ON partner_protection_gap (occurred_at_ms)",
+                ).use { it.step() }
+            }
+        }
+
         /** v23 rollback (older build reinstalled): table rebuilds remove the identity and
          *  batch columns while every rule and journal row survives. */
         val MIGRATION_23_22 = object : Migration(23, 22) {
@@ -2345,7 +2443,7 @@ class AppRulesStoreFactory(
             MIGRATION_29_30, MIGRATION_30_29,
             MIGRATION_30_31, MIGRATION_31_30,
             MIGRATION_31_32, MIGRATION_32_31,
-            MIGRATION_32_33, MIGRATION_33_32,
+            MIGRATION_32_33, MIGRATION_33_32, MIGRATION_33_34, MIGRATION_34_33,
         )
     }
 }

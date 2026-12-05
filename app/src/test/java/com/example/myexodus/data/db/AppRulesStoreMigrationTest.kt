@@ -1362,6 +1362,90 @@ class AppRulesStoreMigrationTest {
         context.deleteDatabase("partner-rule-schedule-test.db")
     }
 
+    /** v34 stores the sender-stated missing-grant cause (wire v4, owner direction 2026-12-05).
+     *  Additive in both directions: every journal and gap row survives, and the rollback drops
+     *  only the two nullable cause columns. */
+    @Test
+    fun migration33to34AndBack_addsCauseColumns_andKeepsEveryRow() {
+        val scratchPath = context.getDatabasePath("partner-gap-cause-test.db").absolutePath
+        AndroidSQLiteDriver().open(scratchPath).use { conn ->
+            conn.prepare("CREATE TABLE sentinel_table (id INTEGER NOT NULL, PRIMARY KEY(id))").use { it.step() }
+            conn.prepare("INSERT INTO sentinel_table (id) VALUES (1)").use { it.step() }
+            // The v33 shapes, hand-built exactly as MIGRATION_34_33 restores them.
+            conn.prepare(
+                "CREATE TABLE partner_event_journal (event_id TEXT NOT NULL, " +
+                    "category TEXT NOT NULL, occurred_at_minute INTEGER NOT NULL, " +
+                    "monitoring_state TEXT, outbox_age_bucket TEXT, rule_id TEXT, " +
+                    "rule_change TEXT, rule_label TEXT, rule_target_type TEXT, " +
+                    "rule_item_count INTEGER, rule_batch_label TEXT, rule_schedule TEXT, " +
+                    "rule_previous_schedule TEXT, route_pair_id TEXT, capabilities TEXT, " +
+                    "schema_version INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, " +
+                    "expires_at_ms INTEGER NOT NULL, PRIMARY KEY(event_id))",
+            ).use { it.step() }
+            conn.prepare(
+                "CREATE TABLE partner_protection_gap (pair_id TEXT NOT NULL, " +
+                    "event_id TEXT NOT NULL, capability TEXT NOT NULL, " +
+                    "rule_names TEXT NOT NULL, occurred_at_ms INTEGER NOT NULL, " +
+                    "expires_at_ms INTEGER NOT NULL, " +
+                    "PRIMARY KEY(pair_id, event_id, capability))",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT INTO partner_event_journal (event_id, category, occurred_at_minute, " +
+                    "monitoring_state, outbox_age_bucket, capabilities, schema_version, " +
+                    "created_at_ms, expires_at_ms) " +
+                    "VALUES ('e-1', 'monitoring_status', 42, 'DEGRADED', 'UNDER_1H', " +
+                    "'USAGE', 3, 10, 99)",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT INTO partner_protection_gap (pair_id, event_id, capability, " +
+                    "rule_names, occurred_at_ms, expires_at_ms) " +
+                    "VALUES ('pair-1', 'e-1', 'ACCESSIBILITY', 'YouTube', 10, 99)",
+            ).use { it.step() }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_33_34.migrate(conn) }
+
+            assertTrue(
+                "the journal gains the cause",
+                "accessibility_cause" in columnNames(conn, "partner_event_journal"),
+            )
+            assertTrue(
+                "the gap row gains the cause",
+                "cause" in columnNames(conn, "partner_protection_gap"),
+            )
+            conn.prepare("UPDATE partner_event_journal SET accessibility_cause = 'OFF'").use { it.step() }
+            conn.prepare("UPDATE partner_protection_gap SET cause = 'OFF'").use { it.step() }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_34_33.migrate(conn) }
+
+            assertFalse(
+                "the journal loses the cause",
+                "accessibility_cause" in columnNames(conn, "partner_event_journal"),
+            )
+            assertFalse(
+                "the gap row loses the cause",
+                "cause" in columnNames(conn, "partner_protection_gap"),
+            )
+            conn.prepare("SELECT event_id, schema_version FROM partner_event_journal").use { stmt ->
+                assertTrue("rollback keeps the journal row", stmt.step())
+                assertEquals("e-1", stmt.getText(0))
+                assertEquals(3L, stmt.getLong(1))
+                assertFalse(stmt.step())
+            }
+            conn.prepare("SELECT pair_id, capability FROM partner_protection_gap").use { stmt ->
+                assertTrue("rollback keeps the gap row", stmt.step())
+                assertEquals("pair-1", stmt.getText(0))
+                assertEquals("ACCESSIBILITY", stmt.getText(1))
+                assertFalse(stmt.step())
+            }
+            conn.prepare("SELECT id FROM sentinel_table").use { stmt ->
+                assertTrue("nothing else is touched on either direction", stmt.step())
+                assertEquals(1L, stmt.getLong(0))
+                assertFalse(stmt.step())
+            }
+        }
+        context.deleteDatabase("partner-gap-cause-test.db")
+    }
+
     private fun columnNames(conn: androidx.sqlite.SQLiteConnection, table: String): List<String> {
         val names = mutableListOf<String>()
         conn.prepare("PRAGMA table_info($table)").use { stmt ->

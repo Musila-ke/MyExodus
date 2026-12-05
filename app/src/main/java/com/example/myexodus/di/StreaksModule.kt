@@ -9,6 +9,8 @@ import com.example.myexodus.streaks.PartnerStreakCrossingCache
 import com.example.myexodus.streaks.StreakAnomalyLog
 import com.example.myexodus.streaks.SystemStreakClock
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -41,6 +43,7 @@ object StreaksModule {
         scheduler: MilestoneScheduler,
         @ApplicationContext context: Context,
         crashReporting: CrashReporting,
+        diagnostics: DiagnosticsRecorder,
         crossingCache: PartnerStreakCrossingCache,
     ): HabitRepository = HabitRepository(
         storeFactory = storeFactory,
@@ -49,6 +52,7 @@ object StreaksModule {
         scheduler = scheduler,
         featureTelemetry = { event, outcome, reason ->
             crashReporting.featureOutcome(event, outcome, reason)
+            diagnostics.record(DiagnosticArea.STREAKS, event, listOfNotNull(outcome, reason).joinToString(":"))
         },
         crossingCache = crossingCache,
     )

@@ -118,6 +118,8 @@ import com.example.myexodus.vpn.VpnLifecycle
 import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.settings.WidgetSettings
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.update.UpdateCheckWorker
 import com.example.myexodus.telemetry.StartupTrace
 import com.example.myexodus.notifications.NotificationAccess
@@ -276,6 +278,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var protectionStatus: ProtectionStatusStore
     @Inject lateinit var protectionStatusMonitor: ProtectionStatusMonitor
     @Inject lateinit var crashReporting: CrashReporting
+    @Inject lateinit var diagnosticsRecorder: DiagnosticsRecorder
     @Inject lateinit var setupStateStore: SetupStateStore
     @Inject lateinit var themeSettings: ThemeSettings
     @Inject lateinit var widgetSettings: WidgetSettings
@@ -730,7 +733,15 @@ class MainActivity : FragmentActivity() {
                         sign = { title -> signWithAuthPrompt(title) },
                         // §14 bullet 1 (task #37): one outcome event per ceremony terminal,
                         // on the same Crashlytics rail as every other §14 client metric.
-                        telemetry = PairingCeremonyTelemetry { event -> crashReporting.nonFatal(event) },
+                        telemetry = PairingCeremonyTelemetry(
+                            report = { event -> crashReporting.nonFatal(event) },
+                            ledger = { outcome ->
+                                diagnosticsRecorder.record(
+                                    DiagnosticArea.PARTNER,
+                                    "ceremony_${outcome.wire}",
+                                )
+                            },
+                        ),
                         // §19.5: the freshly created pair becomes the shown partner.
                         onPaired = { pairId -> partnerSelection.selectedPairId = pairId },
                     )

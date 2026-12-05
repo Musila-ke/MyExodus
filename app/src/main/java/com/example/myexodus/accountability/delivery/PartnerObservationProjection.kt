@@ -19,6 +19,8 @@ import com.example.myexodus.data.db.entity.PartnerActivityAlert
 import com.example.myexodus.data.db.entity.PartnerAttemptAlert
 import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.data.db.entity.PartnerSharingAlert
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 
 /**
  * §13.3 Phase 7 recipient half of the auth-free staged transport for everything the rule
@@ -45,6 +47,7 @@ class PartnerObservationProjection(
     private val planReceiver: PartnerPlanReceiver,
     private val monitoringReceiver: MonitoringSnapshotReceiver,
     private val permissionLoss: PartnerPermissionLossReporter,
+    private val diagnostics: DiagnosticsRecorder,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -53,7 +56,10 @@ class PartnerObservationProjection(
         plaintext: ByteArray,
         notify: Boolean = true,
     ) {
-        val pairId = document.pairId ?: return
+        val pairId = document.pairId
+            ?: return run {
+                diagnostics.record(DiagnosticArea.PARTNER, "staged_no_pair", document.kind)
+            }
         when (document.kind) {
             PartnerEventKind.BLOCK_ATTEMPT.wire,
             PartnerEventKind.ACCOUNTABILITY_UPDATE.wire ->
@@ -69,10 +75,16 @@ class PartnerObservationProjection(
         plaintext: ByteArray,
         notify: Boolean,
     ) {
-        val payload = runCatching { decodePayload(plaintext) }.getOrNull() ?: return
+        val payload = runCatching { decodePayload(plaintext) }.getOrNull()
+            ?: return run {
+                diagnostics.record(DiagnosticArea.PARTNER, "payload_decode_refused", document.kind)
+            }
         if (notify) notifyEvent(pairId, document, payload)
         val store = storeFactory.open()
-            ?: throw IllegalStateException("observation projection needs the local store")
+            ?: run {
+                diagnostics.record(DiagnosticArea.PARTNER, "store_unavailable")
+                throw IllegalStateException("observation projection needs the local store")
+            }
         // Staged attempts write no chain rows, so the dashboard's legacy attempt source never
         // sees them — persist the row the notification announces (Rules & blocks parity).
         if (document.kind == PartnerEventKind.BLOCK_ATTEMPT.wire) {
@@ -218,16 +230,31 @@ class PartnerObservationProjection(
         document: PartnerMailboxDocument,
         plaintext: ByteArray,
     ) {
-        val senderInstallationId = document.senderInstallationId ?: return
-        val event = AccountabilityEventWire.decodeOrNull(plaintext) ?: return
-        storeFactory.open() ?: throw IllegalStateException("observation projection needs the local store")
+        val senderInstallationId = document.senderInstallationId
+            ?: return run {
+                diagnostics.record(DiagnosticArea.PARTNER, "monitoring_missing_install")
+            }
+        val event = AccountabilityEventWire.decodeOrNull(plaintext)
+            ?: return run {
+                diagnostics.record(DiagnosticArea.PARTNER, "monitoring_decode_refused")
+            }
+        storeFactory.open() ?: run {
+            diagnostics.record(DiagnosticArea.PARTNER, "store_unavailable")
+            throw IllegalStateException("observation projection needs the local store")
+        }
         val lost = monitoringReceiver.onEvent(
             pairId = pairId,
             senderKeyId = senderInstallationId,
             event = event,
             sequenceOverride = PartnerEventProtocol.STAGED_SEQUENCE_BASE + (document.senderSequence ?: 0L),
         )
-        permissionLoss.report(pairId, event.eventId, event.occurredAtMinute, lost)
+        permissionLoss.report(
+            pairId,
+            event.eventId,
+            event.occurredAtMinute,
+            lost,
+            event.accessibilityCause,
+        )
     }
 
     private companion object {

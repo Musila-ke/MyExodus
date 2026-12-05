@@ -1,5 +1,7 @@
 package com.example.myexodus.account
 
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.security.SecureRandom
 import java.util.Base64
 import javax.inject.Inject
@@ -49,6 +51,8 @@ class GuestTransitionCoordinator @Inject constructor(
     private val api: GuestTransitionApi,
     private val stager: GuestDataStager,
     private val quarantine: GuestQuarantine,
+    /** Local support ledger (owner 2026-12-05); the plain-JUnit harness omits it, Hilt never. */
+    private val diagnostics: DiagnosticsRecorder? = null,
 ) {
     private val _state = MutableStateFlow<GuestTransitionState>(GuestTransitionState.Idle)
     val state: StateFlow<GuestTransitionState> = _state.asStateFlow()
@@ -221,6 +225,7 @@ class GuestTransitionCoordinator @Inject constructor(
         journal.clear()
         disarm()
         _state.value = GuestTransitionState.Completed(record.intent, terminatedPairs)
+        diagnostics?.record(DiagnosticArea.ACCOUNT, "transition_completed", "terminated:$terminatedPairs")
     }
 
     private suspend fun restorePrepared() = gate.withLock {
@@ -239,6 +244,10 @@ class GuestTransitionCoordinator @Inject constructor(
 
     private fun fail(step: TransitionStep, failure: TransitionFailure, intent: TransitionIntent?) {
         _state.value = GuestTransitionState.Failed(step, failure, intent)
+        diagnostics?.record(
+            DiagnosticArea.ACCOUNT, "transition_failed",
+            "${step.name.lowercase()}_${failure.name.lowercase()}",
+        )
     }
 
     private fun freshRecord(guestUid: String, intent: TransitionIntent) = GuestTransitionRecord(

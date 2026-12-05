@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
@@ -165,6 +166,7 @@ fun SettingsScreen(
             )
         }
         PANE_ABOUT -> AboutScreen(onBack = { pane = null }, modifier = modifier)
+        PANE_SUPPORT -> SupportReportScreen(onBack = { pane = null }, modifier = modifier)
         PANE_ACCOUNT -> AccountPane(
             viewModel = account,
             onBack = { pane = null },
@@ -203,6 +205,7 @@ fun SettingsScreen(
 
 private const val PANE_PROTECTION = "protection"
 private const val PANE_ABOUT = "about"
+private const val PANE_SUPPORT = "support"
 private const val PANE_ACCOUNT = "account"
 private const val PANE_BACKUP_KEY = "backup_key"
 private const val PANE_APP_LOCK = "app_lock"
@@ -369,6 +372,14 @@ private fun SettingsIndex(
                 UpdateSettingsSection(
                     update = update,
                     onOpenProtection = { onOpenPane(PANE_PROTECTION) },
+                )
+
+                RowDivider()
+                IndexRow(
+                    icon = Icons.Outlined.Description,
+                    title = stringResource(R.string.settings_support_title),
+                    subtitle = stringResource(R.string.settings_support_summary),
+                    onClick = { onOpenPane(PANE_SUPPORT) },
                 )
 
                 RowDivider()

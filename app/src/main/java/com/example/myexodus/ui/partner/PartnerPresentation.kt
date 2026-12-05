@@ -1,5 +1,6 @@
 package com.example.myexodus.ui.partner
 
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.serialization.RuleChange
 import com.example.myexodus.accountability.serialization.RuleIdentity
@@ -134,6 +135,8 @@ sealed interface PartnerAlert {
         val capability: MonitoringCapability,
         val ruleNames: List<String>,
         override val atEpochMillis: Long,
+        /** Wire v4: why ACCESSIBILITY is missing; null on older senders and other grants. */
+        val cause: AccessibilityGapCause? = null,
     ) : PartnerAlert
 
     /** Owner ask 2026-11-13: a sharing switch was turned off — the feed/Rules half of the
@@ -180,7 +183,12 @@ fun stillPausedSince(pauseAtMillis: Long?, newestAlertAtMillis: Long?): Long? =
  *  capability this build cannot name) is dropped rather than rendered as a wrong one. */
 fun protectionGapAlert(row: PartnerProtectionGap): PartnerAlert? =
     MonitoringCapability.fromWire(row.capability)?.let {
-        PartnerAlert.PermissionLost(it, row.ruleNameList(), row.occurredAtMs)
+        PartnerAlert.PermissionLost(
+            it,
+            row.ruleNameList(),
+            row.occurredAtMs,
+            row.cause?.let(AccessibilityGapCause::fromWire),
+        )
     }
 
 /** A stored RULE_CONTROL row as a feed entry; an unknown verb (a newer sender) is dropped

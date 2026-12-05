@@ -15,6 +15,8 @@ import com.example.myexodus.data.db.DatabaseKeyManager
 import com.example.myexodus.data.db.KeyFailure
 import com.example.myexodus.data.db.RecoveryManager
 import com.example.myexodus.data.db.RulesStoreKeyManager
+import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -53,7 +55,13 @@ class PartnerPlanReceiverTest {
         val factory = AppRulesStoreFactory(context, recovery, healthStore)
         store = checkNotNull(factory.open())
         repository = PartnerPlanRepository(factory)
-        receiver = PartnerPlanReceiver(factory)
+        receiver = PartnerPlanReceiver(
+            factory,
+            DiagnosticsRecorder(
+                context,
+                CrashReporting(context),
+            ),
+        )
     }
 
     @After

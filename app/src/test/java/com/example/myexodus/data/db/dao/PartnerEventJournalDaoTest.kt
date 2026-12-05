@@ -76,7 +76,7 @@ class PartnerEventJournalDaoTest {
         assertEquals(AccountabilityEventCategory.BLOCKED_APP_ATTEMPT.wire, storedBlock.category)
         assertNull(storedBlock.monitoringState)
         assertNull(storedBlock.outboxAgeBucket)
-        assertEquals(AccountabilityEventWire.SCHEMA_VERSION, storedBlock.schemaVersion)
+        assertEquals("non-monitoring rows never take the v4 monitoring bump", 3, storedBlock.schemaVersion)
         assertEquals(NOW + PartnerEventJournal.RETENTION_MILLIS, storedBlock.expiresAtMs)
 
         val storedMonitoring = dao.byId(id(2))!!

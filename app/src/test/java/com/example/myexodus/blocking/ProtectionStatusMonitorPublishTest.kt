@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -46,6 +47,7 @@ class ProtectionStatusMonitorPublishTest {
             appContext = context,
             store = store,
             crashReporting = CrashReporting(context),
+            diagnostics = DiagnosticsRecorder(context, CrashReporting(context)),
         )
     }
 

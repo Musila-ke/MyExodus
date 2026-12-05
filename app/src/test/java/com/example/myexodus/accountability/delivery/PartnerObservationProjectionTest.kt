@@ -21,6 +21,8 @@ import com.example.myexodus.data.db.KeyFailure
 import com.example.myexodus.data.db.RecoveryManager
 import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.entity.PartnerEventJournal
+import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -200,9 +202,27 @@ class PartnerObservationProjectionTest {
         storeFactory = factory,
         enrollmentDao = db.enrollmentDao(),
         activityReceiver = PartnerActivityReceiver(factory),
-        planReceiver = PartnerPlanReceiver(factory),
+        planReceiver = PartnerPlanReceiver(
+            factory,
+            DiagnosticsRecorder(
+                context,
+                CrashReporting(context),
+            ),
+        ),
         monitoringReceiver = MonitoringSnapshotReceiver(factory),
-        permissionLoss = PartnerPermissionLossReporter(factory, db.enrollmentDao(), { _, _, _ -> }),
+        permissionLoss = PartnerPermissionLossReporter(
+            factory,
+            db.enrollmentDao(),
+            { _, _, _, _ -> },
+            DiagnosticsRecorder(
+                context,
+                CrashReporting(context),
+            ),
+        ),
+        diagnostics = DiagnosticsRecorder(
+            context,
+            CrashReporting(context),
+        ),
         now = { nowMs },
     )
 

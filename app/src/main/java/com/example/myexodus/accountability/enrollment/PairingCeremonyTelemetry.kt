@@ -16,10 +16,15 @@ package com.example.myexodus.accountability.enrollment
  * Metadata only (Decision 12's data contract): an outcome token, never a pairId, label, uid,
  * SAS, or any protocol material.
  */
-class PairingCeremonyTelemetry(private val report: (String) -> Unit) {
+class PairingCeremonyTelemetry(
+    private val report: (String) -> Unit,
+    /** Local support-ledger sink (owner 2026-12-05); the Crashlytics rail stays the default. */
+    private val ledger: ((Outcome) -> Unit)? = null,
+) {
 
     fun outcome(outcome: Outcome) {
         report("$EVENT_OUTCOME outcome=${outcome.wire}")
+        ledger?.invoke(outcome)
     }
 
     /** The shipped terminal set — every value is a terminal a human actually reaches. */

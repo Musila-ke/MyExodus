@@ -45,6 +45,7 @@ import com.example.myexodus.data.db.entity.hasLiveWebsiteRule
 import com.example.myexodus.data.db.entity.isExpiredAt
 import com.example.myexodus.notifications.NotificationAccess
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.ui.appLabel
 import com.example.myexodus.vpn.DnsSinkholeVpnService
 import com.example.myexodus.vpn.VpnEngineState
@@ -146,6 +147,7 @@ object PartnerDeliveryModule {
         planReceiver: PartnerPlanReceiver,
         monitoringReceiver: MonitoringSnapshotReceiver,
         permissionLoss: PartnerPermissionLossReporter,
+        diagnostics: DiagnosticsRecorder,
     ): PartnerObservationProjection = PartnerObservationProjection(
         context = context,
         storeFactory = storeFactory,
@@ -154,6 +156,7 @@ object PartnerDeliveryModule {
         planReceiver = planReceiver,
         monitoringReceiver = monitoringReceiver,
         permissionLoss = permissionLoss,
+        diagnostics = diagnostics,
     )
 
     @Provides @Singleton

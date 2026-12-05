@@ -13,6 +13,7 @@ import com.example.myexodus.blocking.usage.UsageDiagnosticsRecorder
 import com.example.myexodus.blocking.usage.UsageLedgerRepository
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -87,7 +88,8 @@ object BlockingModule {
         ledger: UsageLedgerRepository,
         state: AccountingDiagnosticsState,
         crashReporting: CrashReporting,
-    ): UsageDiagnosticsRecorder = UsageDiagnosticsRecorder(ledger, state, crashReporting)
+        diagnostics: DiagnosticsRecorder,
+    ): UsageDiagnosticsRecorder = UsageDiagnosticsRecorder(ledger, state, crashReporting, diagnostics)
 
     /** OPD #28(a): singleton because it owns the bounded binder thread. */
     @Provides @Singleton

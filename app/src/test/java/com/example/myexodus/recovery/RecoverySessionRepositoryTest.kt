@@ -11,6 +11,8 @@ import com.example.myexodus.data.db.KeyFailure
 import com.example.myexodus.data.db.RecoveryManager
 import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.entity.RecoverySession
+import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -48,8 +50,13 @@ class RecoverySessionRepositoryTest {
         )
         recovery.resetAllData()
         factory = AppRulesStoreFactory(context, recovery, healthStore)
-        sessions = RecoverySessionRepository(factory)
+        sessions = RecoverySessionRepository(factory, diagnostics())
     }
+
+    private fun diagnostics() = DiagnosticsRecorder(
+        context,
+        CrashReporting(context),
+    )
 
     @After
     fun tearDown() = recovery.resetAllData()
@@ -224,6 +231,7 @@ class RecoverySessionRepositoryTest {
     fun lockedVault_skipsEveryOperation_neverThrows() = runTest {
         val locked = RecoverySessionRepository(
             AppRulesStoreFactory(context, recovery, DatabaseHealthStore(), vaultAccessAllowed = { false }),
+            diagnostics(),
         )
 
         locked.logOnly(4, RecoverySession.ENTRY_WIDGET, "UTC", now)

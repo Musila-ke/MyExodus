@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -58,6 +60,7 @@ class ProtectionStatusMonitor @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val store: ProtectionStatusStore,
     private val crashReporting: CrashReporting,
+    private val diagnostics: DiagnosticsRecorder,
 ) {
     // Until the first refresh the answer is "nothing is watching" — the same fail-quiet
     // direction as the session machines' drop-on-handoff: a missed credit is visible,
@@ -157,6 +160,12 @@ class ProtectionStatusMonitor @Inject constructor(
             "authority" to authority.name,
             "oem" to Build.MANUFACTURER,
             "api" to Build.VERSION.SDK_INT.toString(),
+        )
+        // Change-gated upstream: one ledger row per real transition, no per-refresh noise.
+        diagnostics.record(
+            DiagnosticArea.BLOCKING,
+            "degradation_${(next?.name ?: "none").lowercase()}",
+            "${cause}_${authority.name.lowercase()}",
         )
     }
 

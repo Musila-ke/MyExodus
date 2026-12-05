@@ -4,6 +4,8 @@ import android.util.Log
 import com.example.myexodus.data.db.entity.UsageLedger
 import com.example.myexodus.data.db.entity.UsageLedgerSource
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
@@ -46,6 +48,7 @@ class UsageDiagnosticsRecorder @Inject constructor(
     private val ledger: UsageLedgerRepository,
     private val state: AccountingDiagnosticsState,
     private val crashReporting: CrashReporting,
+    private val diagnostics: DiagnosticsRecorder,
 ) {
     /**
      * One diagnostics cycle for [source] (the current authority holder — callers pass nothing
@@ -72,6 +75,7 @@ class UsageDiagnosticsRecorder @Inject constructor(
         // cannot be named, and nothing is invented to fill in for it. Record and stop.
         if (bootCount < 0) {
             crashReporting.nonFatal("accounting_clock_anomaly", cause = "boot_count_unreadable")
+            diagnostics.record(DiagnosticArea.DOMAIN_USAGE, "clock_anomaly", "boot_count_unreadable")
             return null
         }
         val baseline = latestAccountingEvidence()
@@ -101,6 +105,10 @@ class UsageDiagnosticsRecorder @Inject constructor(
                 cause = "boot_count_changed",
                 "unobserved_ms" to (wallClockMs - baseline.wallClockTsMs).toString(),
             )
+            diagnostics.record(
+                DiagnosticArea.DOMAIN_USAGE, "reboot_boundary",
+                "unobserved_ms:${wallClockMs - baseline.wallClockTsMs}",
+            )
             return rebootRecoveryRequest(baseline.wallClockTsMs, wallClockMs, elapsedNowMs)
         }
         val bootMatches = baseline?.bootCount == bootCount
@@ -121,6 +129,7 @@ class UsageDiagnosticsRecorder @Inject constructor(
                 "gap_ms" to gapSpanMs.toString(),
                 "source" to source,
             )
+            diagnostics.record(DiagnosticArea.DOMAIN_USAGE, "measurement_gap", "gap_ms:${gapSpanMs}_source:$source")
             request = recoveryRequest(gapSpanMs, wallClockMs, elapsedNowMs)
         }
         // The gap row above is already liveness evidence anchored at "now"; otherwise the

@@ -33,6 +33,8 @@ import com.example.myexodus.domainusage.OwnedBytes
 import com.example.myexodus.domainusage.PassThroughTap
 import com.example.myexodus.domainusage.UdpAdmission
 import com.example.myexodus.notifications.NotificationTapTarget
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import dagger.hilt.android.AndroidEntryPoint
 import java.io.Closeable
 import java.io.FileInputStream
@@ -160,6 +162,7 @@ class DnsSinkholeVpnService : VpnService() {
 
     /** ADR #189: per-flow owner lookup, initialized on the first relayed flow after onCreate. */
     private val flowOwners by lazy { FlowOwnerClassifier(this) }
+    private val diagnostics by lazy { diagnosticsRecorderOrNull(this) }
     private val pendingDns = ConcurrentHashMap<String, PendingDns>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -289,6 +292,7 @@ class DnsSinkholeVpnService : VpnService() {
                 fd.closeQuietly()
                 s4.closeQuietly()
                 s6.closeQuietly()
+                diagnostics?.record(DiagnosticArea.VPN, "start_raced_stop")
                 return
             }
             replaceRevokeNotificationIfShowing()
@@ -368,6 +372,7 @@ class DnsSinkholeVpnService : VpnService() {
         if (newState == state && code == healthCode) return
         state = newState
         healthCode = code
+        diagnostics?.record(DiagnosticArea.VPN, newState.name.lowercase(), code)
         reason = if (code.isEmpty()) "" else "$code private-dns=$privateDnsMode${if (privateDnsSpecifier.isNotEmpty()) " specifier=$privateDnsSpecifier" else ""}"
         Log.i(TAG, "MARKER: vpn-state $newState $code")
     }
@@ -563,6 +568,7 @@ class DnsSinkholeVpnService : VpnService() {
         val reply = VpnPacket.buildUdpPacket(pending.dnsIp, pending.deviceIp, 53, pending.devicePort, pending.servFailBytes)
         val written = writeTun(reply)
         // INV-7: family and attempt counts only — no addresses or names.
+        diagnostics?.record(DiagnosticArea.VPN, "dns_upstream_exhausted", "v${if (pending.isV6) 6 else 4}")
         Log.w(TAG, "dns upstream exhausted v${if (pending.isV6) 6 else 4} attempts=${pending.attempts} servfail-written=$written")
         val wasDown = if (pending.isV6) upstreamDown6 else upstreamDown4
         if (pending.isV6) upstreamDown6 = true else upstreamDown4 = true
@@ -976,6 +982,7 @@ class DnsSinkholeVpnService : VpnService() {
 
     override fun onRevoke() {
         Log.w(TAG, "MARKER: vpn-state REVOKED")
+        diagnostics?.record(DiagnosticArea.VPN, "revoked")
         state = VpnEngineState.REVOKED
         reason = "onRevoke"
         engine.onVpnRevoked() // §14 tamper counter, before the engine's shutdown
@@ -990,6 +997,7 @@ class DnsSinkholeVpnService : VpnService() {
 
     private fun stopSinkhole() {
         if (state == VpnEngineState.STOPPED || state == VpnEngineState.REVOKED) { stopSelf(); return }
+        diagnostics?.record(DiagnosticArea.VPN, "stopped")
         state = VpnEngineState.STOPPED
         reason = ""
         stopAll()
@@ -997,6 +1005,7 @@ class DnsSinkholeVpnService : VpnService() {
     }
 
     private fun fail(why: String) {
+        diagnostics?.record(DiagnosticArea.VPN, "failed", why)
         state = VpnEngineState.FAILED
         reason = why
         stopAll()

@@ -6,6 +6,8 @@ import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.VaultLockedException
 import com.example.myexodus.data.db.dao.SessionCount
 import com.example.myexodus.data.db.entity.RecoverySession
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +19,10 @@ import kotlinx.coroutines.launch
  * intervention UI is never gated on storage, so every method tolerates a store that is not
  * open and simply skips the write — a logged session is a nicety, the practice itself is not.
  */
-class RecoverySessionRepository(private val storeFactory: AppRulesStoreFactory) {
+class RecoverySessionRepository(
+    private val storeFactory: AppRulesStoreFactory,
+    private val diagnostics: DiagnosticsRecorder,
+) {
 
     /** See [abandonQuietly] — outlives any single composition. */
     private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -31,6 +36,9 @@ class RecoverySessionRepository(private val storeFactory: AppRulesStoreFactory) 
         try {
             storeFactory.open()
         } catch (e: VaultLockedException) {
+            // The session is skipped by contract; the ledger row exists so a support report can
+            // explain a missing history row instead of leaving the user to guess.
+            diagnostics.record(DiagnosticArea.RECOVERY, "store_locked")
             null
         }
 

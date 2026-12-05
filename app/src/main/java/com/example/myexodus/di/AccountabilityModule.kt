@@ -64,10 +64,12 @@ import com.example.myexodus.accountability.monitoring.parseHeartbeatReply
 import com.example.myexodus.accountability.monitoring.parsePartnerStatus
 import com.example.myexodus.accountability.rulecontrol.RuleControlReceiver
 import com.example.myexodus.accountability.rulecontrol.RuleDeliveryTrace
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.AccountabilityEventKind
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.applock.AppLockCoordinator
 import com.example.myexodus.settings.isBlockerAccessibilityAvailable
+import com.example.myexodus.settings.isBlockerAccessibilityEnabled
 import com.example.myexodus.blocking.EnforcementForegroundService
 import com.example.myexodus.blocking.OverlayController
 import com.example.myexodus.blocking.hasUsageAccess
@@ -81,6 +83,8 @@ import com.example.myexodus.accountability.sync.PushInstallationRegistrar
 import com.example.myexodus.accountability.sync.decodePublicKey
 import com.example.myexodus.notifications.NotificationAccess
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.vpn.VpnLifecycle
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.prunePartnerActivity
@@ -252,6 +256,7 @@ object AccountabilityModule {
         uidResolver: PairUidResolver,
         partnerSelection: PartnerSelection,
         eventCipher: EventCipher,
+        diagnostics: DiagnosticsRecorder,
     ): NudgeRepository = NudgeRepository(
         enrollments = db.enrollmentDao()::all,
         selectedPairId = { partnerSelection.selectedPairId },
@@ -272,6 +277,7 @@ object AccountabilityModule {
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         },
         cipher = eventCipher,
+        ledger = { code, detail -> diagnostics.record(DiagnosticArea.SOS, code, detail) },
     )
 
     /**
@@ -903,12 +909,14 @@ object AccountabilityModule {
         recipientMailbox: PartnerMailboxReceiver,
         eventProducer: PartnerEventProducer,
         habitRepository: HabitRepository,
+        diagnostics: DiagnosticsRecorder,
     ): PartnerSyncCoordinator = PartnerSyncCoordinator(
         enrollmentDao = enrollmentDao,
         storeFactory = storeFactory,
         creator = creator,
         chain = chain,
         signer = signer,
+        diagnostics = diagnostics,
         resolveUids = resolver::resolve,
         drainOutbox = drainer::drain,
         pullMailbox = receiver::pull,
@@ -1033,6 +1041,7 @@ object AccountabilityModule {
         @ApplicationContext context: Context,
         storeFactory: AppRulesStoreFactory,
         db: AccountabilityDatabase,
+        diagnostics: DiagnosticsRecorder,
     ): MonitoringSnapshotRecorder = MonitoringSnapshotRecorder(
         storeFactory = storeFactory,
         outbox = db,
@@ -1056,6 +1065,19 @@ object AccountabilityModule {
                 }
             }.getOrNull()
         },
+        // Only asked when ACCESSIBILITY just dropped: toggle off means the partner must
+        // re-enable it; toggle on with the service down is an in-app fault. A probe that
+        // throws states nothing, so the body degrades to the neutral copy instead of a guess.
+        diagnostics = diagnostics,
+        accessibilityCause = {
+            runCatching {
+                if (isBlockerAccessibilityEnabled(context)) {
+                    AccessibilityGapCause.SERVICE_DOWN
+                } else {
+                    AccessibilityGapCause.GRANT_OFF
+                }
+            }.getOrNull()
+        },
     )
 
     @Provides @Singleton
@@ -1068,12 +1090,14 @@ object AccountabilityModule {
         @ApplicationContext context: Context,
         enrollmentDao: EnrollmentDao,
         storeFactory: AppRulesStoreFactory,
+        diagnostics: DiagnosticsRecorder,
     ): PartnerPermissionLossReporter = PartnerPermissionLossReporter(
         storeFactory = storeFactory,
         enrollmentDao = enrollmentDao,
-        notifyLost = { pairId, partnerName, needing ->
-            PartnerNotifications.notifyPermissionLost(context, pairId, partnerName, needing)
+        notifyLost = { pairId, partnerName, needing, cause ->
+            PartnerNotifications.notifyPermissionLost(context, pairId, partnerName, needing, cause)
         },
+        diagnostics = diagnostics,
     )
 
     @Provides @Singleton
@@ -1102,7 +1126,8 @@ object AccountabilityModule {
     @Provides @Singleton
     fun providePartnerPlanReceiver(
         storeFactory: AppRulesStoreFactory,
-    ): PartnerPlanReceiver = PartnerPlanReceiver(storeFactory)
+        diagnostics: DiagnosticsRecorder,
+    ): PartnerPlanReceiver = PartnerPlanReceiver(storeFactory, diagnostics)
 
     @Provides @Singleton
     fun providePartnerPlanRepository(
@@ -1214,7 +1239,13 @@ object AccountabilityModule {
                 // Owner directive 2026-11-10: a grant the other phone lost only alerts when
                 // a rule assigned to this partner needs it. The feed is this device's rule
                 // state; a lost grant no live rule relies on stays silent.
-                permissionLoss.report(pairId, event.eventId, event.occurredAtMinute, lost)
+                permissionLoss.report(
+                    pairId,
+                    event.eventId,
+                    event.occurredAtMinute,
+                    lost,
+                    event.accessibilityCause,
+                )
                 val change = event.ruleChange
                 val traced = event.kind == AccountabilityEventKind.RULE_CONTROL
                 if (traced) {

@@ -14,6 +14,8 @@ import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.streaks.HabitState
 import com.example.myexodus.streaks.StreakTimer
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,6 +59,7 @@ class ProtectionSnapshotWriter @Inject constructor(
     private val habits: HabitRepository,
     private val settings: WidgetSettings,
     private val crashReporting: CrashReporting,
+    private val diagnostics: DiagnosticsRecorder,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val publishMutex = Mutex()
@@ -173,12 +176,14 @@ class ProtectionSnapshotWriter @Inject constructor(
                 DesertDawnWidget().updateAll(appContext)
             } catch (e: Exception) {
                 crashReporting.nonFatal("widget_render_failed", cause = e.javaClass.simpleName)
+                diagnostics.record(DiagnosticArea.WIDGET, "render_failed", e.javaClass.simpleName)
             }
         } catch (e: IllegalStateException) {
             // Pre-unlock process start: CE storage throws until first unlock. Expected, and
             // self-healing — the next tick after unlock publishes (same guard as the monitors).
         } catch (e: Exception) {
             crashReporting.nonFatal("widget_snapshot_failed", cause = e.javaClass.simpleName)
+            diagnostics.record(DiagnosticArea.WIDGET, "snapshot_failed", e.javaClass.simpleName)
         }
     }
 

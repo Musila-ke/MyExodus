@@ -7,6 +7,8 @@ import com.example.myexodus.accountability.serialization.PlanWire
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.entity.PartnerPlan
 import com.example.myexodus.data.db.entity.PartnerPlanTask
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 
 /**
  * Receive side of partner plans (ADR #193), called from the mailbox APPENDED hook. The chain
@@ -20,7 +22,10 @@ import com.example.myexodus.data.db.entity.PartnerPlanTask
  *   recipient re-sends after the next publish arrives (see above), so the two copies converge
  *   without any acknowledgement protocol.
  */
-class PartnerPlanReceiver(private val storeFactory: AppRulesStoreFactory) {
+class PartnerPlanReceiver(
+    private val storeFactory: AppRulesStoreFactory,
+    private val diagnostics: DiagnosticsRecorder,
+) {
 
     /** Never throws is the caller's contract — a store that will not open just drops it. */
     suspend fun applyAppended(pairId: String, payload: EventPayload) {
@@ -39,6 +44,7 @@ class PartnerPlanReceiver(private val storeFactory: AppRulesStoreFactory) {
     private suspend fun applyPublished(pairId: String, body: PlanBody) {
         val store = storeFactory.open() ?: return
         val dao = store.partnerPlanDao()
+        var applied = false
         store.withWriteTransaction<Unit> {
             val existing = dao.get(body.planId)
             // Never let a partner overwrite a plan this device authored, and never project a
@@ -47,6 +53,7 @@ class PartnerPlanReceiver(private val storeFactory: AppRulesStoreFactory) {
             if (existing != null && (existing.pairId != pairId || existing.revision >= body.revision)) {
                 return@withWriteTransaction
             }
+            applied = true
             if (existing == null) {
                 dao.insertPlan(
                     PartnerPlan(
@@ -88,20 +95,24 @@ class PartnerPlanReceiver(private val storeFactory: AppRulesStoreFactory) {
             }
             if (dao.tasks(body.planId).any { it.done }) dao.markProgressPending(body.planId)
         }
+        if (applied) diagnostics.record(DiagnosticArea.PLAN, "publish_applied", "rev:${body.revision}")
     }
 
     private suspend fun applyProgress(pairId: String, body: PlanBody) {
         val store = storeFactory.open() ?: return
         val dao = store.partnerPlanDao()
+        var applied = false
         store.withWriteTransaction<Unit> {
             val plan = dao.get(body.planId) ?: return@withWriteTransaction
             if (!plan.authored || plan.pairId != pairId || plan.revision != body.revision) {
                 return@withWriteTransaction
             }
+            applied = true
             dao.clearDone(body.planId)
             body.doneTaskIds.forEach { taskId ->
                 dao.setTaskDone(body.planId, taskId, done = true, atMs = body.updatedAtMs)
             }
         }
+        if (applied) diagnostics.record(DiagnosticArea.PLAN, "progress_applied", "rev:${body.revision}")
     }
 }

@@ -27,6 +27,8 @@ class NudgeRepository(
     private val callSendNudge: suspend (wire: Map<String, Any>) -> Any?,
     private val validatedNetwork: () -> Boolean,
     private val cipher: EventCipher,
+    /** Local support ledger sink (owner 2026-12-05); defaulted so seam tests stay file-free. */
+    private val ledger: (code: String, detail: String?) -> Unit = { _, _ -> },
 ) {
 
     /** The retry-stable identity of one logical send (§6.1 step 8). */
@@ -51,13 +53,18 @@ class NudgeRepository(
         message: String? = null,
         targetPairId: String? = null,
     ): SendResult {
-        if (!validatedNetwork()) return SendResult.NotSentOffline
+        if (!validatedNetwork()) {
+            ledger("offline", null)
+            return SendResult.NotSentOffline
+        }
         val enrollment = runCatching { resolveTargetPair(targetPairId) }.getOrNull()
-            ?: return SendResult.Unavailable
-        val uid = runCatching { ensureUid() }.getOrNull() ?: return SendResult.Unavailable
-        val cek = runCatching { deriveCek(enrollment) }.getOrNull() ?: return SendResult.Unavailable
+            ?: return SendResult.Unavailable.also { ledger("unavailable", "pair") }
+        val uid = runCatching { ensureUid() }.getOrNull()
+            ?: return SendResult.Unavailable.also { ledger("unavailable", "uid") }
+        val cek = runCatching { deriveCek(enrollment) }.getOrNull()
+            ?: return SendResult.Unavailable.also { ledger("unavailable", "cek") }
         val envelope = NudgeEnvelope.seal(cipher, cek, enrollment.pairId, nudgeId, uid, message)
-        return call(PendingNudge(enrollment.pairId, nudgeId, envelope))
+        return call(PendingNudge(enrollment.pairId, nudgeId, envelope)).also(::recordSend)
     }
 
     /**
@@ -66,8 +73,21 @@ class NudgeRepository(
      * the server correctly rejects as nudge_id_reuse).
      */
     suspend fun resend(pending: PendingNudge): SendResult {
-        if (!validatedNetwork()) return SendResult.NotSentOffline
-        return call(pending)
+        if (!validatedNetwork()) {
+            ledger("offline", null)
+            return SendResult.NotSentOffline
+        }
+        return call(pending).also(::recordSend)
+    }
+
+    private fun recordSend(result: SendResult) {
+        when (result) {
+            SendResult.Accepted -> ledger("sent", null)
+            is SendResult.RateLimited -> ledger("rate_limited", result.reason.name.lowercase())
+            SendResult.Unavailable -> ledger("unavailable", "server")
+            is SendResult.CouldNotConfirm -> ledger("could_not_confirm", null)
+            SendResult.NotSentOffline -> ledger("offline", null)
+        }
     }
 
     private suspend fun resolveTargetPair(targetPairId: String?): EnrollmentRecord? {

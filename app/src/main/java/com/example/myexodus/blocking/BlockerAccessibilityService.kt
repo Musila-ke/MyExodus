@@ -28,6 +28,8 @@ import com.example.myexodus.blocking.usage.UsageSessionMachine
 import com.example.myexodus.data.db.entity.RecoverySession
 import com.example.myexodus.data.db.entity.UsageLedgerSource
 import com.example.myexodus.domainusage.DomainUsageEngine
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.ui.appLabel
 import com.example.myexodus.ui.seedAppLabel
 import dagger.hilt.android.AndroidEntryPoint
@@ -66,6 +68,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     @Inject lateinit var usageEngine: UsageAccountingEngine
     /** Website daily-limit totals (S9.3); the URL path's quota input. */
     @Inject lateinit var domainUsageEngine: DomainUsageEngine
+    @Inject lateinit var diagnostics: DiagnosticsRecorder
 
     /** Per-bind foreground state + overlay (plan §12: recreated on re-bind; app-scoped
      *  singletons would carry stale generation/overlay state across a Hiber disconnect —
@@ -128,7 +131,9 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        connected.set(true)
+        // Change-gated on the same flag the authority arbiter reads: one ledger row per real
+        // bind edge, never one per OEM rebind flap that never left the bound state.
+        if (!connected.getAndSet(true)) diagnostics.record(DiagnosticArea.BLOCKING, "a11y_connected")
         disconnectedAtElapsedRealtime.set(0L)
         instance = this
         emergency.refresh()
@@ -367,7 +372,7 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         disconnectedAtElapsedRealtime.set(SystemClock.elapsedRealtime())
-        connected.set(false)
+        if (connected.getAndSet(false)) diagnostics.record(DiagnosticArea.BLOCKING, "a11y_destroyed")
         instance = null
         // §8 Step 6: authority flips to Path B (or to no-detection) the moment this service
         // goes away — publish before anything else can read a stale FULL.

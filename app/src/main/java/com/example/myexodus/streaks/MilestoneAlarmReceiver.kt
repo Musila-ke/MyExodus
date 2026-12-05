@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,8 @@ class MilestoneAlarmReceiver : BroadcastReceiver() {
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "Milestone alarm handling failed", t)
+                diagnosticsRecorderOrNull(context)
+                    ?.record(DiagnosticArea.STREAKS, "alarm_failed", t.javaClass.simpleName)
             } finally {
                 pending.finish()
             }

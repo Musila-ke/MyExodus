@@ -42,6 +42,8 @@ import com.example.myexodus.data.db.entity.PartnerPlan
 import com.example.myexodus.data.db.entity.PartnerPlanTask
 import com.example.myexodus.data.db.entity.decodeMilestoneDays
 import com.example.myexodus.streaks.StreakTimer
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
@@ -82,6 +84,7 @@ class PartnerSyncCoordinator(
      *  already been delivered to this pair once the chain holds its event id. */
     private val chain: ChainStateStore,
     private val signer: AccountabilitySigner,
+    private val diagnostics: DiagnosticsRecorder,
     private val resolveUids: suspend (pairId: String) -> PairUidResolver.Resolved?,
     private val drainOutbox: suspend (pairId: String, authorUid: String, partnerUid: String) -> MailboxOutboxDrainer.DrainResult,
     private val pullMailbox: suspend (pairId: String, myUid: String, messageId: String?) -> FirestoreMailboxReceiver.PullResult,
@@ -209,6 +212,11 @@ class PartnerSyncCoordinator(
      *  chain events, one message row two. Serializing makes every later pass read post-link. */
     private val syncMutex = Mutex()
 
+    /** Persistent per-pass warnings are journaled once per outage, not once per 15-minute
+     *  pass — otherwise a stuck condition would cycle the 500-entry ledger. */
+    private var lastConsentUnacked = false
+    private var lastMailboxNotEnrolled = false
+
     /** [wakeMessageId] carries the FCM wake's own message id (null on periodic/deleted-messages
      *  runs): the pull handles it first so an out-of-order arrival cannot be missed by the
      *  watermark query (plan §6 step 3's expedited path).
@@ -284,7 +292,10 @@ class PartnerSyncCoordinator(
             // Per-pair isolation covers THROWN failures too (e.g. an SQLite error under disk
             // pressure): the slice is skipped, every other pair still runs, the pass returns.
             val one = runCatching { syncPair(enrollment, wakeMessageId, fingerprint) }
-                .onFailure { Log.w(TAG, "pair ${enrollment.pairId} slice failed", it) }
+                .onFailure {
+                    Log.w(TAG, "pair ${enrollment.pairId} slice failed", it)
+                    diagnostics.record(DiagnosticArea.PARTNER, "pair_slice_failed", it.javaClass.simpleName)
+                }
                 .getOrNull() ?: continue
             resolved++
             report = report.copy(
@@ -350,8 +361,11 @@ class PartnerSyncCoordinator(
                     enrollment.pairId,
                     consent.shareAvailability,
                 )
+                lastConsentUnacked = false
             } else {
                 Log.w(TAG, "availability consent sync not acknowledged; retrying next pass")
+                if (!lastConsentUnacked) diagnostics.record(DiagnosticArea.PARTNER, "consent_unacked")
+                lastConsentUnacked = true
             }
         }.onFailure { Log.w(TAG, "availability consent sync failed", it) }
 
@@ -394,17 +408,30 @@ class PartnerSyncCoordinator(
                 drained = true
                 drainedCount = outcome.eventsDelivered
                 Log.i(TAG, "drain: ${outcome.eventsDelivered} event(s) delivered")
+                if (outcome.eventsDelivered > 0) {
+                    diagnostics.record(DiagnosticArea.PARTNER, "drained", outcome.eventsDelivered.toString())
+                }
             }
-            is MailboxOutboxDrainer.DrainResult.PermissionDenied -> Log.w(TAG, "drain: PERMISSION_DENIED — rows left pending, retried next run")
+            is MailboxOutboxDrainer.DrainResult.PermissionDenied -> {
+                Log.w(TAG, "drain: PERMISSION_DENIED — rows left pending, retried next run")
+                diagnostics.record(DiagnosticArea.PARTNER, "drain_permission_denied")
+            }
             MailboxOutboxDrainer.DrainResult.SessionChanged -> Log.i(TAG, "drain: session changed — remaining rows left pending")
-            is MailboxOutboxDrainer.DrainResult.Failed -> Log.w(TAG, "drain failed: ${outcome.reason} (retried next run)")
+            is MailboxOutboxDrainer.DrainResult.Failed -> {
+                Log.w(TAG, "drain failed: ${outcome.reason} (retried next run)")
+                diagnostics.record(DiagnosticArea.PARTNER, "drain_failed", outcome.reason)
+            }
         }
 
         if (!fence.isCurrent(fingerprint)) return null
         val pulled = runCatching { pullMailbox(enrollment.pairId, myUid, wakeMessageId) }
             .onFailure { Log.w(TAG, "mailbox pull failed", it) }
             .getOrNull()
-        if (pulled != null && pulled.isNotEnrolled) Log.w(TAG, "mailbox pull: not enrolled (pair state gone?)")
+        if (pulled != null && pulled.isNotEnrolled) {
+            Log.w(TAG, "mailbox pull: not enrolled (pair state gone?)")
+            if (!lastMailboxNotEnrolled) diagnostics.record(DiagnosticArea.PARTNER, "mailbox_not_enrolled")
+        }
+        lastMailboxNotEnrolled = pulled?.isNotEnrolled == true
 
         return SyncReport(
             enrolled = true,
@@ -549,6 +576,7 @@ class PartnerSyncCoordinator(
                 PartnerEventTransport.SIGNED, PartnerEventTransport.ACKNOWLEDGED -> {
                     plans.clearPublishPending(plan.planId, plan.revision, plan.updatedAtMs)
                     linked++
+                    diagnostics.record(DiagnosticArea.PLAN, "published", "rev:${plan.revision}")
                 }
                 PartnerEventTransport.DEFERRED -> Unit
                 PartnerEventTransport.LEGACY -> when (
@@ -557,6 +585,7 @@ class PartnerSyncCoordinator(
                     is Emit.Created, Emit.Duplicate -> {
                         plans.clearPublishPending(plan.planId, plan.revision, plan.updatedAtMs)
                         linked++
+                        diagnostics.record(DiagnosticArea.PLAN, "published", "rev:${plan.revision}")
                     }
                     Emit.Skip -> Unit
                     Emit.Stop -> return ReconcileOutcome(linked, coldWindow = true, blockedQueue = "plan publish")
@@ -581,6 +610,7 @@ class PartnerSyncCoordinator(
                 PartnerEventTransport.SIGNED, PartnerEventTransport.ACKNOWLEDGED -> {
                     plans.clearProgressPending(plan.planId, plan.revision)
                     linked++
+                    diagnostics.record(DiagnosticArea.PLAN, "progress_sent", "rev:${plan.revision}")
                 }
                 PartnerEventTransport.DEFERRED -> Unit
                 PartnerEventTransport.LEGACY -> when (
@@ -589,6 +619,7 @@ class PartnerSyncCoordinator(
                     is Emit.Created, Emit.Duplicate -> {
                         plans.clearProgressPending(plan.planId, plan.revision)
                         linked++
+                        diagnostics.record(DiagnosticArea.PLAN, "progress_sent", "rev:${plan.revision}")
                     }
                     Emit.Skip -> Unit
                     Emit.Stop -> return ReconcileOutcome(linked, coldWindow = true, blockedQueue = "plan progress")
@@ -883,6 +914,7 @@ class PartnerSyncCoordinator(
         } catch (e: Exception) {
             if (signer.isUserNotAuthenticated(e)) return Emit.Stop
             Log.w(TAG, "signing init failed", e)
+            diagnostics.record(DiagnosticArea.PARTNER, "signing_init_failed", e.javaClass.simpleName)
             return Emit.Skip
         }
         return try {
@@ -900,6 +932,7 @@ class PartnerSyncCoordinator(
                                 outboxAge = bucket,
                                 latestSequence = sequence,
                                 capabilities = capabilities,
+                                accessibilityCause = row.accessibilityCauseOrNull(),
                                 schemaVersion = row.schemaVersion,
                             ),
                         )
@@ -912,6 +945,7 @@ class PartnerSyncCoordinator(
                 is EventCreator.CreateResult.Duplicate -> Emit.Duplicate
                 is EventCreator.CreateResult.Failed -> {
                     Log.w(TAG, "monitoring event creation failed for ${row.eventId}: ${result.reason}")
+                    diagnostics.record(DiagnosticArea.PARTNER, "monitoring_create_failed", result.reason)
                     Emit.Skip
                 }
             }
@@ -942,6 +976,7 @@ class PartnerSyncCoordinator(
             outboxAge = bucket,
             latestSequence = 1L,
             capabilities = row.capabilitiesOrNull(),
+            accessibilityCause = row.accessibilityCauseOrNull(),
             schemaVersion = row.schemaVersion,
         )
         return PartnerEventRecord(
@@ -973,6 +1008,7 @@ class PartnerSyncCoordinator(
         } catch (e: Exception) {
             if (signer.isUserNotAuthenticated(e)) return Emit.Stop
             Log.w(TAG, "signing init failed", e)
+            diagnostics.record(DiagnosticArea.PARTNER, "signing_init_failed", e.javaClass.simpleName)
             return Emit.Skip
         }
         return try {
@@ -999,6 +1035,7 @@ class PartnerSyncCoordinator(
                 is EventCreator.CreateResult.Duplicate -> Emit.Duplicate
                 is EventCreator.CreateResult.Failed -> {
                     Log.w(TAG, "rule event creation failed for ${row.eventId}: ${result.reason}")
+                    diagnostics.record(DiagnosticArea.PARTNER, "rule_create_failed", result.reason)
                     Emit.Skip
                 }
             }
@@ -1051,6 +1088,7 @@ class PartnerSyncCoordinator(
         } catch (e: Exception) {
             if (signer.isUserNotAuthenticated(e)) return Emit.Stop
             Log.w(TAG, "signing init failed", e)
+            diagnostics.record(DiagnosticArea.PARTNER, "signing_init_failed", e.javaClass.simpleName)
             return Emit.Skip
         }
         return try {
@@ -1062,6 +1100,7 @@ class PartnerSyncCoordinator(
                 }
                 is EventCreator.CreateResult.Failed -> {
                     Log.w(TAG, "event creation failed for $label: ${result.reason}")
+                    diagnostics.record(DiagnosticArea.PARTNER, "event_create_failed", result.reason)
                     Emit.Skip
                 }
             }

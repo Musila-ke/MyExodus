@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.room3.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.AccountabilityEventCategory
 import com.example.myexodus.accountability.serialization.AccountabilityEventWire
 import com.example.myexodus.accountability.serialization.MonitoringCapability
@@ -22,10 +23,13 @@ import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.entity.PairProfileSharing
 import com.example.myexodus.data.db.entity.RestrictionRule
 import com.example.myexodus.data.db.entity.UserProfile
+import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,6 +54,7 @@ class MonitoringSnapshotRecorderTest {
     private var nowMs = START
     private var liveness: MonitoringLiveness = MonitoringLiveness.Confirmed(ProtectionAuthority.FULL)
     private var capabilities: Set<MonitoringCapability>? = MonitoringCapability.entries.toSet()
+    private var accessibilityCause: AccessibilityGapCause? = AccessibilityGapCause.GRANT_OFF
 
     @Before
     fun setUp() {
@@ -75,6 +80,11 @@ class MonitoringSnapshotRecorderTest {
         outbox = db,
         liveness = { liveness },
         capabilities = { capabilities },
+        accessibilityCause = { accessibilityCause },
+        diagnostics = DiagnosticsRecorder(
+            context,
+            CrashReporting(context),
+        ),
         now = { nowMs },
     )
 
@@ -215,7 +225,54 @@ class MonitoringSnapshotRecorderTest {
             it.category == AccountabilityEventCategory.MONITORING_PERMISSION_CHANGED.wire
         }
         assertEquals(setOf(MonitoringCapability.ACCESSIBILITY), row.capabilitiesOrNull())
-        assertEquals(AccountabilityEventWire.SCHEMA_VERSION, row.schemaVersion)
+        assertEquals("nothing to explain stays v3", 3, row.schemaVersion)
+    }
+
+    /** Wire v4 (owner direction 2026-12-05): the snapshot where ACCESSIBILITY just dropped
+     *  states why; a steady snapshot after it stays v3 so a v3 receiver keeps decoding. */
+    @Test
+    fun accessibilityLoss_journalsTheStatedCauseOnce() = runTest {
+        consent()
+        accessibilityCause = AccessibilityGapCause.GRANT_OFF
+        val recorder = recorder()
+        recorder.record()
+        assertEquals(0, journalRows().count { it.schemaVersion == 4 })
+
+        capabilities = MonitoringCapability.entries.toSet() - MonitoringCapability.ACCESSIBILITY
+        nowMs += 1_000
+        assertTrue(recorder.record())
+
+        val lost = journalRows().single { it.schemaVersion == 4 }
+        assertEquals(AccessibilityGapCause.GRANT_OFF, lost.accessibilityCauseOrNull())
+        assertEquals(MonitoringState.ACTIVE.wire, lost.monitoringState)
+        assertEquals(
+            "the drop is a permission-change hint, not a status tick",
+            AccountabilityEventCategory.MONITORING_PERMISSION_CHANGED.wire,
+            lost.category,
+        )
+
+        nowMs += MonitoringSnapshotRecorder.SNAPSHOT_INTERVAL_MILLIS
+        assertTrue(recorder.record(force = true))
+        val steady = journalRows().maxBy { it.createdAtMs }
+        assertEquals(3, steady.schemaVersion)
+        assertNull(steady.accessibilityCauseOrNull())
+    }
+
+    /** A probe that cannot state the cause journals an honest v3 body: no guess on the wire. */
+    @Test
+    fun accessibilityLoss_withoutAStatedCause_staysV3() = runTest {
+        consent()
+        accessibilityCause = null
+        val recorder = recorder()
+        recorder.record()
+
+        capabilities = MonitoringCapability.entries.toSet() - MonitoringCapability.ACCESSIBILITY
+        nowMs += 1_000
+        assertTrue(recorder.record())
+
+        val lost = journalRows().maxBy { it.createdAtMs }
+        assertEquals(3, lost.schemaVersion)
+        assertNull(lost.accessibilityCauseOrNull())
     }
 
     /** An unverifiable reading states no grants at all — the journal must not assert an

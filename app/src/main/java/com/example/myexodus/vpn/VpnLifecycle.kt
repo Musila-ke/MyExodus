@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.util.Log
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 
 /**
  * Product activation for the website engine (the app-owned VPN). The tunnel is what blocks
@@ -92,15 +94,19 @@ object VpnLifecycle {
             decide(hasRules, consented(context), DnsSinkholeVpnService.state)
         }.getOrElse {
             Log.w(TAG, "ensure skipped: ${it.javaClass.simpleName}")
+            diagnosticsRecorderOrNull(context)
+                ?.record(DiagnosticArea.VPN, "ensure_skipped", it.javaClass.simpleName)
             return
         }
         when (action) {
             Action.START -> {
                 Log.i(TAG, "starting website tunnel (live website rules present)")
+                diagnosticsRecorderOrNull(context)?.record(DiagnosticArea.VPN, "start")
                 start(context)
             }
             Action.STOP -> {
                 Log.i(TAG, "stopping website tunnel (no live website rules left)")
+                diagnosticsRecorderOrNull(context)?.record(DiagnosticArea.VPN, "stop")
                 stop(context)
             }
             Action.NONE -> Unit
@@ -113,7 +119,11 @@ object VpnLifecycle {
                 Intent(context, DnsSinkholeVpnService::class.java)
                     .setAction(DnsSinkholeVpnService.ACTION_START),
             )
-        }.onFailure { Log.w(TAG, "start failed: ${it.javaClass.simpleName}") }
+        }.onFailure {
+            Log.w(TAG, "start failed: ${it.javaClass.simpleName}")
+            diagnosticsRecorderOrNull(context)
+                ?.record(DiagnosticArea.VPN, "start_failed", it.javaClass.simpleName)
+        }
     }
 
     fun stop(context: Context) {
@@ -122,7 +132,11 @@ object VpnLifecycle {
                 Intent(context, DnsSinkholeVpnService::class.java)
                     .setAction(DnsSinkholeVpnService.ACTION_STOP),
             )
-        }.onFailure { Log.w(TAG, "stop failed: ${it.javaClass.simpleName}") }
+        }.onFailure {
+            Log.w(TAG, "stop failed: ${it.javaClass.simpleName}")
+            diagnosticsRecorderOrNull(context)
+                ?.record(DiagnosticArea.VPN, "stop_failed", it.javaClass.simpleName)
+        }
     }
 
     private const val TAG = "MyExodusVpnLifecycle"

@@ -106,6 +106,7 @@ import com.example.myexodus.accountability.monitoring.PartnerConnection
 import com.example.myexodus.accountability.monitoring.PartnerConnectionBucket
 import com.example.myexodus.accountability.monitoring.PartnerStatus
 import com.example.myexodus.accountability.plan.PartnerPlanRepository
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.accountability.serialization.RuleChange
@@ -1462,7 +1463,7 @@ private fun PartnerMonitoringCard(monitoring: PartnerMonitoringUi, gap: PartnerA
             Text(
                 stringResource(
                     R.string.partner_permission_lost_line,
-                    stringResource(permissionEffectRes(gap.capability)),
+                    stringResource(permissionEffectRes(gap.capability, gap.cause)),
                     gapRuleNames(gap.ruleNames) ?: stringResource(R.string.partner_alert_rule),
                 ),
                 style = MaterialTheme.typography.bodySmall,
@@ -2727,12 +2728,17 @@ private fun gapRuleNames(ruleNames: List<String>): String? {
 }
 
 @StringRes
-private fun permissionEffectRes(capability: MonitoringCapability): Int = when (capability) {
-    MonitoringCapability.ACCESSIBILITY -> R.string.partner_permission_lost_accessibility
-    MonitoringCapability.USAGE_ACCESS -> R.string.partner_permission_lost_usage
-    MonitoringCapability.OVERLAY -> R.string.partner_permission_lost_overlay
-    MonitoringCapability.WEBSITE_FILTER -> R.string.partner_permission_lost_vpn
-}
+private fun permissionEffectRes(capability: MonitoringCapability, cause: AccessibilityGapCause?): Int =
+    when (capability) {
+        // Neutral line unless the sender stated the toggle itself is off (wire v4).
+        MonitoringCapability.ACCESSIBILITY -> when (cause) {
+            AccessibilityGapCause.GRANT_OFF -> R.string.partner_permission_lost_accessibility_off
+            else -> R.string.partner_permission_lost_accessibility
+        }
+        MonitoringCapability.USAGE_ACCESS -> R.string.partner_permission_lost_usage
+        MonitoringCapability.OVERLAY -> R.string.partner_permission_lost_overlay
+        MonitoringCapability.WEBSITE_FILTER -> R.string.partner_permission_lost_vpn
+    }
 
 /**
  * One shared event. The leading mark is the real subject of the row — the app's own icon when
@@ -2793,7 +2799,7 @@ private fun AlertRow(alert: PartnerAlert) {
                 else -> verb
             }
         }
-        is PartnerAlert.PermissionLost -> stringResource(permissionEffectRes(alert.capability))
+        is PartnerAlert.PermissionLost -> stringResource(permissionEffectRes(alert.capability, alert.cause))
         is PartnerAlert.SharingChanged -> stringResource(
             if (alert.change == SharingChange.ACCOUNTABILITY_PAUSED) {
                 R.string.partner_alert_paused

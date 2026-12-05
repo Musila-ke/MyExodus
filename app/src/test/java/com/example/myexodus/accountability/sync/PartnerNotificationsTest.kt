@@ -9,6 +9,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.myexodus.MainActivity
 import com.example.myexodus.R
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.ActivityStateAfter
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.serialization.MonitoringCapability
@@ -234,6 +235,42 @@ class PartnerNotificationsTest {
             context.getString(R.string.partner_event_title),
             notification.publicVersion!!.extras.getString(Notification.EXTRA_TITLE),
         )
+    }
+
+    /** Wire v4 (owner direction 2026-12-05): the sender's stated cause picks the copy — the
+     *  toggle-off line only when the sender proved the grant itself is gone. */
+    @Test
+    fun permissionLost_statedCausePicksTheCopy() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifyPermissionLost(
+            context,
+            PAIR_ID,
+            PARTNER_NAME,
+            mapOf(MonitoringCapability.ACCESSIBILITY to listOf("YouTube")),
+            AccessibilityGapCause.GRANT_OFF,
+        )
+        val offText = manager.activeNotifications.single().notification
+            .extras.getString(Notification.EXTRA_TEXT)!!
+        assertTrue(
+            offText.contains(context.getString(R.string.partner_permission_lost_accessibility_off)),
+        )
+
+        for (cause in listOf(AccessibilityGapCause.SERVICE_DOWN, null)) {
+            PartnerNotifications.notifyPermissionLost(
+                context,
+                PAIR_ID,
+                PARTNER_NAME,
+                mapOf(MonitoringCapability.ACCESSIBILITY to listOf("YouTube")),
+                cause,
+            )
+            val neutral = manager.activeNotifications.single().notification
+                .extras.getString(Notification.EXTRA_TEXT)!!
+            assertTrue(
+                "$cause keeps the neutral copy",
+                neutral.contains(context.getString(R.string.partner_permission_lost_accessibility)),
+            )
+        }
     }
 
     /** Owner ruling 2026-11-12: the availability notice is rendered locally from the
