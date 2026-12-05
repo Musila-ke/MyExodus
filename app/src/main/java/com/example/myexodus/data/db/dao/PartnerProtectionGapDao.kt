@@ -24,4 +24,10 @@ interface PartnerProtectionGapDao {
 
     @Query("DELETE FROM partner_protection_gap WHERE pair_id IN (:pairIds)")
     suspend fun deleteFor(pairIds: List<String>): Int
+
+    /** A later snapshot that holds a previously lost grant resolves the rows its loss wrote. */
+    @Query(
+        "DELETE FROM partner_protection_gap WHERE pair_id = :pairId AND capability IN (:capabilities)",
+    )
+    suspend fun deleteResolved(pairId: String, capabilities: List<String>): Int
 }

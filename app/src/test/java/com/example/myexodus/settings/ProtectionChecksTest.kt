@@ -93,6 +93,33 @@ class ProtectionChecksTest {
         assertTrue(isBlockerAccessibilityEnabled(context))
     }
 
+    /** 2026-12-05 false partner gap alert: an unbound service whose platform grant is still
+     *  present is transient inside the rebind window, not a lost capability. */
+    @Test
+    fun rebindWindow_coversAnUnboundServiceWithTheGrantPresent() {
+        val start = 1_000_000L
+        assertTrue(accessibilityRebindActive(true, start + 1, start))
+        assertTrue(
+            accessibilityRebindActive(true, start + ACCESSIBILITY_REBIND_WINDOW_MS - 1, start),
+        )
+    }
+
+    @Test
+    fun rebindWindow_endsWhenTheWindowElapses() {
+        val start = 1_000_000L
+        assertFalse(accessibilityRebindActive(true, start + ACCESSIBILITY_REBIND_WINDOW_MS, start))
+    }
+
+    @Test
+    fun rebindWindow_grantAbsentIsNeverTransient() {
+        assertFalse(accessibilityRebindActive(false, 5_000L, 0L))
+    }
+
+    @Test
+    fun rebindWindow_aFutureStampIsNotAWindow() {
+        assertFalse(accessibilityRebindActive(true, 999L, 1_000L))
+    }
+
     @Test
     fun isBlockerAccessibilityEnabled_masterSwitchOffWinsOverAListedService() {
         Settings.Secure.putString(

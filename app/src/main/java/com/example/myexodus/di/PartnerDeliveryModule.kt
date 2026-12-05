@@ -39,7 +39,7 @@ import com.example.myexodus.accountability.sync.PartnerNotifications
 import com.example.myexodus.accountability.sync.PartnerSyncTelemetry
 import com.example.myexodus.accountability.sync.await
 import com.example.myexodus.accountability.sync.decodePublicKey
-import com.example.myexodus.blocking.BlockerAccessibilityService
+import com.example.myexodus.settings.isBlockerAccessibilityAvailable
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.entity.hasLiveWebsiteRule
 import com.example.myexodus.data.db.entity.isExpiredAt
@@ -197,7 +197,9 @@ object PartnerDeliveryModule {
                 val nowMs = clock.wallClockMs()
                 val rules = store.restrictionRuleDao().getActiveRules()
                 EnforcementHealthSnapshot(
-                    accessibilityEnabled = BlockerAccessibilityService.connected.get(),
+                    // Same rebind settlement as the status snapshot: an unbound service the
+                    // platform still grants is not a missing required capability.
+                    accessibilityEnabled = isBlockerAccessibilityAvailable(context),
                     vpnActive = DnsSinkholeVpnService.state == VpnEngineState.ACTIVE,
                     // No device-admin surface is implemented in this build (§7 Phase 6).
                     deviceAdminActive = false,

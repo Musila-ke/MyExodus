@@ -296,7 +296,7 @@
          rules. Unlocked copy only; the lockscreen keeps the partner_event_* plain forms. -->
     <string name="partner_permission_lost_title_named">Protection gap on %1$s’s phone</string>
     <string name="partner_permission_lost_line">%1$s · %2$s</string>
-    <string name="partner_permission_lost_accessibility">Accessibility is off, so app blocks start late</string>
+    <string name="partner_permission_lost_accessibility">The accessibility service isn’t running, so app blocks start late</string>
     <string name="partner_permission_lost_usage">Usage access is off, so app blocking and limits run on weaker checks</string>
     <string name="partner_permission_lost_overlay">Display over other apps is off, so the block screen can’t cover a blocked app</string>
     <string name="partner_permission_lost_vpn">The website filter is off, so website rules aren’t enforced</string>

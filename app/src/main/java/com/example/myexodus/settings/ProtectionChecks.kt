@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import com.example.myexodus.accountability.crypto.AccountabilityKeyStore
 import com.example.myexodus.applock.startExpectedExternal
@@ -105,6 +106,41 @@ fun isBlockerAccessibilityEnabled(context: Context): Boolean = runCatching {
         ),
         packageName = context.packageName,
         className = BlockerAccessibilityService::class.java.name,
+    )
+}.getOrDefault(false)
+
+/** Longest observed accessibility rebind after a process start (XOS measures 20–40 s); Home's
+ *  Limited explainer and the partner-facing capability reports both wait it out, so a
+ *  transient rebind is never reported as a lost grant (2026-12-05 false gap alert). */
+const val ACCESSIBILITY_REBIND_WINDOW_MS = 60_000L
+
+/**
+ * Pure rebind-window decision for an unbound service: true while the platform grant is still
+ * present and the window that began at [windowStartElapsedMs] has not elapsed. A negative
+ * delta (stamp in the future) is not a window.
+ */
+internal fun accessibilityRebindActive(
+    platformEnabled: Boolean,
+    nowElapsedMs: Long,
+    windowStartElapsedMs: Long,
+): Boolean = platformEnabled &&
+    nowElapsedMs - windowStartElapsedMs in 0 until ACCESSIBILITY_REBIND_WINDOW_MS
+
+/**
+ * Operational availability for reports that must not flap: the bound service, or an unbound
+ * one the platform still grants inside the rebind window ([accessibilityRebindActive]). The
+ * window starts at the later of process start and the service's last drop, so an OEM restart
+ * mid-process settles the same way a cold-start rebind does. Distinct from
+ * [isBlockerAccessibilityEnabled], which is the platform grant itself.
+ */
+fun isBlockerAccessibilityAvailable(context: Context): Boolean = runCatching {
+    BlockerAccessibilityService.connected.get() || accessibilityRebindActive(
+        platformEnabled = isBlockerAccessibilityEnabled(context),
+        nowElapsedMs = SystemClock.elapsedRealtime(),
+        windowStartElapsedMs = maxOf(
+            android.os.Process.getStartElapsedRealtime(),
+            BlockerAccessibilityService.disconnectedAtElapsedRealtime.get(),
+        ),
     )
 }.getOrDefault(false)
 

@@ -90,6 +90,7 @@ import com.example.myexodus.data.db.AppRulesStore
 import com.example.myexodus.data.db.vaultClosedFlow
 import com.example.myexodus.data.db.entity.RestrictionRule
 import com.example.myexodus.data.db.entity.hasLiveWebsiteRule
+import com.example.myexodus.settings.ACCESSIBILITY_REBIND_WINDOW_MS
 import com.example.myexodus.settings.HomeSettings
 import com.example.myexodus.settings.accessibilitySettingsIntent
 import com.example.myexodus.settings.batteryOptimizationSettingsIntent
@@ -271,7 +272,7 @@ fun HomeScreen(
     LaunchedEffect(authority, degradation, readiness?.accessibilityEnabledByPlatform) {
         val pollingOnly =
             authority == ProtectionAuthority.DEGRADED_POLLING_ONLY && degradation == null
-        val waitMs = POLLING_ONLY_EXPLAINER_DELAY_MS -
+        val waitMs = ACCESSIBILITY_REBIND_WINDOW_MS -
             (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
         val settled = pollingOnlySettled(
             authority = authority,
@@ -522,10 +523,6 @@ fun HomeScreen(
 }
 
 private enum class ChipState { PROTECTING, LIMITED, OFF }
-
-/** Longest observed accessibility rebind after a process start (XOS measures 20–40 s); the
- *  Limited explainer waits this long before treating polling-only as worth surfacing. */
-private const val POLLING_ONLY_EXPLAINER_DELAY_MS = 60_000L
 
 @Composable
 private fun StatusHeader(

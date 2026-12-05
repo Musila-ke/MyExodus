@@ -129,6 +129,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         connected.set(true)
+        disconnectedAtElapsedRealtime.set(0L)
         instance = this
         emergency.refresh()
         // Plan §8 Step 12: AAPM check on connect (plus every health-check tick in the worker).
@@ -365,6 +366,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        disconnectedAtElapsedRealtime.set(SystemClock.elapsedRealtime())
         connected.set(false)
         instance = null
         // §8 Step 6: authority flips to Path B (or to no-detection) the moment this service
@@ -1381,6 +1383,12 @@ class BlockerAccessibilityService : AccessibilityService() {
         /** True between onServiceConnected and onDestroy; the device suite waits on it because
          *  the accessibility re-bind after a process restart lags on XOS. */
         val connected = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Elapsed realtime of the last onDestroy; 0 = no drop since process start. The
+         *  partner-visible capability reports settle an unbound service inside this window
+         *  (settings.isBlockerAccessibilityAvailable) instead of claiming a lost grant. */
+        internal val disconnectedAtElapsedRealtime =
+            java.util.concurrent.atomic.AtomicLong(0L)
 
         /** Non-null between onServiceConnected and onDestroy; the debug verification
          *  activity reads the service's window view through this. */

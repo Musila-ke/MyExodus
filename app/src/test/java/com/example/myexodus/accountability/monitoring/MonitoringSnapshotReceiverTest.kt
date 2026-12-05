@@ -15,6 +15,7 @@ import com.example.myexodus.data.db.DatabaseKeyManager
 import com.example.myexodus.data.db.KeyFailure
 import com.example.myexodus.data.db.RecoveryManager
 import com.example.myexodus.data.db.RulesStoreKeyManager
+import com.example.myexodus.data.db.entity.PartnerProtectionGap
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -208,6 +209,62 @@ class MonitoringSnapshotReceiverTest {
         )
 
         assertEquals(emptySet<MonitoringCapability>(), lost)
+    }
+
+    /** 2026-12-05: an admitted snapshot that holds the grant again resolves the gap rows its
+     *  loss wrote, so a recovered transient leaves no 30-day feed row. */
+    @Test
+    fun recoveredGrant_resolvesItsGapRows() = runTest {
+        val receiver = receiver()
+        receiver.onEvent("pair-1", "gen-a", event(sequence = 4, capabilities = ALL_GRANTS))
+        insertGap("pair-1", MonitoringCapability.ACCESSIBILITY)
+        insertGap("pair-1", MonitoringCapability.WEBSITE_FILTER)
+
+        receiver.onEvent(
+            "pair-1",
+            "gen-a",
+            event(sequence = 5, capabilities = setOf(MonitoringCapability.ACCESSIBILITY)),
+        )
+
+        assertEquals(
+            listOf(MonitoringCapability.WEBSITE_FILTER.wire),
+            factory.open()!!.partnerProtectionGapDao()
+                .recent("pair-1", nowMs, 10)
+                .map { it.capability },
+        )
+    }
+
+    /** An older replay must not resolve anything: its grant set is not the current state. */
+    @Test
+    fun replayedSnapshot_neverResolvesAGapRow() = runTest {
+        val receiver = receiver()
+        receiver.onEvent("pair-1", "gen-a", event(sequence = 9, capabilities = emptySet()))
+        insertGap("pair-1", MonitoringCapability.ACCESSIBILITY)
+
+        assertEquals(
+            "the replay is refused by the sequence guard",
+            emptySet<MonitoringCapability>(),
+            receiver.onEvent("pair-1", "gen-a", event(sequence = 3, capabilities = ALL_GRANTS)),
+        )
+        assertEquals(
+            listOf(MonitoringCapability.ACCESSIBILITY.wire),
+            factory.open()!!.partnerProtectionGapDao()
+                .recent("pair-1", nowMs, 10)
+                .map { it.capability },
+        )
+    }
+
+    private suspend fun insertGap(pairId: String, capability: MonitoringCapability) {
+        factory.open()!!.partnerProtectionGapDao().insert(
+            PartnerProtectionGap(
+                pairId = pairId,
+                eventId = AccountabilityEventWire.newEventId(),
+                capability = capability.wire,
+                ruleNames = "WhatsApp",
+                occurredAtMs = nowMs - 1_000,
+                expiresAtMs = nowMs + 86_400_000,
+            ),
+        )
     }
 
     private companion object {

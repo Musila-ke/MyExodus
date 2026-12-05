@@ -67,7 +67,7 @@ import com.example.myexodus.accountability.rulecontrol.RuleDeliveryTrace
 import com.example.myexodus.accountability.serialization.AccountabilityEventKind
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.applock.AppLockCoordinator
-import com.example.myexodus.blocking.BlockerAccessibilityService
+import com.example.myexodus.settings.isBlockerAccessibilityAvailable
 import com.example.myexodus.blocking.EnforcementForegroundService
 import com.example.myexodus.blocking.OverlayController
 import com.example.myexodus.blocking.hasUsageAccess
@@ -1042,7 +1042,10 @@ object AccountabilityModule {
         capabilities = {
             runCatching {
                 buildSet {
-                    if (BlockerAccessibilityService.connected.get()) {
+                    // Operational availability with the rebind window settled: an unbound
+                    // service the platform still grants is transient, not a lost capability
+                    // (2026-12-05: an 8 s rebind pair alerted the partner "Accessibility is off").
+                    if (isBlockerAccessibilityAvailable(context)) {
                         add(MonitoringCapability.ACCESSIBILITY)
                     }
                     if (context.hasUsageAccess()) add(MonitoringCapability.USAGE_ACCESS)
