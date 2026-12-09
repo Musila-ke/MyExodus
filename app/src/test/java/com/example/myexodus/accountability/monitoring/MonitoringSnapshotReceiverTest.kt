@@ -211,10 +211,11 @@ class MonitoringSnapshotReceiverTest {
         assertEquals(emptySet<MonitoringCapability>(), lost)
     }
 
-    /** 2026-12-05: an admitted snapshot that holds the grant again resolves the gap rows its
-     *  loss wrote, so a recovered transient leaves no 30-day feed row. */
+    /** ADR #326 (owner incident 2026-12-09): a gap row is feed history. The snapshot that
+     *  holds the grant again must NOT delete it — the notification the owner saw stays
+     *  traceable in Rules & blocks after recovery. */
     @Test
-    fun recoveredGrant_resolvesItsGapRows() = runTest {
+    fun recoveredGrant_keepsItsGapRowAsHistory() = runTest {
         val receiver = receiver()
         receiver.onEvent("pair-1", "gen-a", event(sequence = 4, capabilities = ALL_GRANTS))
         insertGap("pair-1", MonitoringCapability.ACCESSIBILITY)
@@ -223,20 +224,22 @@ class MonitoringSnapshotReceiverTest {
         receiver.onEvent(
             "pair-1",
             "gen-a",
-            event(sequence = 5, capabilities = setOf(MonitoringCapability.ACCESSIBILITY)),
+            event(sequence = 5, capabilities = ALL_GRANTS),
         )
 
         assertEquals(
-            listOf(MonitoringCapability.WEBSITE_FILTER.wire),
+            setOf(MonitoringCapability.ACCESSIBILITY.wire, MonitoringCapability.WEBSITE_FILTER.wire),
             factory.open()!!.partnerProtectionGapDao()
                 .recent("pair-1", nowMs, 10)
-                .map { it.capability },
+                .map { it.capability }
+                .toSet(),
         )
     }
 
-    /** An older replay must not resolve anything: its grant set is not the current state. */
+    /** An older replay still cannot rewrite state: the sequence guard refuses it, and the
+     *  stored rows are untouched. */
     @Test
-    fun replayedSnapshot_neverResolvesAGapRow() = runTest {
+    fun replayedSnapshot_leavesGapRowsAlone() = runTest {
         val receiver = receiver()
         receiver.onEvent("pair-1", "gen-a", event(sequence = 9, capabilities = emptySet()))
         insertGap("pair-1", MonitoringCapability.ACCESSIBILITY)

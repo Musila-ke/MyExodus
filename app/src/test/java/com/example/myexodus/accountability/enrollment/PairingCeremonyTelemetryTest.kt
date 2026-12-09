@@ -33,4 +33,29 @@ class PairingCeremonyTelemetryTest {
             events,
         )
     }
+
+    @Test
+    fun failureReasons_mapToClosedTokensOnBothRails() {
+        val events = mutableListOf<String>()
+        val ledger = mutableListOf<Pair<PairingCeremonyTelemetry.Outcome, String?>>()
+        val telemetry = PairingCeremonyTelemetry(
+            report = { events += it },
+            ledger = { outcome, reason -> ledger += outcome to reason },
+        )
+
+        val cases = listOf(
+            "attestation: certificate chain failed PKIX validation" to "verify_chain",
+            "attestation: key attests SOFTWARE" to "verify_software",
+            "sessionId mismatch" to "verify_session",
+            "SAME_KEY" to "same_key",
+            "something nobody anticipated" to "other",
+        )
+        cases.forEach { (reason, _) -> telemetry.outcome(PairingCeremonyTelemetry.Outcome.FAILED, reason) }
+
+        assertEquals(
+            cases.map { (_, token) -> "pairing_ceremony_outcome outcome=failed reason=$token" },
+            events,
+        )
+        assertEquals(cases.map { (_, token) -> PairingCeremonyTelemetry.Outcome.FAILED to token }, ledger)
+    }
 }

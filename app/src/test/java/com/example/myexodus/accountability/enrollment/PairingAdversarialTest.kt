@@ -65,7 +65,11 @@ class PairingAdversarialTest {
             PairingFlow.JoinPreparationResult.Failed(PairingFlow.Outcome.TokenExpired(initiation.token.sessionId)),
             partnerFlow.prepareJoin(initiation.qrBytes, "uid-b"),
         )
-        assertNull("the initiator's poll reads the denial as a plain timeout", initiatorFlow.awaitPartner(initiation.token, 30_000))
+        assertEquals(
+            "the initiator's poll reads the denial as a plain timeout",
+            PairingFlow.InitiatorAwaitResult.TimedOut,
+            initiatorFlow.awaitPartner(initiation.token, 30_000),
+        )
 
         assertTrue("expiry never consumes or deletes the token doc", cloud.tokenDocs.isNotEmpty())
         assertTrue(cloud.pairings.isEmpty())
@@ -90,8 +94,7 @@ class PairingAdversarialTest {
         val partnerJob = async {
             partnerFlow.finishJoin(ready.preparation, "uid-b", pairingTestSigning(partner.signing.private))
         }
-        val staleAwait = checkNotNull(initiatorFlow.awaitPartner(first.token, 30_000))
-
+        val staleAwait = initiatorFlow.awaitPartnerReady(first.token, 30_000)
         // A second invitation exists; the user submits the FIRST ceremony's await against it.
         val second = initiatorFlow.initiate("uid-a")
         val stateBefore = cloud.pairings.mapValues { (_, state) -> state.proofs.keys.toSet() }
@@ -135,7 +138,7 @@ class PairingAdversarialTest {
         val deviceBJob = async {
             deviceBFlow.finishJoin(ready.preparation, "uid-a", pairingTestSigning(deviceB.signing.private))
         }
-        val await = checkNotNull(deviceAFlow.awaitPartner(initiation.token, 30_000))
+        val await = deviceAFlow.awaitPartnerReady(initiation.token, 30_000)
         assertEquals("uid-a", await.partnerUid)
 
         assertEquals(
@@ -165,7 +168,7 @@ class PairingAdversarialTest {
         val partnerJob = async {
             partnerFlow.complete(initiation.qrBytes, "uid-b", pairingTestSigning(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         val first = initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", pairingTestSigning(initiator.signing.private))
         partnerJob.await()
         assertEquals(PairingFlow.Outcome.Paired(durablePairId, await.sas), first)
@@ -275,7 +278,7 @@ class PairingAdversarialTest {
 
     // Row 8: the initiator's poll after a cancel (the cancel test covers the partner side).
     @Test
-    fun awaitAfterCancel_returnsNullQuietly() = runTest {
+    fun awaitAfterCancel_timesOutQuietly() = runTest {
         var clock = 1_700_000_000_000L
         val cloud = FakeCloud()
         val initiator = DeviceKeys()
@@ -283,7 +286,11 @@ class PairingAdversarialTest {
         val initiation = initiatorFlow.initiate("uid-a")
 
         initiatorFlow.cancel(initiation.token)
-        assertNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        assertEquals(
+            "the deleted token reads as a plain poll end, not a rejection",
+            PairingFlow.InitiatorAwaitResult.TimedOut,
+            initiatorFlow.awaitPartner(initiation.token, 30_000),
+        )
         assertTrue(cloud.pairings.isEmpty())
     }
 
@@ -358,9 +365,7 @@ class PairingAdversarialTest {
             delay(PairingToken.TTL_MILLIS + 60_000L)
             partnerFlow.complete(initiation.qrBytes, "uid-b", pairingTestSigning(partner.signing.private))
         }
-        val await = checkNotNull(
-            initiatorFlow.awaitPartner(initiation.token, PairingToken.TTL_MILLIS),
-        ) { "a fixed TTL wait would have ended the poll before the partner acted" }
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, PairingToken.TTL_MILLIS)
         assertTrue(
             "the partner must have acted after the nominal TTL, at ${testScheduler.currentTime}",
             testScheduler.currentTime > PairingToken.TTL_MILLIS,
@@ -403,7 +408,7 @@ class PairingAdversarialTest {
                     val bobJob = async {
                         bobFlow.complete(initiation.qrBytes, partnerUid, pairingTestSigning(bob.signing.private))
                     }
-                    val await = checkNotNull(aliceFlow.awaitPartner(initiation.token, 30_000)) { "iteration $iteration" }
+                    val await = aliceFlow.awaitPartnerReady(initiation.token, 30_000)
                     val aliceOutcome = aliceFlow.submitInitiatorSignature(
                         await, initiation.token, myUid, pairingTestSigning(alice.signing.private),
                     )
@@ -456,7 +461,7 @@ class PairingAdversarialTest {
         val otherJob = async {
             otherFlow.complete(initiation.qrBytes, otherUid, pairingTestSigning(otherKeys.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         val durablePairId = EnrollmentTranscript.durablePairIdOf(initiatorUid, otherUid)
         assertEquals(
             PairingFlow.Outcome.Paired(durablePairId, await.sas),

@@ -3,6 +3,7 @@ package com.example.myexodus.ui.partner
 import com.example.myexodus.accountability.enrollment.EnrollmentRecord
 import com.example.myexodus.accountability.enrollment.targetEnrollment
 import com.example.myexodus.accountability.serialization.EventPayload
+import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.accountability.serialization.MonitoringState
 import com.example.myexodus.accountability.serialization.OutboxAgeBucket
 import com.example.myexodus.data.db.entity.PartnerActivityAlert
@@ -149,7 +150,18 @@ class PartnerDashboardSource(
         } + activityRows.mapNotNull(::receivedActivityAlert)
             // Same week window the legacy chain query applies to these kinds (receivedSince).
             .filter { it.atEpochMillis >= nowMillis - WEEK_MILLIS }
-        val ruleAlerts = ruleRows.mapNotNull(::ruleChangeAlert) +
+        // Owner report 2026-12-09: rule changes carry minute precision on the wire
+        // (`occurredAtMinute`), so an off-then-on in the same minute ties on the feed's
+        // sort key. The downstream sorts are stable and would keep the DAO's tie order
+        // (earlier row first), rendering "Disabled" above the newer "Enabled". Arrival
+        // order is the only finer local signal; ordering the rows by it here lets every
+        // stable sort above (week preview, Rules & blocks) put the newer change on top.
+        val ruleAlerts = ruleRows
+            .sortedWith(
+                compareByDescending<PartnerRuleChange> { it.occurredAtMinute }
+                    .thenByDescending { it.receivedAtMs },
+            )
+            .mapNotNull(::ruleChangeAlert) +
             gapRows.mapNotNull(::protectionGapAlert) +
             attemptRows.mapNotNull(::attemptAlert) +
             sharingRows.mapNotNull(::sharingAlert)
@@ -257,6 +269,7 @@ class PartnerDashboardSource(
                         -> true
                         else -> false
                     },
+                    capabilities = row.capabilities?.let(MonitoringCapability::decodeSetOrNull),
                 )
             },
         )
@@ -401,6 +414,9 @@ data class PartnerMonitoringUi(
     val lastReportAtEpochMillis: Long,
     /** Their outbox has aged past six hours — their own updates may be arriving late. */
     val updatesDelayed: Boolean,
+    /** The grants the latest snapshot holds; null when the sender never stated them. A gap
+     *  row for a capability in this set already recovered and must not explain the card. */
+    val capabilities: Set<MonitoringCapability>? = null,
 )
 
 /** One row of the §19.5 switcher: an active pairing the owner can bring to the dashboard. */

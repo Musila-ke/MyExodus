@@ -111,6 +111,21 @@ class PairingFlow(
     )
 
     /**
+     * Typed outcome of [awaitPartner]: the old nullable return conflated a TTL timeout with a
+     * rejected partner, and the screen rendered both as "The invitation ran out" (2026-12-09,
+     * ADR #325).
+     */
+    sealed interface InitiatorAwaitResult {
+        data class Ready(val await: InitiatorAwait) : InitiatorAwaitResult
+
+        /** No partner material arrived before the wait ended (TTL denial or timeout). */
+        data object TimedOut : InitiatorAwaitResult
+
+        /** Partner material arrived but failed verification — the token was deleted. */
+        data class Rejected(val reason: String) : InitiatorAwaitResult
+    }
+
+    /**
      * §7 step 14 (both roles): what the SAS comparison needs, verified, before ANY signature.
      * The shipped one-shot [complete] signs first and shows the SAS after — the production
      * ceremony needs the human check to gate the proof, exactly as the initiator half already
@@ -159,8 +174,9 @@ class PairingFlow(
 
     /**
      * Initiator step 2 (§10 step 2): wait for the partner's response on the token document,
-     * then verify the partner's material (attestation + transcript signature). Returns null
-     * on timeout or a failed verification (in which case the token is deleted).
+     * then verify the partner's material (attestation + transcript signature). A failed
+     * verification deletes the token and returns [InitiatorAwaitResult.Rejected] with the
+     * reason; only a wait that ends without verified material is [InitiatorAwaitResult.TimedOut].
      *
      * [timeoutMillis] is the nominal human-facing wait, NOT the server's deadline: the token's
      * `expiresAt` was minted from this device's clock, and the rules compare it against the
@@ -173,7 +189,7 @@ class PairingFlow(
      * mean the rules' TTL gate fired (or App Check refused the read, which already terminated
      * the wait before this change too).
      */
-    suspend fun awaitPartner(token: PairingToken, timeoutMillis: Long): InitiatorAwait? {
+    suspend fun awaitPartner(token: PairingToken, timeoutMillis: Long): InitiatorAwaitResult {
         val response = exchange.pollTokenResponse(token, timeoutMillis + CLOCK_SKEW_ALLOWANCE_MILLIS)
         if (response == null) {
             // Timeout ends the attempt: the token is dead server-side (its TTL lapses, so it
@@ -181,7 +197,7 @@ class PairingFlow(
             // back-out or retry can reach cancel from here, so the key must go now
             // (§19.5 / ADR #106).
             discardAttemptKey(token.sessionId)
-            return null
+            return InitiatorAwaitResult.TimedOut
         }
         val transcript = transcriptBytes(token.sessionId, response.partnerPayload.agreementPublicKey)
         val verification = enrollmentFlow.verifyPartnerMaterial(
@@ -191,13 +207,14 @@ class PairingFlow(
             response.partnerSignature,
         )
         if (verification !is EnrollmentFlow.PartnerVerification.Verified) {
-            // The caller only sees null; without this the rejection reason is discarded
-            // (diagnosed blind on the 2026-09-16 emulator-partner run). The cast is safe:
-            // Rejected is the only other PartnerVerification subtype.
-            Log.w(TAG, "initiator rejected partner material: ${(verification as EnrollmentFlow.PartnerVerification.Rejected).reason}")
+            // The reason rides back to the caller so the report records WHY. It used to be
+            // Log.w-only and the screen rendered every rejection as "the invitation ran out".
+            // The cast is safe: Rejected is the only other PartnerVerification subtype.
+            val reason = (verification as EnrollmentFlow.PartnerVerification.Rejected).reason
+            Log.w(TAG, "initiator rejected partner material: $reason")
             exchange.deleteToken(token)
             discardAttemptKey(token.sessionId)
-            return null
+            return InitiatorAwaitResult.Rejected(reason)
         }
         val partnerAgreementKey = try {
             EnrollmentTranscript.parsePublicKey(response.partnerPayload.agreementPublicKey)
@@ -205,16 +222,18 @@ class PairingFlow(
             Log.w(TAG, "initiator rejected partner material: agreement key unparseable — ${e.message}")
             exchange.deleteToken(token)
             discardAttemptKey(token.sessionId)
-            return null
+            return InitiatorAwaitResult.Rejected("agreement key unparseable")
         }
-        return InitiatorAwait(
-            sessionId = token.sessionId,
-            partnerUid = response.partnerUid,
-            sas = enrollmentFlow.deriveSas(token.sessionId, agreementPublicKey(aliasOf(token.sessionId)), partnerAgreementKey),
-            transcriptBytes = transcript,
-            partnerSigningPublicKey = verification.signingPublicKey,
-            partnerAgreementPublicKey = partnerAgreementKey,
-            partnerLabel = response.partnerPayload.label,
+        return InitiatorAwaitResult.Ready(
+            InitiatorAwait(
+                sessionId = token.sessionId,
+                partnerUid = response.partnerUid,
+                sas = enrollmentFlow.deriveSas(token.sessionId, agreementPublicKey(aliasOf(token.sessionId)), partnerAgreementKey),
+                transcriptBytes = transcript,
+                partnerSigningPublicKey = verification.signingPublicKey,
+                partnerAgreementPublicKey = partnerAgreementKey,
+                partnerLabel = response.partnerPayload.label,
+            ),
         )
     }
 

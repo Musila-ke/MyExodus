@@ -257,4 +257,39 @@ class DegradationCopyTest {
             )
         }
     }
+
+    /** Owner report 2026-12-09 ("something turned off protection"): XOS destroys and rebinds
+     *  the live service mid-process (ledger: a11y_destroyed → a11y_connected 1–2 s apart), and
+     *  the explainer's window must restart at that drop, not only at process start, or every
+     *  cycle flashes the alarm card (ADR #323 decision 1/2). */
+    @Test
+    fun rebindWait_restartsAtTheLastDrop_notOnlyAtProcessStart() {
+        val window = com.example.myexodus.settings.ACCESSIBILITY_REBIND_WINDOW_MS
+        val processStart = 1_000_000L
+        // A long-lived process: process-start-only math would have long since elapsed.
+        val now = processStart + 3_600_000L
+        // Service dropped 1 s ago: the full window remains, so the card stays hidden.
+        assertEquals(
+            window - 1_000L,
+            rebindWaitMillis(now, processStart, lastDisconnectedElapsedMs = now - 1_000L),
+        )
+        // No drop since process start, young process: counts from process start.
+        assertEquals(
+            window - 5_000L,
+            rebindWaitMillis(processStart + 5_000L, processStart, lastDisconnectedElapsedMs = 0L),
+        )
+        // Window elapsed without a bind: zero/negative wait settles immediately (a real gap).
+        assertTrue(
+            rebindWaitMillis(
+                now,
+                processStart,
+                lastDisconnectedElapsedMs = now - window - 1,
+            ) < 0,
+        )
+        // A stamp in the future (skew) reads as a full window, never longer.
+        assertEquals(
+            window,
+            rebindWaitMillis(now, processStart, lastDisconnectedElapsedMs = now + 30_000L),
+        )
+    }
 }

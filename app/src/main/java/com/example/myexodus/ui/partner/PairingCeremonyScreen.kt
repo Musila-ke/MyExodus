@@ -163,16 +163,17 @@ fun PairingCeremonyScreen(
         if (stored != null) name = stored
     }
 
-    fun reportOnce(outcome: PairingCeremonyTelemetry.Outcome) {
-        if (reported.compareAndSet(false, true)) deps.telemetry.outcome(outcome)
+    fun reportOnce(outcome: PairingCeremonyTelemetry.Outcome, reason: String? = null) {
+        if (reported.compareAndSet(false, true)) deps.telemetry.outcome(outcome, reason)
     }
 
     fun fail(
         title: Int,
         body: Int,
         outcome: PairingCeremonyTelemetry.Outcome = PairingCeremonyTelemetry.Outcome.FAILED,
+        reason: String? = null,
     ) {
-        reportOnce(outcome)
+        reportOnce(outcome, reason)
         step = CeremonyStep.Failed(title, body)
     }
 
@@ -191,7 +192,11 @@ fun PairingCeremonyScreen(
             val uid = deps.myUid()
             if (uid == null) {
                 working = false
-                fail(R.string.partner_ceremony_offline_title, R.string.partner_ceremony_offline_body)
+                fail(
+                    R.string.partner_ceremony_offline_title,
+                    R.string.partner_ceremony_offline_body,
+                    reason = "not_signed_in",
+                )
                 return@launch
             }
             val signature = runCatching { deps.sign(signTitle) }.getOrNull()
@@ -248,7 +253,7 @@ fun PairingCeremonyScreen(
                     val reason = outcome?.reason
                     Log.w(TAG, "pairing rejected: $reason")
                     val (title, body) = pairingFailureCopy(reason)
-                    fail(title, body)
+                    fail(title, body, reason = reason ?: "transport")
                 }
             }
             pending = null
@@ -274,8 +279,9 @@ fun PairingCeremonyScreen(
                 // #22 class, create side: a server denial (rules / App Check) is not a
                 // connectivity problem — only a transport-shaped throw or a missing session
                 // (uid == null) gets the offline copy.
-                val (title, body) = pairingFailureCopy(attempt?.exceptionOrNull().serverRejectionReason())
-                fail(title, body)
+                val serverReason = attempt?.exceptionOrNull().serverRejectionReason()
+                val (title, body) = pairingFailureCopy(serverReason)
+                fail(title, body, reason = serverReason ?: if (uid == null) "not_signed_in" else "transport")
                 return@launch
             }
             step = CeremonyStep.ShowingCode(
@@ -307,8 +313,9 @@ fun PairingCeremonyScreen(
             if (prepared == null) {
                 // Same #22 class as the invite side: a thrown server denial keeps the neutral
                 // copy; only transport-shaped throws and a missing session read as offline.
-                val (title, body) = pairingFailureCopy(attempt?.exceptionOrNull().serverRejectionReason())
-                fail(title, body)
+                val serverReason = attempt?.exceptionOrNull().serverRejectionReason()
+                val (title, body) = pairingFailureCopy(serverReason)
+                fail(title, body, reason = serverReason ?: if (uid == null) "not_signed_in" else "transport")
                 return@launch
             }
             when (prepared) {
@@ -339,7 +346,7 @@ fun PairingCeremonyScreen(
                             step = CeremonyStep.ActivePairRecovery(recoverablePairId)
                         } else {
                             val (title, body) = pairingFailureCopy(rejected?.reason)
-                            fail(title, body)
+                            fail(title, body, reason = rejected?.reason ?: "transport")
                         }
                     }
                 }
@@ -514,20 +521,37 @@ fun PairingCeremonyScreen(
     val showing = step as? CeremonyStep.ShowingCode
     if (showing != null) {
         LaunchedEffect(showing.token) {
-            val await = runCatchingCancellable {
+            val result = runCatchingCancellable {
                 deps.flow.awaitPartner(showing.token, PairingToken.TTL_MILLIS)
             }.onFailure { Log.w(TAG, "awaitPartner failed", it) }.getOrNull()
-            if (await == null) {
-                // Timeout, or the partner's material failed verification (the flow logs which).
-                // Either way nothing was signed and the token is dead server-side.
-                fail(
+            when (result) {
+                is PairingFlow.InitiatorAwaitResult.Ready -> {
+                    pending = Pending.Initiator(result.await, showing.token)
+                    step = CeremonyStep.Compare(result.await.sas)
+                }
+                // TTL only: the wait ended without partner material. Never the rejection case.
+                PairingFlow.InitiatorAwaitResult.TimedOut -> fail(
                     R.string.partner_ceremony_expired_title,
                     R.string.partner_ceremony_expired_body,
                     PairingCeremonyTelemetry.Outcome.EXPIRED,
                 )
-            } else {
-                pending = Pending.Initiator(await, showing.token)
-                step = CeremonyStep.Compare(await.sas)
+                is PairingFlow.InitiatorAwaitResult.Rejected -> {
+                    Log.w(TAG, "initiator rejected partner material: ${result.reason}")
+                    val (title, body) = pairingFailureCopy(result.reason)
+                    fail(
+                        title,
+                        body,
+                        PairingCeremonyTelemetry.Outcome.FAILED,
+                        result.reason,
+                    )
+                }
+                // The wait itself threw (transport): the connectivity copy is true here.
+                null -> fail(
+                    R.string.partner_ceremony_offline_title,
+                    R.string.partner_ceremony_offline_body,
+                    PairingCeremonyTelemetry.Outcome.FAILED,
+                    "transport",
+                )
             }
         }
     }

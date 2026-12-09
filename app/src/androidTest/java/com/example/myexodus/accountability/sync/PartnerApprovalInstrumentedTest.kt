@@ -17,6 +17,7 @@ import com.example.myexodus.accountability.approval.ApprovalFlow
 import com.example.myexodus.accountability.enrollment.EnrollmentTranscript
 import com.example.myexodus.accountability.enrollment.PairingFlow
 import com.example.myexodus.accountability.enrollment.PairingToken
+import com.example.myexodus.accountability.enrollment.awaitPartnerReady
 import com.example.myexodus.accountability.state.ApprovalRequest
 import com.example.myexodus.accountability.sync.PartnerNotifications
 import com.example.myexodus.ui.partner.PartnerDashboardUi
@@ -250,9 +251,8 @@ class PartnerApprovalInstrumentedTest {
                     myLabel = PARTNER_LABEL_B,
                 )
             }
-            val await = ep.pairingFlow().awaitPartner(initiation.token, PairingToken.TTL_MILLIS)
-            assertNotNull("partner material not verified (initiator rejected — see MyExodusPairing log)", await)
-            log("SAS (both roles must agree): ${await!!.sas}")
+            val await = ep.pairingFlow().awaitPartnerReady(initiation.token, PairingToken.TTL_MILLIS)
+            log("SAS (both roles must agree): ${await.sas}")
             val outcomeA = ep.pairingFlow().submitInitiatorSignature(await, initiation.token, uidA, ep.signer().beginSign())
             val outcomeB = withTimeout(PARTNER_OUTCOME_TIMEOUT_MILLIS) { partnerOutcome.await() }
             log("initiator=$outcomeA partner=$outcomeB")

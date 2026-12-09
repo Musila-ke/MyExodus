@@ -733,12 +733,15 @@ class MainActivity : FragmentActivity() {
                         sign = { title -> signWithAuthPrompt(title) },
                         // §14 bullet 1 (task #37): one outcome event per ceremony terminal,
                         // on the same Crashlytics rail as every other §14 client metric.
+                        // The reason token (ADR #325) is what makes a remote failure
+                        // diagnosable from the support report instead of logcat.
                         telemetry = PairingCeremonyTelemetry(
                             report = { event -> crashReporting.nonFatal(event) },
-                            ledger = { outcome ->
+                            ledger = { outcome, reason ->
                                 diagnosticsRecorder.record(
                                     DiagnosticArea.PARTNER,
                                     "ceremony_${outcome.wire}",
+                                    reason,
                                 )
                             },
                         ),

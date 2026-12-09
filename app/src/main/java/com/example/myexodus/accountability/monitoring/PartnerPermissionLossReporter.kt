@@ -69,7 +69,12 @@ class PartnerPermissionLossReporter(
                         ),
                     )
                 }
-            }.onFailure { Log.w(TAG, "protection gap store failed pairId=$pairId", it) }
+            }.onFailure {
+                // The tray post below still runs (a real loss must not be silenced), so this
+                // diagnostic is what explains a notification whose feed row is missing.
+                Log.w(TAG, "protection gap store failed pairId=$pairId", it)
+                diagnostics.record(DiagnosticArea.PERMISSIONS, "gap_store_failed")
+            }
             enrollmentDao.getByPairId(pairId)?.let { enrollment ->
                 notifyLost(pairId, displayNameOf(enrollment), needing, accessibilityCause)
             }

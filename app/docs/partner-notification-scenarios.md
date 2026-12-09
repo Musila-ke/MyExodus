@@ -157,7 +157,7 @@ both sides together; deferred until the wire is next touched.
 | S34c | Revoke "Display over other apps" | Same path as S34b → overlay line | **PASSED 2026-11-11 00:26:32–00:26:56 EAT (v14/1.1.12).** Overlay denied on .106 → notification 24 s later; feed row written. **Pill alignment proven on v15/1.1.13:** revoke at epoch 1794348236 → Limited with "Display over other apps is off, so the block screen can't cover a blocked app · YouTube Music"; restore → Active |
 | S34d | Turn off the website filter / VPN consent with a WEBSITE rule shared | VPN line; the rule named is the website rule | **PASSED 2026-11-12 (v22/1.1.20 staged), G4.** VPN consent revoked with the live website rule inside the shared Battery batch: revoke T=1794491127 → .107 tray `when=1794491154669` (+27 s) "The website filter is off, so website rules aren't enforced · Battery batch"; tray unchanged afterwards (38 records). Restore + re-enable proven in G5 |
 | S36 | Revoke a grant **no live rule needs** (e.g. usage access with only a website rule shared) | Silent — no notification, no tray change; the snapshot still advances the card | **PASSED 2026-11-12 (v22/1.1.20 staged), G5.** With the shared batch paused (no live rule), the VPN revoke's caps-loss snapshot drained (`claimed=1` 16:51:02) and the partner card advanced ("Updated just now") yet the tray stayed silent for 2.5+ min — the receiver's `rulesNeeding` filter working as designed |
-| S37 | Grant restored | Silent (lost set empty); the partner's next snapshot shows the filled grant set. Since ADR #323 (2026-12-05) the restored snapshot also deletes the gap rows the loss wrote instead of leaving them for the 30-day retention | **Recovery proven twice:** the S34a accessibility restore returned the pill to Active (owner-verified), and every S34b probe restore re-journals ACTIVE with no alert. Re-enable latency measurement still owed (task #144) |
+| S37 | Grant restored | Silent (lost set empty); the partner's next snapshot shows the filled grant set. Since ADR #326 (2026-12-09) the gap rows the loss wrote stay as feed history (past tense) — a recovered grant no longer deletes them, so the notification's promised feed row stays traceable; the "why Limited" card uses `currentProtectionGap(history, held)` and cannot cite a recovered grant | **Recovery proven twice:** the S34a accessibility restore returned the pill to Active (owner-verified), and every S34b probe restore re-journals ACTIVE with no alert. Re-enable latency measurement still owed (task #144) |
 
 **Harness artifact — explained 2026-11-12, ruling superseded 2026-12-05 (ADR #323).** The
 ACCESSIBILITY capability is probed from the live binding (`di/AccountabilityModule.kt`,
@@ -170,10 +170,12 @@ misleading "Accessibility is off" alert plus a feed row that outlived an 8 s rec
 full 30-day retention — the owner's 2026-12-05 field incident (Arsene's 08:48 pair; ADR
 #323). The 2026-11-12 "no code change" ruling is superseded: inside the measured rebind
 window an unbound service whose platform grant is still present is not reported as a lost
-capability (same 60 s window Home's Limited explainer honors), a persistent unbind is still
-reported once the window elapses (the next 30 s sample journals it), and an admitted snapshot
-that holds the grant again deletes its gap rows. Expect no gap alert after harness dumps on
-the subject phone; an unbind that outlives the window still alerts.
+capability (same 60 s window Home's Limited explainer honors), and a persistent unbind is
+still reported once the window elapses (the next 30 s sample journals it). The gap row the
+loss writes is feed history and stays after recovery (ADR #326, owner incident 2026-12-09 —
+the row vanished on recovery while the notification stayed in the tray); the live state
+cards read the current snapshot instead. Expect no gap alert after harness dumps on the
+subject phone; an unbind that outlives the window still alerts.
 
 ### G. v22 staged battery re-run on the live pair (2026-11-12, release 1.1.20 v22)
 

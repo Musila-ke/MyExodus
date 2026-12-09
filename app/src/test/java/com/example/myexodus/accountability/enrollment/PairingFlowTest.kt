@@ -52,9 +52,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000)) {
-            "initiator never saw the partner's token response"
-        }
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
         partnerJob.await()
 
@@ -81,9 +79,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000)) {
-            "initiator never saw the partner's token response"
-        }
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         val initiatorOutcome = initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
         val partnerOutcome = partnerJob.await()
 
@@ -169,7 +165,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         assertTrue(
             initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
                 is PairingFlow.Outcome.Paired,
@@ -205,7 +201,7 @@ class PairingFlowTest {
         val alias = AccountabilityKeyStore.pairAgreementAliasOf(initiation.token.sessionId)
 
         val partnerJob = async { partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private)) }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
         assertTrue(partnerJob.await() is PairingFlow.Outcome.Paired)
 
@@ -239,7 +235,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         val initiatorOutcome = initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
         val partnerOutcome = partnerJob.await()
 
@@ -285,7 +281,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.completeWithCode(PairingCode.encode(initiation.token), "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         val initiatorOutcome =
             initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
         assertTrue(partnerJob.await() is PairingFlow.Outcome.Paired)
@@ -317,7 +313,7 @@ class PairingFlowTest {
             .replace("-", " ")
 
         val partnerJob = async { partnerFlow.completeWithCode(typed, "uid-b", signing(partner.signing.private)) }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         val initiatorOutcome = initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
         val partnerOutcome = partnerJob.await()
 
@@ -582,9 +578,11 @@ class PairingFlowTest {
             flow(partner, cloud, testScheduler, FakeEnrollmentDao(), FakeSecrets()) { nowEpochMillis }
                 .complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        assertNull(
+        val rejection = initiatorFlow.awaitPartner(initiation.token, 30_000)
+        assertEquals(
             "initiator rejects unverifiable partner material",
-            initiatorFlow.awaitPartner(initiation.token, 30_000),
+            "malformed certificate chain",
+            (rejection as PairingFlow.InitiatorAwaitResult.Rejected).reason,
         )
         assertTrue("abort deletes the token document", cloud.tokenDocs.isEmpty())
         assertTrue("no pairing ever activates", cloud.pairings.values.none { it.status == "active" })
@@ -606,9 +604,11 @@ class PairingFlowTest {
             flow(partner, cloud, testScheduler, FakeEnrollmentDao(), FakeSecrets()) { nowEpochMillis }
                 .complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        assertNull(
+        val rejection = initiatorFlow.awaitPartner(initiation.token, 30_000)
+        assertEquals(
             "initiator rejects a forged transcript signature",
-            initiatorFlow.awaitPartner(initiation.token, 30_000),
+            "transcript signature invalid",
+            (rejection as PairingFlow.InitiatorAwaitResult.Rejected).reason,
         )
         assertTrue(cloud.tokenDocs.isEmpty())
         assertTrue(partnerJob.await() is PairingFlow.Outcome.Rejected)
@@ -631,7 +631,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         val initiatorOutcome = initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
 
         assertEquals(PairingFlow.Outcome.Rejected("TRANSCRIPT_MISMATCH"), initiatorOutcome)
@@ -657,7 +657,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         val initiatorOutcome = initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
 
         assertTrue(initiatorOutcome is PairingFlow.Outcome.Rejected)
@@ -694,7 +694,10 @@ class PairingFlowTest {
         val initiation = initiatorFlow.initiate("uid-a")
         val alias = AccountabilityKeyStore.pairAgreementAliasOf(initiation.token.sessionId)
 
-        assertNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        assertEquals(
+            PairingFlow.InitiatorAwaitResult.TimedOut,
+            initiatorFlow.awaitPartner(initiation.token, 30_000),
+        )
         assertTrue(cloud.pairings.isEmpty())
         assertFalse("timeout alone does not consume the token", cloud.tokenDocs.isEmpty())
         assertEquals("the timed-out attempt key must not survive (§19.5 / ADR #106)", listOf(alias), destroyed)
@@ -724,7 +727,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         cloud.failNextActivationWait = true
         val thrown = runCatching {
             initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
@@ -793,7 +796,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.finishJoin(ready.preparation, "uid-b", signing(partner.signing.private))
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         // Both humans are looking at the same five characters.
         assertEquals(await.sas, ready.preparation.sas)
         val initiatorOutcome = initiatorFlow.submitInitiatorSignature(
@@ -827,7 +830,7 @@ class PairingFlowTest {
         val partnerJob = async {
             partnerFlow.finishJoin(ready.preparation, "uid-b", signing(partner.signing.private), myLabel = " Brian\u202E ")
         }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         assertEquals("Brian", await.partnerLabel)
         initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
         partnerJob.await()
@@ -852,7 +855,7 @@ class PairingFlowTest {
         val durablePairId = EnrollmentTranscript.durablePairIdOf("uid-a", "uid-b")
 
         val partnerJob = async { partnerFlow.complete(initiation.qrBytes, "uid-b", signing(partner.signing.private)) }
-        val await = checkNotNull(initiatorFlow.awaitPartner(initiation.token, 30_000))
+        val await = initiatorFlow.awaitPartnerReady(initiation.token, 30_000)
         initiatorFlow.submitInitiatorSignature(await, initiation.token, "uid-a", signing(initiator.signing.private))
         partnerJob.await()
 

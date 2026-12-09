@@ -48,18 +48,8 @@ internal fun SupportReportScreen(onBack: () -> Unit, modifier: Modifier = Modifi
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (report != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        report,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
+                // Owner 2026-12-09: the report can be hundreds of lines, so the share action
+                // sits above the preview — never below a scroll the user must walk through.
                 Button(
                     onClick = {
                         val send = Intent(Intent.ACTION_SEND).apply {
@@ -73,6 +63,18 @@ internal fun SupportReportScreen(onBack: () -> Unit, modifier: Modifier = Modifi
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(shareLabel)
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        report,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(12.dp),
+                    )
                 }
             } else {
                 Text(

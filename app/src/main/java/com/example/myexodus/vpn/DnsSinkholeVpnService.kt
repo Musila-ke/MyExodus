@@ -568,11 +568,17 @@ class DnsSinkholeVpnService : VpnService() {
         val reply = VpnPacket.buildUdpPacket(pending.dnsIp, pending.deviceIp, 53, pending.devicePort, pending.servFailBytes)
         val written = writeTun(reply)
         // INV-7: family and attempt counts only — no addresses or names.
-        diagnostics?.record(DiagnosticArea.VPN, "dns_upstream_exhausted", "v${if (pending.isV6) 6 else 4}")
         Log.w(TAG, "dns upstream exhausted v${if (pending.isV6) 6 else 4} attempts=${pending.attempts} servfail-written=$written")
         val wasDown = if (pending.isV6) upstreamDown6 else upstreamDown4
         if (pending.isV6) upstreamDown6 = true else upstreamDown4 = true
-        if (!wasDown) evaluateHealth()
+        // Episode entry only (support report 2026-12-09): a dead upstream fails every query,
+        // and a per-query row cycled the 500-entry ledger out within hours — erasing the
+        // 30-day timeline the report promises. One row per family per outage; the family flag
+        // re-arms when an answer arrives (dnsReceiveLoop).
+        if (!wasDown) {
+            diagnostics?.record(DiagnosticArea.VPN, "dns_upstream_exhausted", "v${if (pending.isV6) 6 else 4}")
+            evaluateHealth()
+        }
     }
 
     private fun dnsReceiveLoop(socket: DatagramSocket, isV6: Boolean) {

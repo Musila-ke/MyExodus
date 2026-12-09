@@ -302,6 +302,13 @@
     <string name="partner_permission_lost_usage">Usage access is off, so app blocking and limits run on weaker checks</string>
     <string name="partner_permission_lost_overlay">Display over other apps is off, so the block screen can’t cover a blocked app</string>
     <string name="partner_permission_lost_vpn">The website filter is off, so website rules aren’t enforced</string>
+    <!-- Feed history form (ADR #326): a gap row outlives recovery, so the past-tense lines
+         state what happened at the recorded time instead of asserting the present. -->
+    <string name="partner_permission_lost_accessibility_past">The accessibility service wasn’t running, so app blocks started late</string>
+    <string name="partner_permission_lost_accessibility_off_past">Accessibility was off, so app blocks started late</string>
+    <string name="partner_permission_lost_usage_past">Usage access was off, so app blocking and limits ran on weaker checks</string>
+    <string name="partner_permission_lost_overlay_past">Display over other apps was off, so the block screen couldn’t cover a blocked app</string>
+    <string name="partner_permission_lost_vpn_past">The website filter was off, so website rules weren’t enforced</string>
     <plurals name="partner_permission_lost_more">
         <item quantity="one">%1$s and %2$d more</item>
         <item quantity="other">%1$s and %2$d more</item>
@@ -1537,8 +1544,8 @@
     <string name="partner_ceremony_offline_body">Pairing needs a connection on both phones. Check your connection, then try again.</string>
     <string name="partner_ceremony_expired_title">The invitation ran out</string>
     <string name="partner_ceremony_expired_body">Invitation codes last 10 minutes and work once. Create a new one, or ask your partner to, then try again.</string>
-    <string name="partner_ceremony_used_title">That code was already used</string>
-    <string name="partner_ceremony_used_body">Each invitation works once, and this one was already claimed. Ask for a new invitation, then try again.</string>
+    <string name="partner_ceremony_used_title">That code isn’t active</string>
+    <string name="partner_ceremony_used_body">It may have been used, cancelled, or expired. Invitation codes work once and last 10 minutes. Ask your partner for a new code, then try again.</string>
     <string name="partner_ceremony_failed_title">Pairing didn’t finish</string>
     <string name="partner_ceremony_failed_body">The setup stopped before the partnership was created. Close this and start a fresh pairing from scratch on both phones.</string>
     <string name="partner_ceremony_failed_active_title">Already paired</string>

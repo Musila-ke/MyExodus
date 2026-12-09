@@ -308,6 +308,36 @@ class PartnerPresentationTest {
         assertNull(protectionGapAlert(row))
     }
 
+    /** ADR #326: a gap the latest snapshot recovered cannot explain a Limited card, but the
+     *  still-missing grant's gap must; an unknown held-set keeps the newest row. */
+    @Test
+    fun currentGap_skipsRecoveredCapabilities() {
+        val recovered = PartnerAlert.PermissionLost(
+            MonitoringCapability.ACCESSIBILITY, listOf("Instagram"), now - 2_000,
+        )
+        val stillMissing = PartnerAlert.PermissionLost(
+            MonitoringCapability.WEBSITE_FILTER, listOf("Chrome"), now - 1_000,
+        )
+        val history = listOf<PartnerAlert>(recovered, stillMissing)
+
+        assertEquals(
+            stillMissing,
+            currentProtectionGap(history, held = setOf(MonitoringCapability.ACCESSIBILITY)),
+        )
+        assertEquals(
+            "an unknown held-set cannot filter",
+            stillMissing,
+            currentProtectionGap(history, held = null),
+        )
+        assertNull(
+            "every gap recovered — no row may explain the card",
+            currentProtectionGap(
+                history,
+                held = setOf(MonitoringCapability.ACCESSIBILITY, MonitoringCapability.WEBSITE_FILTER),
+            ),
+        )
+    }
+
     @Test
     fun showsPartnerSummary_onlyWithStateOrAPin() {
         // No projection row at all.

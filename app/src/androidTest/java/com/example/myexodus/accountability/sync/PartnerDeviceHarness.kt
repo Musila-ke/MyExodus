@@ -6,13 +6,13 @@ import com.example.myexodus.accountability.RoundTripTestEntryPoint
 import com.example.myexodus.accountability.crypto.AccountabilitySigner
 import com.example.myexodus.accountability.enrollment.PairingFlow
 import com.example.myexodus.accountability.enrollment.PairingToken
+import com.example.myexodus.accountability.enrollment.awaitPartnerReady
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume
 
@@ -46,9 +46,8 @@ internal suspend fun pairDeviceWith(
                 myLabel = partnerLabel,
             )
         }
-        val await = ep.pairingFlow().awaitPartner(initiation.token, PairingToken.TTL_MILLIS)
-        assertNotNull("partner material not verified (initiator rejected — see MyExodusPairing log)", await)
-        harnessLog("SAS (both roles must agree): ${await!!.sas}")
+        val await = ep.pairingFlow().awaitPartnerReady(initiation.token, PairingToken.TTL_MILLIS)
+        harnessLog("SAS (both roles must agree): ${await.sas}")
         val outcomeA = ep.pairingFlow().submitInitiatorSignature(await, initiation.token, uidA, ep.signer().beginSign())
         val outcomeB = withTimeout(PARTNER_OUTCOME_TIMEOUT_MILLIS) { partnerOutcome.await() }
         harnessLog("initiator=$outcomeA partner=$outcomeB")

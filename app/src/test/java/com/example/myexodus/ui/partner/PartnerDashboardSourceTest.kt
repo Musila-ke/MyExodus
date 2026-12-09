@@ -248,6 +248,38 @@ class PartnerDashboardSourceTest {
         assertEquals(PartnerAlert.RuleChanged(RuleChange.DISABLED, insideWeek.occurredAtMinute * 60_000L), summary.recent.single())
     }
 
+    /** Owner report 2026-12-09: turning a rule off and on again in the same minute showed the
+     *  older "Disabled" row above the newer "Enabled" one (the tray, posting in real time, was
+     *  right). The wire carries minute precision, so the two rows tie on the feed's sort key
+     *  and the DAO hands them back oldest-first; the feed must break the tie by arrival order. */
+    @Test
+    fun ruleChanges_inTheSameMinute_renderNewestArrivalFirst() = runTest {
+        val minute = (now - 60_000L) / 60_000L
+        val off = PartnerRuleChange(
+            pairId = "pair-1", eventId = "evt-off", ruleId = "uuid",
+            ruleChange = "DISABLED", occurredAtMinute = minute,
+            receivedAtMs = now - 5_000L, expiresAtMs = now + 1,
+        )
+        // DAO order at equal minutes: insertion order, i.e. the off event first.
+        val on = off.copy(
+            eventId = "evt-on", ruleChange = "ENABLED", receivedAtMs = now,
+        )
+        val paired = source(ruleChangeRows = listOf(off, on)).source.load(now)
+            as PartnerDashboardUi.Paired
+
+        assertEquals(
+            listOf(
+                PartnerAlert.RuleChanged(RuleChange.ENABLED, minute * 60_000L),
+                PartnerAlert.RuleChanged(RuleChange.DISABLED, minute * 60_000L),
+            ),
+            paired.ruleHistory,
+        )
+        assertEquals(
+            PartnerAlert.RuleChanged(RuleChange.ENABLED, minute * 60_000L),
+            paired.alerts.recent.first(),
+        )
+    }
+
     /** Owner report 2026-11-10: the violation alert must also be listed on Rules & blocks,
      *  next to the lifecycle rows — the notification alone left the page looking empty. */
     @Test

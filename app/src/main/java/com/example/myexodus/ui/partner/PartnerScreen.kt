@@ -1387,14 +1387,16 @@ private fun CheckinsView(
     }
     // Owner directive 2026-11-10: when the report says Limited, the newest recorded
     // protection gap explains why — shown only in that state, so a recovered grant never
-    // leaves a stale gap line under a healthy card.
-    val latestGap = state.ruleHistory
-        .filterIsInstance<PartnerAlert.PermissionLost>()
-        .maxByOrNull { it.atEpochMillis }
+    // leaves a stale gap line under a healthy card. Gap rows outlive recovery (ADR #326),
+    // so a capability the latest snapshot holds again cannot be the current reason.
     state.monitoring?.let { monitoring ->
         PartnerMonitoringCard(
             monitoring = monitoring,
-            gap = if (monitoring.state == MonitoringState.DEGRADED) latestGap else null,
+            gap = if (monitoring.state == MonitoringState.DEGRADED) {
+                currentProtectionGap(state.ruleHistory, monitoring.capabilities)
+            } else {
+                null
+            },
         )
     }
     when {
@@ -2728,6 +2730,18 @@ private fun gapRuleNames(ruleNames: List<String>): String? {
 }
 
 @StringRes
+private fun permissionEffectPastRes(capability: MonitoringCapability, cause: AccessibilityGapCause?): Int =
+    when (capability) {
+        MonitoringCapability.ACCESSIBILITY -> when (cause) {
+            AccessibilityGapCause.GRANT_OFF -> R.string.partner_permission_lost_accessibility_off_past
+            else -> R.string.partner_permission_lost_accessibility_past
+        }
+        MonitoringCapability.USAGE_ACCESS -> R.string.partner_permission_lost_usage_past
+        MonitoringCapability.OVERLAY -> R.string.partner_permission_lost_overlay_past
+        MonitoringCapability.WEBSITE_FILTER -> R.string.partner_permission_lost_vpn_past
+    }
+
+@StringRes
 private fun permissionEffectRes(capability: MonitoringCapability, cause: AccessibilityGapCause?): Int =
     when (capability) {
         // Neutral line unless the sender stated the toggle itself is off (wire v4).
@@ -2799,7 +2813,9 @@ private fun AlertRow(alert: PartnerAlert) {
                 else -> verb
             }
         }
-        is PartnerAlert.PermissionLost -> stringResource(permissionEffectRes(alert.capability, alert.cause))
+        // The feed is history (ADR #326): a gap row outlives recovery, so its line states
+        // what happened at the recorded time, never what is true now.
+        is PartnerAlert.PermissionLost -> stringResource(permissionEffectPastRes(alert.capability, alert.cause))
         is PartnerAlert.SharingChanged -> stringResource(
             if (alert.change == SharingChange.ACCOUNTABILITY_PAUSED) {
                 R.string.partner_alert_paused

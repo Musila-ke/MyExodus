@@ -10,6 +10,7 @@ import com.example.myexodus.accountability.RoundTripTestEntryPoint
 import com.example.myexodus.accountability.enrollment.EnrollmentTranscript
 import com.example.myexodus.accountability.enrollment.PairingFlow
 import com.example.myexodus.accountability.enrollment.PairingToken
+import com.example.myexodus.accountability.enrollment.awaitPartnerReady
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.sync.AppCheckTestSupport
 import com.example.myexodus.accountability.sync.MailboxOutboxDrainer
@@ -23,7 +24,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -117,9 +117,8 @@ class PartnerDashboardInstrumentedTest {
             val partnerOutcome = async(Dispatchers.IO) {
                 identity.pairingFlow().complete(initiation.qrBytes, uidB, identity.signer.beginSign())
             }
-            val await = ep.pairingFlow().awaitPartner(initiation.token, PairingToken.TTL_MILLIS)
-            assertNotNull("partner material not verified", await)
-            val outcomeA = ep.pairingFlow().submitInitiatorSignature(await!!, initiation.token, uidA, ep.signer().beginSign())
+            val await = ep.pairingFlow().awaitPartnerReady(initiation.token, PairingToken.TTL_MILLIS)
+            val outcomeA = ep.pairingFlow().submitInitiatorSignature(await, initiation.token, uidA, ep.signer().beginSign())
             val outcomeB = withTimeout(60_000L) { partnerOutcome.await() }
             assertTrue("initiator pairing failed: $outcomeA", outcomeA is PairingFlow.Outcome.Paired)
             assertTrue("partner pairing failed: $outcomeB", outcomeB is PairingFlow.Outcome.Paired)

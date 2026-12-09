@@ -2,6 +2,7 @@ package com.example.myexodus.accountability.crypto
 
 import java.io.ByteArrayInputStream
 import java.math.BigInteger
+import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import org.junit.Assert.assertArrayEquals
@@ -50,11 +51,25 @@ class AttestationVerifierTest {
     fun bothGoogleAttestationRootsAreTrusted() {
         val anchors = AttestationVerifier.trustAnchors()
         assertEquals(2, anchors.size)
-        val serials = anchors.map { it.serialNumber }.toSet()
-        // Root 1 serial E8FA196314D2FA18; Root 2 serial 3505A0A2FDCC51E4 (openssl -serial).
+        // Google's current documented set (android.googleapis.com/attestation/root):
+        // RSA serial F1C172A699EAF51D and ECDSA/RKP serial 84A9D0297B0EB58AE7FF0E80DE760605.
         assertEquals(
-            setOf(BigInteger("E8FA196314D2FA18", 16), BigInteger("3505A0A2FDCC51E4", 16)),
-            serials,
+            setOf(
+                BigInteger("F1C172A699EAF51D", 16),
+                BigInteger("84A9D0297B0EB58AE7FF0E80DE760605", 16),
+            ),
+            anchors.map { it.serialNumber }.toSet(),
+        )
+        // Official SHA-256 over the DER, so a PEM swapped under the same serial fails here.
+        assertEquals(
+            setOf(
+                "cedb1cb6dc896ae5ec797348bce9286753c2b38ee71ce0fbe34a9a1248800dfc",
+                "6d9db4ce6c5c0b293166d08986e05774a8776ceb525d9e4329520de12ba4bcc0",
+            ),
+            anchors.map {
+                MessageDigest.getInstance("SHA-256").digest(it.encoded)
+                    .joinToString("") { byte -> "%02x".format(byte) }
+            }.toSet(),
         )
     }
 

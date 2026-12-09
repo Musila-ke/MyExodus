@@ -18,9 +18,10 @@ import com.example.myexodus.data.db.entity.PartnerMonitoringSnapshot
  * held in the previous snapshot and is gone now — empty when nothing was lost, when either
  * side predates the grant field, or when the snapshot is a re-pair's first from a new
  * install. The caller decides whether any locally-known shared rule needs the lost grant;
- * this class reports the transition. An admitted snapshot that holds a grant also resolves
- * the protection-gap rows its loss wrote, so a recovered transient does not stay on the
- * partner's feed for the 30-day retention (2026-12-05).
+ * this class reports the transition. The gap rows a loss wrote are history, not standing
+ * claims: a later snapshot that holds the grant again does not delete them (owner incident
+ * 2026-12-09 — the feed row the notification promised vanished on recovery, ADR #326). The
+ * feed renders them in past tense and the live state cards read the current snapshot.
  */
 class MonitoringSnapshotReceiver(
     private val storeFactory: AppRulesStoreFactory,
@@ -64,14 +65,6 @@ class MonitoringSnapshotReceiver(
             )
             if (!admitted) return@runCatching emptySet<MonitoringCapability>()
             val current = event.capabilities
-            // A held-again grant resolves the gap rows its loss wrote. Replays never reach
-            // this line (recordIfNewer refused them), so an old grant set cannot clear a gap.
-            if (current != null && current.isNotEmpty()) {
-                runCatching {
-                    store.partnerProtectionGapDao()
-                        .deleteResolved(pairId, current.map { it.wire })
-                }.onFailure { Log.w(TAG, "protection gap resolve failed pairId=$pairId", it) }
-            }
             lostCapabilities(
                 previous = previous?.takeIf { it.snapshotInstallGeneration == senderKeyId }
                     ?.capabilities,

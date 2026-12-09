@@ -81,6 +81,7 @@ import com.example.myexodus.R
 import com.example.myexodus.accountability.sos.NudgeInboxRepository
 import com.example.myexodus.applock.markExpectedExternal
 import com.example.myexodus.applock.startExpectedExternal
+import com.example.myexodus.blocking.BlockerAccessibilityService
 import com.example.myexodus.blocking.EnhancedModeHealthMonitor
 import com.example.myexodus.blocking.ProtectionAuthority
 import com.example.myexodus.blocking.ProtectionDegradation
@@ -262,8 +263,11 @@ fun HomeScreen(
 
     // Owner correction 2026-10-21: "Limited" without a cause made the user tap through to
     // Settings to learn what was down. The explainer waits out the accessibility-rebind window
-    // after a process start (XOS measures 20–40 s) so a transient rebind never flashes a card;
-    // a genuinely down service gets the same cause + Re-enable grammar as the other rows.
+    // after a process start AND after the service's last drop (ADR #323's shared window) so a
+    // transient rebind never flashes a card — XOS destroys/rebinds a live service mid-process
+    // repeatedly (ledger-captured 2026-12-09: a11y_destroyed → a11y_connected 1–2 s apart,
+    // ~40 cycles in an hour), and a process-start-only wait flashed the card on every cycle.
+    // A genuinely down service gets the same cause + Re-enable grammar as the other rows.
     // Owner report 2026-10-23: after an update/force-stop the enabled list was empty, so no
     // rebind could ever complete — the wait showed "Limited" with no cause for a full minute.
     // An absent list entry, or a cleared accessibility master switch, is definitive and skips
@@ -272,8 +276,11 @@ fun HomeScreen(
     LaunchedEffect(authority, degradation, readiness?.accessibilityEnabledByPlatform) {
         val pollingOnly =
             authority == ProtectionAuthority.DEGRADED_POLLING_ONLY && degradation == null
-        val waitMs = ACCESSIBILITY_REBIND_WINDOW_MS -
-            (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
+        val waitMs = rebindWaitMillis(
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            processStartElapsedMs = android.os.Process.getStartElapsedRealtime(),
+            lastDisconnectedElapsedMs = BlockerAccessibilityService.disconnectedAtElapsedRealtime.get(),
+        )
         val settled = pollingOnlySettled(
             authority = authority,
             degradation = degradation,
@@ -1414,6 +1421,22 @@ internal fun pollingOnlySettled(
 ): Boolean = authority == ProtectionAuthority.DEGRADED_POLLING_ONLY &&
     degradation == null &&
     (accessibilityEnabledByPlatform == false || rebindWindowElapsed)
+
+/**
+ * Remaining settle time for the Limited explainer. The window starts at the later of process
+ * start and the service's last drop — the same start `accessibilityRebindActive` uses (ADR
+ * #323), so the user surface and the partner reports cannot drift. A stamp slightly in the
+ * future (clock skew) reads as a full window, never longer.
+ */
+internal fun rebindWaitMillis(
+    nowElapsedMs: Long,
+    processStartElapsedMs: Long,
+    lastDisconnectedElapsedMs: Long,
+): Long {
+    val elapsed = (nowElapsedMs - maxOf(processStartElapsedMs, lastDisconnectedElapsedMs))
+        .coerceAtLeast(0)
+    return ACCESSIBILITY_REBIND_WINDOW_MS - elapsed
+}
 
 @Composable
 private fun AttentionRow(item: AttentionItem) {

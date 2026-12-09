@@ -6309,3 +6309,85 @@ The exact wedged await was never proven: suspended coroutines leave no thread st
 
 **Honest limits.** (1) The distinction is only as fresh as the transition snapshot — a user who toggles off while the process starts with the grant already absent gets the neutral copy. (2) Older receivers ignore the field; newer receivers render neutrally for causes their build does not know. (3) No field leg yet (wrap 2026-12-05: BLOCKED — partner handset absent, and revoking accessibility on the owner's live pair would send a real gap alert): the copy mapping is JVM-pinned until a delivered v4 transition is observed on a second device.
 
+## #325 — The Client Pinned a Stale Attestation Root Set: an RKP Chain the Server Accepts Was Rendered as EXPIRED, and the Rejection Consumed the Invitation (owner incident 2026-12-09; source-proven same day)
+
+**Status.** Implemented 2026-12-09 (unreleased). JVM-verified (56 targeted tests green); device leg pending.
+
+**Context.** Owner created an invitation code; partner Alpha typed it and its page advanced to the SAS. Immediately after, the owner's page showed "The invitation ran out. Invitation codes last 10 minutes and work once…". Earlier in the same session the owner, joining with Alpha's code, repeatedly read "the code is used". No crash; no logcat at incident time.
+
+**Cause (source-proven).** Timeline from the server data: token created 11:50:46Z, partner responded 11:51:13Z, the initiator's 750 ms poll wrote the terminal ~1 s later. The partner's join cannot delete the token (deletion happens only on Paired), so the initiator's device took the verification-failure path: `verifyPartnerMaterial` rejected the partner's attestation chain, `awaitPartner` deleted the token and returned null, and the screen rendered every null as "expired". The asymmetry: the client's trust anchors (2016 RSA root + 2018 RSA root) omitted the 2025 ECDSA RKP root ("Key Attestation CA1"), while the server pins Google's current documented set (`functions/attestation.js`). RSA chains still validate against the old anchors (the re-issued RSA root has the same subject and key), so the one chain class the server accepts and the client rejects is an RKP (key-upgraded) chain — exactly Alpha's modern device. The rejection deletes the token; later joins then read NotFound, which the flow maps to AlreadyUsed — hence the "code is used" loop.
+
+**Decision.**
+
+1. **Client anchors replaced with Google's current documented root set** as published at `android.googleapis.com/attestation/root` (fetched 2026-12-09), byte-identical to `functions/attestation.js`: RSA serial F1C172A699EAF51D (SHA-256 `cedb1cb6…8800dfc`) and ECDSA RKP serial 84A9D0297B0EB58AE7FF0E80DE760605 (`6d9db4ce…2ba4bcc0`).
+2. **`awaitPartner` returns a typed result** — `InitiatorAwaitResult.Ready | TimedOut | Rejected(reason)` — so a verification rejection is never again indistinguishable from a TTL expiry. The screen maps `Rejected` to the failed-verification copy and `EXPIRED` only for a genuine timeout.
+3. **Every ceremony terminal records a closed-vocabulary reason.** Crashlytics: `pairing_ceremony_outcome outcome=failed reason=verify_chain`; local ledger: `PARTNER/ceremony_failed` with the same token — the support report answers why without logcat. The vocabulary is pinned by `PairingCeremonyTelemetry.reasonTokenOf` (unknown reasons become `other`, never raw text — Decision 12).
+4. **Copy states the observable facts.** The token-terminal copy says "used, cancelled, or expired" instead of claiming expiry alone (#324 rule: copy never guesses).
+
+**Rejected.** (a) *Keeping the nullable await* — the incident proved a null that merges "expired" with "verification failed" is anti-diagnosable. (b) *Recording the raw exception text* — Decision 12 closed vocabulary; the reason mapping is pinned by test. (c) *Client-side expiry inference for the copy* — the server rules own the deadline; the client reports what it observed.
+
+**Verified.** `AttestationVerifierTest` pins both official serials and SHA-256 fingerprints of the DER roots; `PairingCeremonyTelemetryTest` pins the reason tokens on both rails (report + ledger); `PairingFlowTest` asserts the `Rejected` reason payloads (`malformed certificate chain`, `transcript signature invalid`); `PairingAdversarialTest` pins the post-cancel poll as `TimedOut`; the androidTest harnesses use the typed await helper and surface the rejection reason in their failure message.
+
+**Honest limits.** (1) A partner device on a build older than this fix still cannot complete pairing against an RKP-chained initiator — the fix must reach the partner's APK. (2) Token deletion on a failed verification is retained (the attempt key must not survive, #106); the cost is that a verification failure masquerades as "used" to the next join attempt — the neutral copy above makes that consequence visible instead of asserting a wrong cause. (3) Device leg pending: the corrected ceremony re-run requires the remote partner again.
+
+## #326 — A Protection Gap Is Feed History, Not a Deleted Transient: the Notification's Rules & Blocks Row Survives Recovery and States the Past (owner incident 2026-12-09)
+
+**Status.** Implemented 2026-12-09 (unreleased). JVM-verified. Supersedes ADR #323 decision 5 (delete-on-recovery).
+
+**Context.** Owner alert 2026-12-09: the "Protection gap on <partner>'s phone" notification fired shortly after the partner updated the app, and the same loss never appeared in Recent activity / Rules & blocks when the owner checked.
+
+**Cause (source-proven).** The notification's feed row is `partner_protection_gap`, written by `PartnerPermissionLossReporter.report` immediately before the tray post, under one shared gate (a live shared rule needs the lost grant) — so the row existed when the tray posted. ADR #323 decision 5 added `PartnerProtectionGapDao.deleteResolved`: the first admitted snapshot that holds the grant again deletes the row. An app update unbinds the partner's accessibility service and the service rebinds; the recovered snapshot arrived and the row was deleted before the owner looked. No other deletion (30-day expiry, unpair) can explain a notification followed by an empty feed. The feed's memory of the alert ended at recovery — the reproduction is deterministic from source.
+
+**Decision.**
+
+1. **Recovery no longer deletes the row.** `deleteResolved` is removed; gap rows are history with the same 30-day retention as rule changes, sharing revokes, and activity alerts.
+2. **The feed states the past.** Permission-gap rows render past-tense copy (`partner_permission_lost_*_past`), true at the recorded time whether or not the grant has since recovered. The tray notification and the live monitoring card keep their present-tense lines.
+3. **The card cites only a still-missing grant.** `currentProtectionGap(history, held)` picks the newest gap whose capability the latest admitted snapshot does not hold; a recovered grant cannot explain a Limited card. An unknown held-set (pre-v3 sender) keeps the newest row.
+4. **A notification whose row could not be stored is diagnosable.** The reporter still posts (a real loss must not be silenced) but now records `PERMISSIONS/gap_store_failed` when the insert fails — the support report explains a notification without a feed row.
+
+**Rejected.** (a) *A `resolved_at_ms` column plus a resolved UI state* — the feed has no resolved-state surface today, and the past-tense history form is truthful forever with no schema migration. (b) *Deleting on recovery (ADR #323 #5)* — the owner incident; the row is the notification's only lasting evidence. (c) *Suppressing the alert for update transients* — without the sender's stated cause the receiver cannot distinguish a self-healing rebind from a real loss, and a real loss must alert; ADR #323's 60 s settle already covers the rebind window it can prove.
+
+**Verified.** `MonitoringSnapshotReceiverTest` (a recovered snapshot keeps its rows; a replayed snapshot leaves them untouched); `PartnerPresentationTest.currentGap_skipsRecoveredCapabilities` (recovered skipped, unknown set keeps newest, all recovered → none); the four a11y/gap suites green together (120 tests, 0 failures).
+
+**Honest limits.** (1) The persisted row does not say "recovered"; the live cards carry the current state, and the feed line is past tense so it cannot lie by staleness. (2) The specific drop behind this incident cannot be classified (toggle off vs service down) without the v4 cause rows: `ACCESSIBILITY/cause_*` (sender ledger) and `PERMISSIONS/gap_raised_accessibility` (owner ledger) in the support report close it — pending the owner's report or Crashlytics read. (3) An old sender's row carries no cause and renders the neutral past line.
+
+
+## #327 — A Mid-Process Accessibility Rebind Is Settled Like a Process-Start One, and a Dead DNS Upstream Records Per Episode — Not Per Query (owner incident 2026-12-09 "something turned off protection"; device-ledger-proven same day)
+
+**Status.** Implemented 2026-12-09 (unreleased). JVM-verified + device-leg captured. Extends ADR #323 decisions 1–2 to the Home surface; amends the ADR #318 diagnostics cadence.
+
+**Context.** Owner report 2026-12-09: "there is something that turned off protection… I need to know what." Captured on the owner's attached X6532 (signed release 1.1.52/54) via Settings → Support report: the ledger holds repeated `blocking: a11y_destroyed` → `blocking: a11y_connected` pairs 1–2 s apart — four cycles at 15:09:30–15:09:57, eleven more at 15:51:22–15:54:42 — with no `blocking: degradation_*` row anywhere, i.e. no persistent OFF state ever occurred. `dumpsys accessibility` at the same time lists the service Bound and Enabled; `ProtectionStatusMonitor` (logged by the FGS tick) returns `authority=FULL degradation=null` within seconds of each cycle. The flips are the platform (XOS) destroying and rebinding the live service; Path B polling keeps blocking during each 1–2 s gap. Two app-side defects turned that platform behavior into a false alarm and lost the evidence trail:
+
+1. **Home's Limited explainer only settled a process-start window.** `HomeScreen` computed the 60 s wait from `Process.getStartElapsedRealtime()` alone. Once the process was older than 60 s, every mid-process rebind emitted `DEGRADED_POLLING_ONLY` and the "Protection is limited — the accessibility service isn't running" card appeared instantly (then vanished on the next rebind) — the owner-visible "protection turned off".
+2. **`dns_upstream_exhausted` recorded per failed query.** A dead upstream (the owner's broken Wi-Fi resolver, ADR #318) fails every query; each exhaustion wrote a ledger row. The 500-entry ledger cycled itself out within hours (the 2026-12-09 report held ~4 hours of rows, hundreds from one VPN episode), erasing exactly the older rows the 30-day promise exists for — the contract in `diagnostics-coverage.md` ("the ledger must never cycle itself out within its 30-day window").
+
+**Decision.**
+
+1. **One window start for every surface.** `rebindWaitMillis(now, processStart, lastDisconnected)` starts the 60 s at the later of process start and `BlockerAccessibilityService.disconnectedAtElapsedRealtime` — the same start `accessibilityRebindActive` uses (ADR #323 decision 2). The Home explainer now waits out mid-process rebinds; a rebind that reconnects inside the window never renders the card, and a persistent unbind shows it ~60 s after the drop (one `LaunchedEffect` cancellation does the work — no new state).
+2. **Episode entry for DNS exhaustion.** `dnsExhausted` records only on the family's `wasDown` false→true edge; the flag re-arms when an answer arrives in `dnsReceiveLoop`. One VPN row per family per outage answers "was the upstream dead" without crowding out the timeline. The per-query `Log.w` stays (logcat is not the bounded store).
+
+**Rejected.** (a) *Suppressing the Limited chip during a rebind* — the chip is the live truth; Path A really is briefly down and Path B takes over, and #323 deliberately kept liveness live. (b) *Widening the 60 s window* — XOS rebinds measured 1–2 s mid-process and 20–40 s after a process start in this capture; 60 s covers both. (c) *Rate-limiting the DNS row by count/time instead of transition* — the family flag already exists and the transition is the honest unit; a time bucket would still grow per outage and answer nothing extra. (d) *Recording only the first DNS episode ever per boot* — a long-lived process would then hide a new outage that follows a recovery.
+
+**Verified.** `DegradationCopyTest.rebindWait_restartsAtTheLastDrop_notOnlyAtProcessStart` (mid-process drop → full window; young process → process-start math; elapsed window → negative wait; future stamp → window, not longer). Device leg: the ledger pairs above plus FGS `authority=FULL` ticks interleaved with the cycles — proving the monitor recovered after every rebind while the card was rendering the flash; post-fix device behavior is verified in the same session (card withheld across instrument-triggered rebinds).
+
+**Honest limits.** (1) The 15:09 cluster's trigger is not identifiable — the OS unbound the service without the app acting; the ledger records the edges but not the OS reason. (2) A rebind that lasts longer than 60 s shows the card (by design — #323 decision 3). (3) The DNS episode row does not carry a query count; the count was never in the ledger (Decision 12 cap) and one row per episode per family is what the support question needs.
+
+
+## #328 — Same-Minute Rule Changes Order by Arrival on the Feed: the Wire Carries Minutes, the Feed Breaks Ties Locally (owner incident 2026-12-09)
+
+**Status.** Implemented 2026-12-09 (unreleased). JVM-verified.
+
+**Context.** Owner report 2026-12-09: turning one rule off and on again in quick succession showed the older "Disabled" row above the newer "Enabled" one on Partner → Rules & blocks, while the notification tray (posting in real time) showed them in the right order.
+
+**Cause (source-proven).** Rule-lifecycle events carry minute precision on the wire (`occurredAtMinute`, §8.4) and `ruleChangeAlert` maps it to `occurredAtMinute * 60_000L` (`PartnerPresentation.kt:213`). The feed sorts with stable sorts on that key — `ruleHistory` (`PartnerDashboardSource.kt:233`) and the week preview (`summarizeAlerts`, `PartnerPresentation.kt:380`). Two changes inside one minute therefore tie, and the stable sort preserves the DAO's tie order (`ORDER BY occurred_at_minute DESC`, rowid ascending among equal keys — the earlier row first). The result: the off event rendered above the on event. The tray was correct because each notification posts at its own arrival instant.
+
+**Decision.**
+
+1. **The feed sorts rule rows by `(occurredAtMinute, receivedAtMs)` descending before mapping to alerts** (`PartnerDashboardSource.load`). Arrival order is the only finer local signal the transport leaves; every stable sort above then keeps the newer change on top. The same `(occurredAtMinute, receivedAtMs)` total order `RuleCapabilityGap` already used.
+2. **No wire or schema change.** The minute is deliberate on the wire; `received_at_ms` already exists on the row. The DAO ordering is untouched — the feed's single enforcement point is the row sort, where a JVM test can pin it.
+
+**Rejected.** (a) *Changing the wire to milliseconds* — a contract change for a display-order bug, and the privacy-reviewed field is minute by design. (b) *Fixing only the DAO ORDER BY* — untestable without a vault-backed Room harness and it would not cover rows injected by tests or future sources; the consumer owns the presentation order. (c) *Semantic pairing of DISABLED→ENABLED* — guessing intent from verbs; arrival order is a fact.
+
+**Verified.** `PartnerDashboardSourceTest.ruleChanges_inTheSameMinute_renderNewestArrivalFirst` (DAO-order input: off, then on with equal minutes and later `receivedAtMs` → `ruleHistory` and the week preview both list Enabled above Disabled). Full class green (41 tests, 0 failures).
+
+**Honest limits.** Two changes delivered in the same local millisecond carry no finer signal and fall back to insertion order; indistinguishable without a contract change, and vanishingly rare (the pair must toggle twice inside one millisecond of drain time).

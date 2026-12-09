@@ -191,6 +191,19 @@ fun protectionGapAlert(row: PartnerProtectionGap): PartnerAlert? =
         )
     }
 
+/**
+ * ADR #326: gap rows outlive recovery, so the "why Limited" card may only cite a gap whose
+ * capability the latest snapshot still holds absent. A held-again grant is history; an
+ * unknown held-set (a pre-v3 sender) cannot filter and keeps the newest row.
+ */
+fun currentProtectionGap(
+    history: List<PartnerAlert>,
+    held: Set<MonitoringCapability>?,
+): PartnerAlert.PermissionLost? = history
+    .filterIsInstance<PartnerAlert.PermissionLost>()
+    .filter { gap -> held == null || gap.capability !in held }
+    .maxByOrNull { it.atEpochMillis }
+
 /** A stored RULE_CONTROL row as a feed entry; an unknown verb (a newer sender) is dropped
  *  rather than rendered as a wrong one. */
 fun ruleChangeAlert(row: PartnerRuleChange): PartnerAlert? =
