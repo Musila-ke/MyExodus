@@ -19,7 +19,7 @@ on the final build. Publish to the releases and put the owner's phone on the lat
 | 4 | Support report: move the copy/share button to the top — the report can be hundreds of lines. | Done + device-verified 2026-12-09 | The share `Button` sat below the scrollable report preview. | `SupportReportScreen` renders the share button above the preview card; the ACTION_SEND text/plain intent is unchanged. Device leg (X6532, release): "Share report" at y 517–557 above the report; tapping opened the system chooser ("Sharing Text": Bluetooth/WhatsApp/Instagram/Messages/Quick Share/Gmail) |
 | 5 | Rules & Blocks ordering: turning a rule off and on again shows the older "off" event above the newer "on" one; the notification tray order is correct. | Fixed + JVM-verified 2026-12-09 (ADR #328) | **Root cause proven by source:** rule changes cross the wire with minute precision (`occurredAtMinute`); the feed's sorts are Kotlin stable sorts on `atEpochMillis` (= minute × 60 000), and the DAO returns equal-minute ties oldest-first (rowid asc) — so an off→on in the same minute renders "Disabled" above "Enabled". The tray posts in real time, hence correct. | `PartnerDashboardSource` orders rule rows by `(occurredAtMinute, receivedAtMs)` descending before mapping; every downstream stable sort (week preview, Rules & blocks) inherits the corrected order. No wire or schema change. Test: `PartnerDashboardSourceTest.ruleChanges_inTheSameMinute_renderNewestArrivalFirst` (feed + Recent activity). Honest limit: two deliveries in the same local millisecond fall back to insertion order. The identical total-order pattern already exists in `RuleCapabilityGap.kt` |
 | 6 | Spread sweep — verify each bug class did not manifest elsewhere. | Done 2026-12-09 | **False gap alerts:** all capabilities share `PartnerPermissionLossReporter`/`MonitoringSnapshotReceiver`; settlement + history fixes apply to all four. **Ordering:** the minute-granularity tie is unique to rule changes (attempts/sharing carry `deviceOccurredAtMs` ms precision; monitoring rows use wire ms); other feed sorts audited. **Contradictory status:** the pairing terminal copy was the one contradiction (expired-copy-on-rejection); now impossible by type (`InitiatorAwaitResult`); `deleteResolved` had no other callers; attestation roots live in one verifier used by every client verification path. **Sweep found and fixed:** the corrupted-ledger and DNS-flood classes were already covered by earlier ADRs; no other site records per-pass. Plan fidelity sweep across all `app/plans/`: no shipped duplication, no contradiction with today's ADRs. | See rows 1–5 |
-| 7 | Publish the fixes to the releases and put the owner's phone on the latest (owner directive mid-session). | Published 2026-12-09 (v55/1.1.53) | See the publication record at the bottom of this file | Version bump + signed release + `artifact-v55` + `policy-000029`; X6532 on v55 via `install -r` and a fresh update check against the live policy |
+| 7 | Publish the fixes to the releases and put the owner's phone on the latest (owner directive mid-session). | Published 2026-12-09 (v55/1.1.53) | `artifact-v55` immutable prerelease (asset `app-release.apk`, 39,862,398 bytes, SHA-256 `9ed3b5c0…e54516`; GitHub asset digest and anonymous download byte-exact). `policy-000029` (sequence 29, OFFER 55/1.1.53, 100%) is the latest non-prerelease; live envelope byte-identical (SHA-256 `45515056…a4af7bb`); publisher state `{29, 55}`. X6532 on v55 (`install -r` 16:53:23, data intact) and its fresh update check read the new policy — ledger `update: check_ok (seq:29_OFFER_ver:55)` 16:59:19, pane "You're on version 1.1.53, the latest version". Full record: `app-update-channel.md` v55 records. | Version bump commit + signed release via the pinned repository; no other change |
 
 ## Session log
 
@@ -31,6 +31,23 @@ on the final build. Publish to the releases and put the owner's phone on the lat
   MonitoringSnapshotReceiver/PartnerPermissionLossReporter/PartnerProtectionGapDao,
   HomeScreen/DnsSinkholeVpnService, PartnerDashboardSource/PartnerPresentation/PartnerScreen,
   SupportReportScreen, strings, and every test diff — sound; two glued comments fixed.
-- 2026-12-09: full JVM suite green — 2,951 tests, 0 failures, 0 errors, 0 skipped.
-- 2026-12-09: lint gate + signed release build + physical device leg + publication record
-  below (filled at wrap).
+- 2026-12-09: stress pass — full JVM suite green: 2,951 tests, 0 failures, 0 errors,
+  0 skipped. Plan-fidelity sweep across all `app/plans/`: no step implemented against the
+  wrong target, no shipped duplication, no contradiction with ADR #325–#328; the two
+  untracked future-feature plans stay untracked.
+- 2026-12-09: lint gate alone — 0 errors, 1 pre-existing warning
+  (`PartnerScreen.kt LocalContextResourcesRead`, code unchanged). Signed release built
+  (v55/1.1.53, release identity `8f881880…854b`, channel literal in the packaged dex).
+- 2026-12-09 16:53–17:00 EAT: physical device leg (X6532, `install -r` over v54, data
+  intact) — update notice, About 1.1.53, Support report Share button above the preview +
+  system share sheet, ledger exactly 500 rows with the new process's XOS rebind pairs
+  recorded and zero new DNS rows, Partner/Rules & blocks newest-first render (67 updates),
+  fresh update check against policy-000029 (`check_ok (seq:29_OFFER_ver:55)`), no
+  FATAL/VaultLocked, rotation guard verified (`accelerometer_rotation=0`).
+- 2026-12-09: commits `a441e93` (fixes + docs, ADR #325–#328) and `0d7866c` (version bump)
+  on dev, pushed; never self-authored. Publication completed same day (row 7).
+- **BLOCKED (stated, not skipped):** the pairing fix's device leg needs the remote partner
+  handset (Alpha); the v4 accessibility-cause copy field leg likewise (recording a real gap
+  on the live pair would send Arsene a real alert). The same-minute feed tie on-device needs
+  a partner event pair in one minute — JVM-pinned instead. Arsene's handset updating in-app
+  to v55 would be the first live in-app transfer under the protection VPN.

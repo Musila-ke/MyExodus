@@ -1263,6 +1263,41 @@ v31, live channel, 2026-11-13):**
   `accelerometer_rotation=0` verified after the injected input (`scripts/rotation-guard.sh`).
   The phone already ran v54 at publication, so the first live in-app transfer of a newer
   release under the protection VPN remains unexercised (ADR #321 limit 1).
+- **v55 publication record (2026-12-09).** `:app:assembleRelease` with
+  `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases` built `versionCode=55`,
+  `versionName=1.1.53`, `minSdk 26`, `targetSdk 36`, 39,862,398 bytes, SHA-256
+  `9ed3b5c00c09d2ca074cd368f6d291fc3de6d131b072ded140df2b653ae54516`, signed by the release
+  identity (certificate SHA-256 `8f881880…854b`), with the pinned repository string present
+  in the packaged dex (classes4). `artifact-v55` is an immutable prerelease whose asset is
+  `app-release.apk`; the GitHub asset digest equals the local SHA-256 and the pinned URL
+  downloads anonymously byte-exact. `policy-000029` (sequence 29, OFFER 55/1.1.53, rollout
+  100, cohort salt `a8a58acada764390b0d02a3accc5e07c`) is the latest non-prerelease; the
+  live envelope SHA-256 is
+  `455150561730fd40164ed04b58438239a72c4f293890432e68f60ce91a4af7bb` (byte-identical to the
+  signed envelope, no CDN lag observed), decoded payload matches (OFFER 55, 100%, pinned
+  apkUrl/size/hash, notes). Publisher state after publication:
+  `{"highestPolicySequence": 29, "highestVersionCode": 55}`; `UpdatePolicyTest` passed
+  against the shipping tree. Release notes carry the pairing diagnosis, the rebind
+  settlement, gap-row history, and the same-minute feed ordering.
+- **v55 device leg (physical X6532, 2026-12-09, release build).** v55 was installed by
+  `adb install -r` over v54 at 16:53:23 (`firstInstallTime` 2026-11-15 17:13:06 preserved;
+  this leg did not exercise the in-app transfer — the phone was already on v55 at
+  publication). Post-install: one-time notice "MyExodus is now on version 1.1.53"; Settings
+  → About "Version 1.1.53"; Settings → Support report — the Share button sits above the
+  report preview (y 517–557 before the card at y 633) and opens the system share sheet; the
+  report held exactly 500 rows with the new process's rebind pairs recorded
+  (`a11y_destroyed`→`a11y_connected` 16:53:46/47, 16:53:57/58, 16:54:05/06, 16:54:13/14) and
+  zero new `dns_upstream_exhausted` rows; Partner → Rules & blocks rendered newest-first
+  (Ceo Arsene · 67 updates; same-minute tie-break itself is pinned by JVM test — a real
+  partner cannot be made to produce one). Settings → Updates ran a fresh check against
+  policy-000029 through the protection VPN — "You're on version 1.1.53, the latest version",
+  "Last verified update check: 0 minutes ago"; the ledger row is
+  `update: check_ok (seq:29_OFFER_ver:55)` (16:59:19), immediately after the pre-publication
+  `seq:28_OFFER_ver:54` (13:08:13). No FATAL/VaultLocked; Partner tab intact.
+  `accelerometer_rotation=0` verified after the injected input (`scripts/rotation-guard.sh`).
+  The phone already ran v55 at publication, so the first live in-app transfer of a newer
+  release under the protection VPN remains unexercised (ADR #321 limit 1) — Arsene's handset
+  (v54) updating in-app would be the first live transfer.
 - **Restricted settings after a self-update (the 2026-11-18 block, resolved on the X6532
   2026-11-27).** After the in-app replacement the accessibility service was off
   (`enabled_accessibility_services` null, `accessibility_enabled` 0) and switching it on hit
