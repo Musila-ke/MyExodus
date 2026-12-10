@@ -114,6 +114,20 @@ const COLLECTIONS = Object.freeze({
 const RESULT_CODES = Object.freeze(Object.values(RESULT));
 const ISSUE_CODES = Object.freeze(Object.values(ISSUE));
 
+/**
+ * Every recipient key id a device registration advertises. Multi-pair installations name a
+ * set; registrations written before the set existed name one primary key. Takes the plain
+ * registration data (document snapshot callers pass `.data()`).
+ */
+function registrationRecipientKeyIds(registration) {
+  const many = registration && registration.recipientKeyIds;
+  if (Array.isArray(many) && many.length > 0) {
+    return many.filter((id) => typeof id === 'string');
+  }
+  const one = registration && registration.recipientKeyId;
+  return typeof one === 'string' ? [one] : [];
+}
+
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -356,6 +370,7 @@ module.exports = {
   ISSUE_CODES,
   METADATA_VALUES,
   COLLECTIONS,
+  registrationRecipientKeyIds,
   canonicalJson,
   canonicalBytes,
   eventToWireValue,

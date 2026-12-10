@@ -516,3 +516,87 @@ test('an account being deleted cannot ingest', async () => {
 function randomKeyId() {
   return crypto.createHash('sha256').update(crypto.randomBytes(16)).digest('base64url');
 }
+
+/** One installation that advertises two pair keys, the way a multi-pair device registers. */
+async function seedMultiKeyRecipient(uid) {
+  const installationId = `${uid}-install`;
+  const keys = [];
+  for (let index = 0; index < 2; index += 1) {
+    const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const spki = pair.publicKey.export({ type: 'spki', format: 'der' });
+    keys.push({
+      keyId: crypto.createHash('sha256').update(spki).digest('base64url'),
+      spki,
+    });
+  }
+  for (const key of keys) {
+    await db.doc(`partnerRecipientKeys/${key.keyId}`).set({
+      ownerUid: uid,
+      installationId,
+      keyId: key.keyId,
+      algorithm: 'ECDH-P256',
+      spkiDerBase64: key.spki.toString('base64'),
+      revision: 2,
+      status: 'ACTIVE',
+    });
+  }
+  // Only the set field: the singular primary is optional once the set exists.
+  await db.doc(`partnerDeviceSigningRegistrations/${uid}:${installationId}`).set({
+    ownerUid: uid,
+    installationId,
+    recipientKeyIds: keys.map((key) => key.keyId),
+    status: 'ACTIVE',
+  });
+  await db.doc(`pairings/${pairIdOf(ALICE, uid)}`).set({
+    members: [ALICE, uid],
+    status: 'active',
+    uidA: ALICE,
+    uidB: uid,
+  });
+  return { uid, installationId, keyIds: keys.map((key) => key.keyId) };
+}
+
+test('a registration advertising several pair keys authorizes every one', async () => {
+  const bob = await seedMultiKeyRecipient(BOB);
+  const [first, second] = bob.keyIds;
+
+  const toFirst = eventFor([{ keyId: first }]);
+  const toSecond = eventFor([{ keyId: second }]);
+  const reply = await request([toFirst, toSecond]);
+  assert.deepStrictEqual(reply.results.map((result) => result.code), ['ACCEPTED', 'ACCEPTED']);
+  assert.strictEqual(
+    (await db.doc(mailboxPath(BOB, toFirst.event.eventId, bob.installationId)).get())
+      .data().recipientKeyId,
+    first,
+  );
+  assert.strictEqual(
+    (await db.doc(mailboxPath(BOB, toSecond.event.eventId, bob.installationId)).get())
+      .data().recipientKeyId,
+    second,
+  );
+
+  const stale = await request([
+    wire(makeEvent({ recipientEnvelopes: [envelope(randomKeyId())] })),
+  ]);
+  assert.strictEqual(stale.results[0].code, 'RECIPIENT_KEY_STALE');
+  assert.deepStrictEqual(
+    stale.results[0].currentRecipientKeys.map((key) => key.keyId).sort(),
+    [first, second].sort(),
+  );
+});
+
+test('a key revoked inside a multi-key registration stops authorizing', async () => {
+  const bob = await seedMultiKeyRecipient(BOB);
+  const [kept, revoked] = bob.keyIds;
+  await db.doc(`partnerRecipientKeys/${revoked}`).set(
+    { status: 'REVOKED', revokedAt: NOW }, { merge: true },
+  );
+
+  const reply = await request([eventFor([{ keyId: revoked }])]);
+  assert.strictEqual(reply.results[0].code, 'RECIPIENT_KEY_STALE');
+  assert.deepStrictEqual(
+    reply.results[0].currentRecipientKeys.map((key) => key.keyId), [kept],
+  );
+
+  assert.strictEqual((await request([eventFor([{ keyId: kept }])])).results[0].code, 'ACCEPTED');
+});

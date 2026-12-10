@@ -54,6 +54,10 @@ abstract class RestrictionRuleDao {
     @Query("SELECT * FROM restriction_rules WHERE batch_id = :batchId ORDER BY blocked_package COLLATE NOCASE")
     abstract suspend fun getByBatch(batchId: String): List<RestrictionRule>
 
+    /** Rule backfill source: every rule currently assigned to one partner pair. */
+    @Query("SELECT * FROM restriction_rules WHERE assigned_pair_id = :pairId ORDER BY rule_id")
+    abstract suspend fun getByAssignedPair(pairId: String): List<RestrictionRule>
+
     /** Rule 4: the CHECK constraint rejects the app's own package; translate to a typed exception. */
     suspend fun insert(rule: RestrictionRule) = translate { insertRaw(rule) }
 

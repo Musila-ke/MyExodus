@@ -44,6 +44,8 @@ class PartnerMailboxReceiver(
     private val onDelivered: suspend (PartnerMailboxDocument, ByteArray, notify: Boolean) -> Unit =
         { _, _, _ -> },
     private val limit: Int = 200,
+    /** Wall-clock seam for the late-delivery gate below; overridden in tests. */
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
 
     data class PullResult(
@@ -69,7 +71,7 @@ class PartnerMailboxReceiver(
                 result = result.copy(duplicates = result.duplicates + 1)
             } else {
                 val status = try {
-                    receiptStatus(document, notify = previous == null)
+                    receiptStatus(document, notify = previous == null && !isLate(document))
                 } catch (e: VaultLockedException) {
                     if (previous == null) {
                         dao.insertDelivery(
@@ -109,6 +111,14 @@ class PartnerMailboxReceiver(
         return result
     }
 
+    /**
+     * A first sighting of an event older than [LATE_NOTIFICATION_WINDOW_MS] is mailbox history
+     * — a drain that sat out a key stall, a re-pull after the fix — and projects as state only.
+     * Live events are seconds old and still notify immediately; this gate never delays one.
+     */
+    private fun isLate(document: PartnerMailboxDocument): Boolean =
+        now() - (document.deviceOccurredAtMs ?: document.createdAtMs) > LATE_NOTIFICATION_WINDOW_MS
+
     /** Throws [VaultLockedException] when the projection deferred, or any other exception
      *  [onDelivered] does — a failed projection must keep its document retryable. */
     private suspend fun receiptStatus(document: PartnerMailboxDocument, notify: Boolean): String {
@@ -131,6 +141,11 @@ class PartnerMailboxReceiver(
         } ?: return PartnerMailboxDelivery.STATUS_UNDECRYPTABLE
         onDelivered(document, plaintext, notify)
         return PartnerMailboxDelivery.STATUS_DELIVERED
+    }
+
+    private companion object {
+        /** Comfortably above any live delivery latency; history beyond it never re-notifies. */
+        const val LATE_NOTIFICATION_WINDOW_MS = 60L * 60_000L
     }
 }
 

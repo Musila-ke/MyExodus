@@ -432,6 +432,8 @@ every 900 s probe re-encrypted and resent) and the probe ran with a null authori
 `ACTIVE` server-side — a row the server can never accept. Fixed in ADR #309: a stale answer
 whose authorized set names none of the row's readable local keys terminally rejects the row
 (`RECIPIENT_KEY_REVOKED`), and unpair purges the pair's delivery outbox (`PAIR_REVOKED`).
+(The terminal verdict was superseded 2026-12-10 by ADR #329 — such a row now parks with its
+sealed source retained; the unpair purge stands.)
 **Measured outcome after v32/1.1.30 installed (10:17:25Z):** 49 rejection entries between
 10:17:50Z and 10:29:38Z, all 49 with distinct event IDs, each on exactly one installation
 (`ae3926b5-e7a1-454d-ab32-4355f6288dfa`) — one final rejection per parked row as its 900 s

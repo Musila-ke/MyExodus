@@ -40,6 +40,7 @@ object PartnerRuleChangePayload {
     private const val K_TIME = "t"
     private const val K_SCHEDULE = "sch"
     private const val K_PREVIOUS_SCHEDULE = "prv"
+    private const val K_HISTORY = "hs"
 
     private val UUID_TEXT =
         Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -53,6 +54,8 @@ object PartnerRuleChangePayload {
         val schedule: RuleSchedule? = null,
         /** For UPDATED rows: the schedule before the edit, so the receiver can diff. */
         val previousSchedule: RuleSchedule? = null,
+        /** A backfilled row replaying existing state: lands in the feed, never in the tray. */
+        val history: Boolean = false,
     )
 
     fun encode(
@@ -62,6 +65,7 @@ object PartnerRuleChangePayload {
         occurredAtMinute: Long,
         schedule: RuleSchedule? = null,
         previousSchedule: RuleSchedule? = null,
+        history: Boolean = false,
     ): ByteArray {
         require(occurredAtMinute >= 1) { "occurred-at minute must be positive" }
         val entries = mutableListOf<Pair<String, CBORObject>>(
@@ -76,6 +80,7 @@ object PartnerRuleChangePayload {
         identity.batchLabel?.let { entries += K_BATCH to CanonicalCbor.text(it) }
         schedule?.let { entries += K_SCHEDULE to CanonicalCbor.text(it.encode()) }
         previousSchedule?.let { entries += K_PREVIOUS_SCHEDULE to CanonicalCbor.text(it.encode()) }
+        if (history) entries += K_HISTORY to CanonicalCbor.int(1)
         return CanonicalCbor.encodeMap(entries)
     }
 
@@ -127,7 +132,14 @@ object PartnerRuleChangePayload {
         } else {
             null
         }
-        return Decoded(ruleId, change, identity, time, schedule, previousSchedule)
+        val history = if (keys.contains(K_HISTORY)) {
+            val flag = map.integerOrNull(K_HISTORY) ?: return null
+            if (flag != 0L && flag != 1L) return null
+            flag == 1L
+        } else {
+            false
+        }
+        return Decoded(ruleId, change, identity, time, schedule, previousSchedule, history)
     }
 
     private fun CBORObject.integerOrNull(key: String): Long? =

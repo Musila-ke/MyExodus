@@ -23,6 +23,14 @@ interface PartnerRuleChangeDao {
     @Query("DELETE FROM partner_rule_change WHERE expires_at_ms <= :nowMs")
     suspend fun deleteExpired(nowMs: Long): Int
 
+    /** Backfill dedupe: whether this rule's story already reached the feed (live or
+     *  history row), so a restated history row is skipped rather than doubled. */
+    @Query(
+        "SELECT COUNT(*) FROM partner_rule_change WHERE pair_id = :pairId " +
+            "AND rule_id = :ruleId AND expires_at_ms > :nowMs",
+    )
+    suspend fun countForRule(pairId: String, ruleId: String, nowMs: Long): Int
+
     @Query("DELETE FROM partner_rule_change WHERE pair_id IN (:pairIds)")
     suspend fun deleteFor(pairIds: List<String>): Int
 }

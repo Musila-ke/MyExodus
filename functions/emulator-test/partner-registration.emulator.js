@@ -22,6 +22,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const {
   createRegisterDeviceChallengeHandler,
   createRegisterOrRotateDeviceHandler,
+  createRefreshRecipientKeysHandler,
   APP_PACKAGE,
   APP_SIGNATURE_SHA256,
 } = require('../partner-registration');
@@ -67,6 +68,7 @@ function handlers({ verifier, revocation } = {}) {
       attestationVerifier: verifier || (() => ({ ok: true, securityLevel: 2 })),
       revocationSource: revocation || (async () => ({})),
     }),
+    refresh: createRefreshRecipientKeysHandler({ db, now: () => clockMs }),
   };
 }
 
@@ -131,6 +133,26 @@ async function registrationRequest(h, {
   };
 }
 
+async function refreshRequest(h, {
+  device, uid = ALICE, installationId = INSTALL,
+  recipientPublicKey = device.recipientPublicKey, recipientPublicKeys,
+} = {}) {
+  const { challengeId, challenge } = await issueChallenge(h, { uid, installationId, intent: 'REFRESH' });
+  return {
+    requestId: nextRequestId(),
+    challengeId,
+    intent: 'REFRESH',
+    installationId,
+    keyId: device.keyId,
+    challenge,
+    registrationSignature: signRegistration(device, {
+      ownerUid: uid, installationId, keyId: device.keyId, challenge,
+    }),
+    recipientPublicKey,
+    ...(recipientPublicKeys === undefined ? {} : { recipientPublicKeys }),
+  };
+}
+
 async function expectRejection(promise, code, message) {
   try {
     await promise;
@@ -189,6 +211,7 @@ test('a valid unattested enrollment writes the registration and the recipient ke
     installationId: INSTALL,
     keyId: device.keyId,
     recipientKeyId: device.recipientKeyId,
+    recipientKeyIds: [device.recipientKeyId],
     integrityTier: 'ACTIVE_UNATTESTED',
     registrationRevision: 1,
     status: 'ACTIVE',
@@ -199,6 +222,7 @@ test('a valid unattested enrollment writes the registration and the recipient ke
   assert.strictEqual(registration.signingKeyId, device.keyId);
   assert.strictEqual(registration.signingSpkiDerBase64, device.signingPublicKey);
   assert.strictEqual(registration.recipientKeyId, device.recipientKeyId);
+  assert.deepStrictEqual(registration.recipientKeyIds, [device.recipientKeyId]);
   assert.strictEqual(registration.status, 'ACTIVE');
   assert.strictEqual(registration.activatedAt, NOW);
   assert.deepStrictEqual(registration.rotationAudit, []);
@@ -348,11 +372,140 @@ test('rotation revokes the previous recipient key and records the audit entry', 
   assert.deepStrictEqual(registration.rotationAudit, [{
     fromSigningKeyId: first.device.keyId,
     fromRecipientKeyId: first.device.recipientKeyId,
+    fromRecipientKeyIds: [first.device.recipientKeyId],
     toSigningKeyId: secondDevice.keyId,
     toRecipientKeyId: secondDevice.recipientKeyId,
+    toRecipientKeyIds: [secondDevice.recipientKeyId],
     integrityTier: 'ACTIVE_UNATTESTED',
     at: NOW,
   }]);
+});
+
+function makeRecipient() {
+  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const spki = pair.publicKey.export({ type: 'spki', format: 'der' });
+  return {
+    publicKey: spki.toString('base64'),
+    keyId: crypto.createHash('sha256').update(spki).digest('base64url'),
+  };
+}
+
+test('an installation advertises every pair key and all of them register ACTIVE', async () => {
+  const h = handlers();
+  const device = makeDevice();
+  const extraA = makeRecipient();
+  const extraB = makeRecipient();
+  const { data } = await registrationRequest(h, {
+    device,
+    extra: {
+      recipientPublicKeys: [device.recipientPublicKey, extraA.publicKey, extraB.publicKey],
+    },
+  });
+  const result = await call(h.register, data);
+  assert.deepStrictEqual(
+    result.recipientKeyIds, [device.recipientKeyId, extraA.keyId, extraB.keyId],
+  );
+  assert.strictEqual(result.recipientKeyId, device.recipientKeyId);
+
+  const registration = (await db.doc(regPath()).get()).data();
+  assert.deepStrictEqual(
+    registration.recipientKeyIds, [device.recipientKeyId, extraA.keyId, extraB.keyId],
+  );
+  for (const keyId of [device.recipientKeyId, extraA.keyId, extraB.keyId]) {
+    const key = (await db.doc(`partnerRecipientKeys/${keyId}`).get()).data();
+    assert.strictEqual(key.status, 'ACTIVE', `${keyId} registers ACTIVE`);
+    assert.strictEqual(key.revision, 1);
+    assert.strictEqual(key.installationId, INSTALL);
+  }
+});
+
+test('a rotation keeps the advertised set, writes new keys, and revokes only dropped ones', async () => {
+  const h = handlers();
+  const firstDevice = makeDevice();
+  const keep = makeRecipient();
+  const drop = makeRecipient();
+  const first = await registrationRequest(h, {
+    device: firstDevice,
+    extra: {
+      recipientPublicKeys: [firstDevice.recipientPublicKey, keep.publicKey, drop.publicKey],
+    },
+  });
+  await call(h.register, first.data);
+
+  const rotated = makeDevice();
+  const second = await registrationRequest(h, {
+    device: rotated,
+    intent: 'ROTATE',
+    extra: { recipientPublicKeys: [rotated.recipientPublicKey, keep.publicKey] },
+  });
+  const result = await call(h.register, second.data);
+  assert.strictEqual(result.registrationRevision, 2);
+  assert.deepStrictEqual(result.recipientKeyIds, [rotated.recipientKeyId, keep.keyId]);
+
+  const registration = (await db.doc(regPath()).get()).data();
+  assert.deepStrictEqual(registration.recipientKeyIds, [rotated.recipientKeyId, keep.keyId]);
+  assert.strictEqual(registration.recipientKeyId, rotated.recipientKeyId);
+
+  const dropped = (await db.doc(`partnerRecipientKeys/${drop.keyId}`).get()).data();
+  assert.strictEqual(dropped.status, 'REVOKED');
+  assert.strictEqual(dropped.revokedAt, NOW);
+  assert.strictEqual(dropped.replacedByKeyId, rotated.recipientKeyId);
+  assert.strictEqual(
+    (await db.doc(`partnerRecipientKeys/${firstDevice.recipientKeyId}`).get()).data().status,
+    'REVOKED',
+  );
+  const kept = (await db.doc(`partnerRecipientKeys/${keep.keyId}`).get()).data();
+  assert.strictEqual(kept.status, 'ACTIVE');
+  assert.strictEqual(kept.revision, 2);
+  assert.strictEqual(
+    (await db.doc(`partnerRecipientKeys/${rotated.recipientKeyId}`).get()).data().status, 'ACTIVE',
+  );
+
+  const audit = registration.rotationAudit[registration.rotationAudit.length - 1];
+  assert.deepStrictEqual(audit.fromRecipientKeyIds,
+    [firstDevice.recipientKeyId, keep.keyId, drop.keyId]);
+  assert.deepStrictEqual(audit.toRecipientKeyIds, [rotated.recipientKeyId, keep.keyId]);
+});
+
+test('a malformed or oversized recipient key set is refused with no write', async () => {
+  const h = handlers();
+  const attempts = [];
+  for (const recipientPublicKeys of ['not-an-array', [], null]) {
+    const device = makeDevice();
+    const { data } = await registrationRequest(h, { device, extra: { recipientPublicKeys } });
+    attempts.push(data);
+  }
+  const oversizedDevice = makeDevice();
+  const oversized = Array.from({ length: 9 }, () => makeRecipient().publicKey);
+  const { data: oversizedData } = await registrationRequest(h, {
+    device: oversizedDevice,
+    extra: { recipientPublicKeys: [oversizedDevice.recipientPublicKey, ...oversized] },
+  });
+  attempts.push(oversizedData);
+
+  for (const data of attempts) {
+    await expectRejection(call(h.register, data), 'invalid-argument', 'PUBLIC_KEY_INVALID');
+  }
+  assert.strictEqual((await db.doc(regPath()).get()).exists, false);
+
+  // Boundary, exactly MAX_RECIPIENT_KEYS (8): accepted, and a repeated key dedupes rather
+  // than counting twice (an attacker cannot inflate the set to push a real key out).
+  const boundaryDevice = makeDevice();
+  const sevenMore = Array.from({ length: 7 }, () => makeRecipient().publicKey);
+  const { data: boundaryData } = await registrationRequest(h, {
+    device: boundaryDevice,
+    extra: {
+      recipientPublicKeys: [
+        boundaryDevice.recipientPublicKey,
+        ...sevenMore,
+        ...sevenMore,
+        ...sevenMore,
+      ],
+    },
+  });
+  const boundaryResult = await call(h.register, boundaryData);
+  assert.strictEqual(boundaryResult.recipientKeyIds.length, 8);
+  assert.strictEqual(new Set(boundaryResult.recipientKeyIds).size, 8);
 });
 
 test('the attestation verifier receives the pinned application binding and boot/revocation options', async () => {
@@ -488,4 +641,124 @@ test('registrations are scoped to (uid, installation)', async () => {
   assert.strictEqual(
     (await db.doc(regPath(ALICE, INSTALL_2)).get()).data().signingKeyId, b.device.keyId,
   );
+});
+
+test('a refresh advertises pair keys with the existing signing key, adding and dropping keys', async () => {
+  const h = handlers();
+  const first = await registrationRequest(h);
+  await call(h.register, first.data);
+  const original = first.device.recipientKeyId;
+
+  const added = makeRecipient();
+  const add = await refreshRequest(h, {
+    device: first.device,
+    recipientPublicKeys: [first.device.recipientPublicKey, added.publicKey],
+  });
+  const result = await call(h.refresh, add);
+  assert.strictEqual(result.keyId, first.device.keyId);
+  assert.deepStrictEqual(result.recipientKeyIds, [original, added.keyId]);
+  assert.strictEqual(result.registrationRevision, 2);
+
+  const registration = (await db.doc(regPath()).get()).data();
+  assert.strictEqual(registration.signingKeyId, first.device.keyId);
+  assert.strictEqual(registration.signingSpkiDerBase64, first.device.signingPublicKey);
+  assert.deepStrictEqual(registration.recipientKeyIds, [original, added.keyId]);
+  assert.strictEqual(
+    (await db.doc(`partnerRecipientKeys/${added.keyId}`).get()).data().status, 'ACTIVE',
+  );
+  assert.strictEqual(
+    (await db.doc(`partnerRecipientKeys/${original}`).get()).data().status, 'ACTIVE',
+  );
+
+  const drop = await refreshRequest(h, {
+    device: first.device,
+    recipientPublicKey: added.publicKey,
+    recipientPublicKeys: [added.publicKey],
+  });
+  const dropped = await call(h.refresh, drop);
+  assert.deepStrictEqual(dropped.recipientKeyIds, [added.keyId]);
+  const revoked = (await db.doc(`partnerRecipientKeys/${original}`).get()).data();
+  assert.strictEqual(revoked.status, 'REVOKED');
+  assert.strictEqual(revoked.replacedByKeyId, added.keyId);
+
+  const audit = (await db.doc(regPath()).get()).data().rotationAudit;
+  const last = audit[audit.length - 1];
+  assert.deepStrictEqual(last.fromRecipientKeyIds, [original, added.keyId]);
+  assert.deepStrictEqual(last.toRecipientKeyIds, [added.keyId]);
+  assert.strictEqual(last.toSigningKeyId, first.device.keyId);
+});
+
+test('a refresh requires an existing enrollment', async () => {
+  const h = handlers();
+  const data = await refreshRequest(h, { device: makeDevice() });
+  await expectRejection(call(h.refresh, data), 'failed-precondition', 'REFRESH_NOT_ENROLLED');
+});
+
+test('a refresh proves possession with the enrolled signing key and the challenge intent', async () => {
+  const h = handlers();
+  const first = await registrationRequest(h);
+  await call(h.register, first.data);
+
+  // A key id the registration never named.
+  await expectRejection(
+    call(h.refresh, await refreshRequest(h, { device: makeDevice() })),
+    'invalid-argument', 'REFRESH_KEY_MISMATCH',
+  );
+
+  // Claims the enrolled key id but signs with another key.
+  const impostor = makeDevice();
+  const forged = await issueChallenge(h, { intent: 'REFRESH' });
+  await expectRejection(call(h.refresh, {
+    requestId: nextRequestId(),
+    challengeId: forged.challengeId,
+    intent: 'REFRESH',
+    installationId: INSTALL,
+    keyId: first.device.keyId,
+    challenge: forged.challenge,
+    registrationSignature: signRegistration(impostor, {
+      ownerUid: ALICE, installationId: INSTALL, keyId: first.device.keyId,
+      challenge: forged.challenge,
+    }),
+    recipientPublicKey: impostor.recipientPublicKey,
+  }), 'invalid-argument', 'SIGNATURE_INVALID');
+
+  // A ROTATE-scoped challenge cannot be spent on a refresh.
+  const rotateIssued = await issueChallenge(h, { intent: 'ROTATE' });
+  await expectRejection(call(h.refresh, {
+    requestId: nextRequestId(),
+    challengeId: rotateIssued.challengeId,
+    intent: 'REFRESH',
+    installationId: INSTALL,
+    keyId: first.device.keyId,
+    challenge: rotateIssued.challenge,
+    registrationSignature: signRegistration(first.device, {
+      ownerUid: ALICE, installationId: INSTALL, keyId: first.device.keyId,
+      challenge: rotateIssued.challenge,
+    }),
+    recipientPublicKey: first.device.recipientPublicKey,
+  }), 'invalid-argument', 'CHALLENGE_INVALID');
+});
+
+test('refresh retries are exactly-once', async () => {
+  const h = handlers();
+  const first = await registrationRequest(h);
+  await call(h.register, first.data);
+  const added = makeRecipient();
+  const data = await refreshRequest(h, {
+    device: first.device,
+    recipientPublicKeys: [first.device.recipientPublicKey, added.publicKey],
+  });
+  const committed = await call(h.refresh, data);
+  const before = (await db.doc(regPath()).get()).data();
+
+  assert.deepStrictEqual(await call(h.refresh, { ...data }), committed);
+  const after = (await db.doc(regPath()).get()).data();
+  assert.strictEqual(after.registrationRevision, before.registrationRevision);
+
+  // Lost idempotency record: the consumed challenge reports the committed state.
+  const replay = { ...data, requestId: nextRequestId() };
+  assert.deepStrictEqual(await call(h.refresh, replay), committed);
+
+  await expectRejection(call(h.refresh, { ...data, force: true }),
+    'invalid-argument', 'REQUEST_ID_REUSED');
 });

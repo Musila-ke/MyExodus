@@ -2099,3 +2099,153 @@ Verification:
   partner yet — it needs the subject on v48+ to create or update a rule (owner field test
   planned with Arsene); pre-tolerance receivers silently drop enriched rows until updated;
   legacy journal rows stay thin by design; mixed-schedule batches journal thin.
+
+## 2026-12-10 — partner pipeline repair: multi-key recipient registration, same-key refresh, park-not-kill, and a history-aware backfill (ADR #329/#330)
+
+Owner incident 2026-12-10: after pairing with Alpha, rules assigned to him never arrived;
+the owner's sends to Arsene had been dead since 2026-11-28 (480 `RECIPIENT_KEY_STALE` in
+Cloud Logging on the owner's installation; the oldest retained reject is 2026-11-21T11:36Z,
+when a subset of sends first diverged — accepts coexisted until the last one landed at
+2026-11-28T07:22:32Z, seq 267 of 248). Root cause was the registration contract, not
+either phone: the registry was single-key; re-pairing minted a new pair agreement key while
+the server kept advertising the old enrollment's key; the only set-update path was a full
+ROTATE gated on five-minute-fresh `auth_time` (§8.3.1) — unreachable for a persistent
+session — and it minted a new signing key; and the stale outcome was terminal, erasing the
+sealed source of events a still-standing pair could receive.
+
+- **Server (implemented, emulator-verified, NOT deployed).** `registerOrRotateDevice`
+  stores a key set (`recipientKeyId` primary + `recipientKeyIds`, MAX 8, all ACTIVE);
+  `ingestPartnerEvents` authorizes a send when any row recipient key is in the set. New
+  callable `refreshRecipientKeys` (intent `REFRESH`): possession signature over JCS
+  `{v, ownerUid, installationId, keyId, challenge}` by the already-registered signing key,
+  App Check enforced, no attestation and no `auth_time` freshness (no new signing authority
+  is introduced). Codes `REFRESH_NOT_ENROLLED` / `REFRESH_KEY_MISMATCH` / `REQUEST_ID_REUSED`;
+  shares the registration rate budget and audit arrays. Suites:
+  `partner-registration.emulator.js` 24/24, `partner-ingest.emulator.js` 19/19.
+- **Client.** The registrar advertises every pair key (`recipientPublicKeys`, singular
+  primary kept for an old server) and commits `recipientKeyIds` (comma-joined in the
+  existing column). A foreground drain refreshes first when the advertised set differs from
+  the registered one and falls back to a full registration only on
+  `REFRESH_NOT_ENROLLED`/`REFRESH_KEY_MISMATCH`; a marshal failure suspends for re-enrollment.
+  A stale row with no authorized local key now parks `WAITING_FOR_RECIPIENT_KEY` with its
+  sealed source retained (ADR #309 decision 2 superseded; the pair-shred purge stands), and
+  the now-dead `rejectRevokedRecipientKey` wrapper/query/constant were deleted.
+- **Notification storm control.** Mailbox first sightings older than 60 minutes deliver
+  state-only (`notify = previous == null && !isLate`), so a post-outage backlog cannot storm
+  the partner while a live event still notifies instantly (owner pin 2026-12-10). Rule
+  payloads gain the strict `history` flag (`hs`, 0/1); history rows write the feed, never the
+  tray; the permission-loss alert path gained a `notify` seam so a deferred retry never
+  re-posts.
+- **Rule backfill.** On each foreground reconcile, current assignments are restated from the
+  rules store as `ASSIGNED` history rows (one per rule, one per batch with `itemCount`) with
+  deterministic ids `deterministicEventId(pairId, "rule-backfill", ruleId|batchId)`; outbox
+  shells dedupe passes, the server ledger absorbs re-stages, and the recipient skips a
+  history row whose rule the feed already shows. Journal rows are never resurrected — they
+  are deleted at staging, so the rules store is the surviving intent.
+
+Verification so far:
+
+- Server emulator suites green (above). Client: affected suites
+  `PartnerEventDrainTest` 30, `PartnerEventRegistrarTest` 11, `PartnerMailboxReceiverTest`
+  13, `PartnerRuleChangePayloadTest` 16, `PartnerObservationProjectionTest` 6,
+  `PartnerRuleChangeProjectionTest` 7, `PartnerSyncCoordinatorTest` 69 — 152 tests, 0
+  failures; the full `:app:testDebugUnitTest` run on this tree: 303 suites / 2,962 tests /
+  0 failures / 0 errors / 0 skipped.
+- Scenario matrix rows S39–S42 added; the two-AVD rig legs below now cover S40–S42 on
+  device (S39's device leg stays pending — covered on JVM only). Runbook B corrected in
+  the same change (park-not-kill, same-key refresh).
+- Honest limits, not claimed: functions deploy is an owner gate and has NOT run; no app
+  publish; the X6532 stays on the pre-fix v55 until v56 publishes, so the fix build's
+  device proof is the two-AVD rig below plus the production evidence, not a physical-phone
+  run of the new code; Alpha's device has no registered signing key at all, so his first
+  enrollment still needs one fresh-auth `register`; a backfilled row states the current
+  assignment only (an unassignment during the outage leaves at worst a stale assigned row
+  until retention — `shortcut:` in code); recipient dedupe keys on the rule id, so a rule
+  whose feed row expired is restated on the next pass.
+
+**Rig device legs, 2026-12-10 (two AVDs on the fix build, both signed out — Guest mode,
+the Alpha-shaped anonymous case; pair `dhKkXVT9…_jrCOkXgYG3SOEq0yQmEYPdYHnFgd`, receiver
+5554 installation `d10cb13e…`, sender 5556 installation `84b81bc3…`):**
+
+- **L1 — live delivery (S40).** A rule assigned to the paired partner while both sides
+  were online produced one outbox row (`ae24381a…`, seq 1) that delivered in the same
+  foreground pass; the receiver showed it in the feed immediately and posted exactly one
+  tray alert for the live event. No added latency from the late gate — it only applies to
+  a first sighting past 60 minutes.
+- **L2 — stale-key park, then heal (S42).** Mid-run snapshot `/tmp/l2_5556`
+  (`myexodus_accountability.db`): both rows `WAITING_FOR_RECIPIENT_KEY` /
+  `wire_outcome NOT_SENT` — parked with the sealed source retained, nothing destroyed.
+  After the recipient side registered its key, the sender's refresh-first drain ran and
+  both rows reached `ACKED` / `ACCEPTED` with sequence untouched (1, 2); the receiver
+  recorded both receipts `DELIVERED` (`/tmp/l3_recv/acc.db`). This is the same-shaped
+  repair the standing owner→Arsene pair needs after deploy + app update.
+- **L3 — history backfill, no storm (S41).** The backfill staged exactly one
+  deterministic-id row, `29d7c44d-87a3-4b2a-bd08-d942f4b51831` (= SHA-256-derived
+  `deterministicEventId(pairId, "rule-backfill", "fe94c75c-1155-4291-b4a8-3bd6ea85757c")`);
+  every later reconcile pass re-derived the same id and the ACKED outbox shell
+  short-circuited before the recorder (producer returns `ACKNOWLEDGED`), so the sequence
+  stayed 2 and nothing was restaged. Receiver: one feed row "Chrome — Rule created" under
+  "RigPartner · Switch", no tray post — both the history alert gate and the per-rule feed
+  dedupe held. During the run this initially read as "the backfill never stages"; the
+  deterministic id proving equal to the already-ACKED row resolved it — the early return
+  is the designed dedupe, not a defect.
+- **Wrap gates on the fixed tree (2026-12-10):** full `:app:testDebugUnitTest` rerun with
+  `--rerun-tasks` — 303 suites / 2,962 tests / 0 failures / 0 errors / 0 skipped; Android
+  lint alone (ADR #208) — 0 errors, 1 pre-existing `LocalContextResourcesRead` warning
+  (`PartnerScreen.kt`); Opengrep 7 rules / 587 files / 0 findings; Gitleaks history + tree
+  0 leaks; Trivy 46 HIGH/CRITICAL on `app/gradle.lockfile` (baseline-identical, 42H/4C)
+  and 0 on `functions/package-lock.json`.
+
+**Live production evidence gathered on 2026-12-10 (read-only; firebase-tools OAuth,
+Firestore REST + Cloud Logging v2).** These are the facts the incident report rests on —
+each read directly from the production project, nothing inferred:
+
+- **Cloud Logging** (`resource.type=cloud_run_revision`,
+  `service_name=ingestpartnerevents` — the gen-2 functions log under Cloud Run services; a
+  `cloud_function` resource filter silently matches nothing):
+  - Oldest retained reject: `2026-11-21T11:36:22.594Z`; still rejecting on 2026-12-10 at
+    `10:34:29Z` (14:34 EAT), roughly hourly at `:34` — the X6532's periodic pass.
+  - 2026-12-09 → 2026-12-10 window: **64 rejects, 63 distinct eventIds, 100 %
+    `RECIPIENT_KEY_STALE`, a single installation `1c0db12d…`** (the owner's). No other
+    reject code and no other installation appears.
+- **Ledgers (`partnerEvents/{uid}/installations/{inst}/events`, `documents.list` + local
+  sort — `:runQuery` under a subcollection parent returns [] on this API, a trap already
+  recorded once)** — owner: **248 accepted events; the newest is seq 267,
+  `receivedAt` 2026-11-28T07:22:32Z**. So the Nov 21 rejects were a partial divergence
+  (some sends still sealed to the authorized `66ASBnfh` key); total outbound death is
+  **2026-11-28T07:22Z**, matching the original triage. Arsene installation `60690478…`:
+  300 accepted events, newest seq 488 at 2026-12-09T07:23:46Z — his outbound to the owner
+  was healthy through Dec 9; `cea0336d…` has zero (orphan registration, no sends).
+- **Firestore `partnerRecipientKeys`** — owner `WRtLq…`: 11 REVOKED revisions + `hT_F13Mp…`
+  ACTIVE rev 12. Arsene `aE9Ai…`: `66ASBnfh…` rev 1 ACTIVE + `_DA8zKXR…` rev 1 ACTIVE,
+  created 2026-11-21T11:52:05Z and 2026-11-28T07:43:21Z. Alpha `T0Xos…`: **none**.
+- **Firestore `partnerDeviceSigningRegistrations`** — owner: one ACTIVE registration
+  `1c0db12d…` with `hT_F13Mp…`. Arsene: the ADR #322 twin registrations `60690478…`
+  (key `66ASBnfh…`) and `cea0336d…` (key `_DA8zKXR…`), `registrationRevision: 1`,
+  `lastRotatedAt` = the two creation dates above. Alpha: **none**.
+- **Firestore `partnerDeviceChallenges`** — no doc for Alpha's uid, ever. The owner has a
+  challenge `3b7f78…` issued 2026-12-10T06:19:22Z, consumed by his rev-12 registration at
+  06:19:28Z — 9 s after the Alpha pair activated (06:19:19Z). The owner's side is healthy;
+  Arsene's newest challenge is 2026-11-28T07:43Z (his reg B).
+- **Pairings** — `WRtLq…_aE9Ai…`: active, `pairingEpoch 9`, activated 2026-11-29T18:22:52Z
+  — **later than both of Arsene's registrations**, so the registry authorizes pre-activation
+  keys while the owner's envelopes seal to the activation-round pair key: every
+  owner→Arsene event is rejected wholesale. `T0Xos…_WRtLq…`: active, `pairingEpoch 4`,
+  activated 2026-12-10T06:19:19Z; Alpha never registered, so the authorized set for his
+  envelope is empty — also rejected wholesale.
+- **Mailboxes** — `partnerMailboxes/T0Xos…: 0 docs (ever)`; legacy `mailboxes/{aE9Ai…}` and
+  `mailboxes/{WRtLq…}` are both post-ack empty (the receiver deletes); no
+  `relaymailboxmessage` activity on 2026-12-09/10 — the staged pipeline is the sole live
+  send path, so the rejects are the whole outbound story.
+- **Deployed functions** — `registerOrRotateDevice` 2026-11-12T11:11Z,
+  `ingestPartnerEvents` 2026-11-22T22:38Z, **`refreshRecipientKeys` absent**: the fix is
+  not deployed. The (pre-fix) `ingestPartnerEvents` on the deployed build is what all 64
+  rejects came from.
+- **Device** — X6532 on v55/1.1.53 (adb-verified); at 14:14 EAT its foreground pass logged
+  `drain: 0 event(s) delivered` and the hourly `:34` rejects match its periodic passes.
+  The v55 build is pre-fix: on a stale rejection whose authorized set names none of the
+  row's keys it calls `rejectRevokedRecipientKey` and **terminally destroys the row and its
+  sealed source** (commit 77ce571, shipped in v55) — so the pre-existing rejected backlog is
+  lost and the surviving rows here are fresh events produced by ongoing use. That is why
+  healing the standing state relies on the backfill (restating current assignments from the
+  rules store) plus the parked retained source for everything staged from this fix forward.

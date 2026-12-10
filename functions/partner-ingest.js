@@ -31,6 +31,7 @@ const {
   verifyEventSignature,
   digest,
   canonicalJson,
+  registrationRecipientKeyIds,
 } = require('./partner-events');
 
 const REGION = 'us-central1';
@@ -59,8 +60,10 @@ const REQUEST_KEYS = ['installationId', 'events'];
  * the partner's ACTIVE device registration, not the recipient key doc's `ownerUid`: two
  * identities on one physical device share the key material, and whichever identity
  * registered last overwrites that field (so a signed-out account's pair would go stale).
- * The registration also names the installation whose mailbox the event must land in.
- * Two single-field queries per partner, no composite index needed.
+ * A registration names every key its installation advertises (one per partnership), so an
+ * envelope sealed to any pair's session key is authorized; the registration also names the
+ * installation whose mailbox the event must land in. Two single-field queries per partner,
+ * no composite index needed.
  */
 async function authorizedRecipients(tx, db, uid) {
   const recipients = new Map();
@@ -74,18 +77,19 @@ async function authorizedRecipients(tx, db, uid) {
     );
     for (const reg of registrations.docs) {
       if (reg.get('status') !== 'ACTIVE') continue;
-      const keyId = reg.get('recipientKeyId');
       const installationId = reg.get('installationId');
-      if (typeof keyId !== 'string' || typeof installationId !== 'string') continue;
-      if (recipients.has(keyId)) continue;
-      const keySnap = await tx.get(db.doc(`${COLLECTIONS.recipientKeys}/${keyId}`));
-      if (!keySnap.exists || keySnap.get('status') !== 'ACTIVE') continue;
-      recipients.set(keyId, {
-        recipientUid: partnerUid,
-        installationId,
-        revision: keySnap.get('revision'),
-        key: keySnap.data(),
-      });
+      if (typeof installationId !== 'string') continue;
+      for (const keyId of registrationRecipientKeyIds(reg.data())) {
+        if (recipients.has(keyId)) continue;
+        const keySnap = await tx.get(db.doc(`${COLLECTIONS.recipientKeys}/${keyId}`));
+        if (!keySnap.exists || keySnap.get('status') !== 'ACTIVE') continue;
+        recipients.set(keyId, {
+          recipientUid: partnerUid,
+          installationId,
+          revision: keySnap.get('revision'),
+          key: keySnap.data(),
+        });
+      }
     }
   }
   return recipients;

@@ -36,6 +36,8 @@ class PartnerPermissionLossReporter(
         occurredAtMinute: Long,
         lost: Set<MonitoringCapability>,
         accessibilityCause: AccessibilityGapCause? = null,
+        /** False for mailbox history: the feed row still lands, only the tray is spared. */
+        notify: Boolean = true,
     ) {
         if (lost.isEmpty()) return
         runCatching {
@@ -70,13 +72,15 @@ class PartnerPermissionLossReporter(
                     )
                 }
             }.onFailure {
-                // The tray post below still runs (a real loss must not be silenced), so this
+                // A live loss's tray post below still runs (it must not be silenced), so this
                 // diagnostic is what explains a notification whose feed row is missing.
                 Log.w(TAG, "protection gap store failed pairId=$pairId", it)
                 diagnostics.record(DiagnosticArea.PERMISSIONS, "gap_store_failed")
             }
-            enrollmentDao.getByPairId(pairId)?.let { enrollment ->
-                notifyLost(pairId, displayNameOf(enrollment), needing, accessibilityCause)
+            if (notify) {
+                enrollmentDao.getByPairId(pairId)?.let { enrollment ->
+                    notifyLost(pairId, displayNameOf(enrollment), needing, accessibilityCause)
+                }
             }
         }.onFailure { Log.w(TAG, "permission-lost notification failed pairId=$pairId", it) }
     }

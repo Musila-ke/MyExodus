@@ -140,6 +140,37 @@ class PartnerRuleChangeProjectionTest {
         assertEquals(1, notifications.size)
     }
 
+    /** Owner requirement 2026-12-10: the post-outage backfill restates CURRENT assignments
+     *  as history rows — they land in the feed, never in the tray. */
+    @Test
+    fun historyRow_landsInTheFeed_withoutANotification() = runBlocking {
+        db.enrollmentDao().upsert(enrollment())
+
+        projection().onDelivered(
+            document(eventId = UUID.randomUUID().toString()),
+            PartnerRuleChangePayload.encode(ruleId, RuleChange.ASSIGNED, IDENTITY, MINUTE, history = true),
+        )
+
+        assertEquals(1, rows("pair-1").size)
+        assertTrue("history never posts", notifications.isEmpty())
+    }
+
+    /** The deterministic backfill id can outlive its outbox shell; the rule id — not the
+     *  event id — dedupes a restated history row against the story already in the feed. */
+    @Test
+    fun historyRow_forARuleAlreadyInTheFeed_isSkipped() = runBlocking {
+        db.enrollmentDao().upsert(enrollment())
+        projection().onDelivered(document(eventId = UUID.randomUUID().toString()), payload(RuleChange.ASSIGNED))
+
+        projection().onDelivered(
+            document(eventId = UUID.randomUUID().toString()),
+            PartnerRuleChangePayload.encode(ruleId, RuleChange.ASSIGNED, IDENTITY, MINUTE, history = true),
+        )
+
+        assertEquals("the live row already tells the rule's story", 1, rows("pair-1").size)
+        assertEquals(1, notifications.size)
+    }
+
     @Test
     fun otherKinds_andMalformedDocuments_areIgnoredWithoutTouchingTheStore() = runBlocking {
         db.enrollmentDao().upsert(enrollment())

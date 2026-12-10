@@ -181,7 +181,9 @@ class PartnerEventRegistrarTest {
         keyStore.chain = null
         val registrar = registrar(recipientSpki = RECIPIENT_SPKI, allowUnattested = true)
         val installation = outbox.ensureInstallation("uid-1")
-        outbox.markRegistered(installation.installationId, FakeKeyStore.KEY_ID, "old-recipient-key")
+        outbox.markRegistered(
+            installation.installationId, FakeKeyStore.KEY_ID, listOf("old-recipient-key"),
+        )
         registrar.failures += FunctionErrors.of(
             "ROTATION_NOT_ENROLLED", FirebaseFunctionsException.Code.FAILED_PRECONDITION,
         )
@@ -190,6 +192,109 @@ class PartnerEventRegistrarTest {
 
         assertEquals(PartnerEventRegistrar.Outcome.Registered("ACTIVE_UNATTESTED", 1), outcome)
         assertEquals(listOf("ROTATE", "ENROLL"), registrar.registers.map { it["intent"] })
+    }
+
+    @Test
+    fun register_advertisesEveryPairKey_withTheNewestAsThePrimary() = runBlocking {
+        keyStore.chain = null
+        val first = byteArrayOf(7, 7, 7)
+        val second = byteArrayOf(8, 8, 8)
+        val registrar = ScriptedRegistrar(
+            context, keyStore, outbox, listOf(first, second),
+            PartnerEventRegistrar.PartnerAuth("uid-1", fresh = true), true,
+        )
+        val installation = outbox.ensureInstallation("uid-1")
+
+        registrar.register(installation.installationId)
+
+        val wire = registrar.registers.single()
+        assertEquals(Base64.getEncoder().encodeToString(first), wire["recipientPublicKey"])
+        assertEquals(
+            "every pair's session key is advertised so the server authorizes all of them",
+            listOf(first, second).map { Base64.getEncoder().encodeToString(it) },
+            wire["recipientPublicKeys"],
+        )
+    }
+
+    @Test
+    fun refresh_readvertisesTheKeySetUnderTheExistingSigningKey_withoutMintingOrReauth() = runBlocking {
+        val first = byteArrayOf(7, 7, 7)
+        val second = byteArrayOf(8, 8, 8)
+        val registrar = ScriptedRegistrar(
+            context, keyStore, outbox, listOf(first, second),
+            PartnerEventRegistrar.PartnerAuth("uid-1", fresh = false), true,
+        )
+        val installation = outbox.ensureInstallation("uid-1")
+        outbox.markRegistered(installation.installationId, FakeKeyStore.KEY_ID, listOf("old"))
+        keyStore.lastChallenge = null
+        val newKeyIds = listOf("A".repeat(43), "B".repeat(43))
+        registrar.response = mapOf(
+            "keyId" to FakeKeyStore.KEY_ID,
+            "recipientKeyIds" to newKeyIds,
+            "integrityTier" to "ACTIVE_UNATTESTED",
+            "registrationRevision" to 2,
+        )
+
+        val outcome = registrar.refresh(installation.installationId)
+
+        assertEquals(PartnerEventRegistrar.Outcome.Registered("ACTIVE_UNATTESTED", 2), outcome)
+        assertEquals(
+            "no fresh auth_time requirement: a refresh carries no new signing authority",
+            listOf(mapOf("installationId" to installation.installationId, "intent" to "REFRESH")),
+            registrar.challenges,
+        )
+        assertNull("refresh never mints a key", keyStore.lastChallenge)
+        assertTrue(registrar.registers.isEmpty())
+        val wire = registrar.refreshes.single()
+        assertEquals("REFRESH", wire["intent"])
+        assertEquals(FakeKeyStore.KEY_ID, wire["keyId"])
+        assertFalse("no attestation accompanies a same-key refresh", wire.containsKey("attestationChain"))
+        assertFalse(wire.containsKey("allowUnattested"))
+        assertFalse(wire.containsKey("signingPublicKey"))
+        assertEquals(Base64.getEncoder().encodeToString(first), wire["recipientPublicKey"])
+        assertEquals(
+            listOf(first, second).map { Base64.getEncoder().encodeToString(it) },
+            wire["recipientPublicKeys"],
+        )
+        assertArrayEquals(
+            "possession proof is the same JCS message the enrollment signs",
+            Jcs.canonicalize(
+                linkedMapOf(
+                    "v" to 1,
+                    "ownerUid" to "uid-1",
+                    "installationId" to installation.installationId,
+                    "keyId" to FakeKeyStore.KEY_ID,
+                    "challenge" to challenge,
+                ),
+            ).toByteArray(Charsets.UTF_8),
+            keyStore.lastSigned,
+        )
+        assertEquals(
+            "the whole set is stored, comma-joined",
+            newKeyIds.joinToString(","),
+            checkNotNull(outbox.installation("uid-1")).recipientKeyId,
+        )
+    }
+
+    @Test
+    fun refresh_serverRejectsForMissingRegistration_passesTheReasonThrough() = runBlocking {
+        val registrar = registrar(
+            recipientSpki = RECIPIENT_SPKI,
+            allowUnattested = true,
+            auth = PartnerEventRegistrar.PartnerAuth("uid-1", fresh = false),
+        )
+        val installation = outbox.ensureInstallation("uid-1")
+        registrar.refreshFailures += FunctionErrors.of(
+            "REFRESH_NOT_ENROLLED", FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+        )
+
+        val outcome = registrar.refresh(installation.installationId)
+
+        assertEquals(
+            "the drain falls back to a full enrollment on this reason",
+            PartnerEventRegistrar.Outcome.Rejected("REFRESH_NOT_ENROLLED"),
+            outcome,
+        )
     }
 
     @Test
@@ -242,7 +347,9 @@ class PartnerEventRegistrarTest {
         recipientSpki: ByteArray?,
         allowUnattested: Boolean,
         auth: PartnerEventRegistrar.PartnerAuth? = PartnerEventRegistrar.PartnerAuth("uid-1", fresh = true),
-    ) = ScriptedRegistrar(context, keyStore, outbox, recipientSpki, auth, allowUnattested)
+    ) = ScriptedRegistrar(
+        context, keyStore, outbox, listOfNotNull(recipientSpki), auth, allowUnattested,
+    )
 
     private class FakeKeyStore : PartnerEventKeyStore() {
         var chain: List<ByteArray>? = null
@@ -290,7 +397,7 @@ class PartnerEventRegistrarTest {
         context: Context,
         keyStore: FakeKeyStore,
         outbox: ServiceEventOutbox,
-        recipientSpki: ByteArray?,
+        recipientSpkis: List<ByteArray>,
         auth: PartnerEventRegistrar.PartnerAuth?,
         allowUnattested: Boolean,
     ) : PartnerEventRegistrar(
@@ -298,14 +405,16 @@ class PartnerEventRegistrarTest {
         functions = functionsInstance(),
         keyStore = keyStore,
         outbox = outbox,
-        recipientPublicKeySpki = { recipientSpki },
+        recipientPublicKeySpkis = { recipientSpkis },
         currentAuth = { auth },
         allowUnattested = allowUnattested,
         newRequestId = { FIXED_REQUEST_ID },
     ) {
         val challenges = mutableListOf<Map<String, Any>>()
         val registers = mutableListOf<Map<String, Any>>()
+        val refreshes = mutableListOf<Map<String, Any>>()
         val failures = ArrayDeque<FirebaseFunctionsException>()
+        val refreshFailures = ArrayDeque<FirebaseFunctionsException>()
         var challengeData: Any? = mapOf(
             "challengeId" to "cid-1",
             "challenge" to TEST_CHALLENGE,
@@ -326,6 +435,12 @@ class PartnerEventRegistrarTest {
         override suspend fun callRegister(wire: Map<String, Any>): Any? {
             registers += wire
             failures.removeFirstOrNull()?.let { throw it }
+            return response
+        }
+
+        override suspend fun callRefresh(wire: Map<String, Any>): Any? {
+            refreshes += wire
+            refreshFailures.removeFirstOrNull()?.let { throw it }
             return response
         }
     }

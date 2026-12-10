@@ -47,7 +47,7 @@ class PartnerEventDrainTest {
     private lateinit var records: MutableList<EnrollmentRecord>
     private var currentUid: String? = "uid-1"
     private var regenerations = 0
-    private var enrollmentRecipientKeyId: String? = null
+    private var enrollmentRecipientKeyIds: List<String>? = null
 
     private val cek = ByteArray(32) { (it + 1).toByte() }
 
@@ -59,7 +59,7 @@ class PartnerEventDrainTest {
         outbox = ServiceEventOutbox(db)
         clock = MutableClock()
         currentUid = "uid-1"
-        enrollmentRecipientKeyId = null
+        enrollmentRecipientKeyIds = null
         keyStore = FakeKeyStore()
         transport = ScriptedTransport()
         records = mutableListOf(enrollment(1))
@@ -78,7 +78,7 @@ class PartnerEventDrainTest {
             ownerUid = { currentUid },
             jitterMs = { 0 },
             onRecipientKeyRegenerated = { regenerations++ },
-            currentRecipientKeyId = { enrollmentRecipientKeyId },
+            currentRecipientKeyIds = { enrollmentRecipientKeyIds },
         )
     }
 
@@ -394,12 +394,12 @@ class PartnerEventDrainTest {
     }
 
     @Test
-    fun staleKey_withNoAuthorizedLocalKey_rejectsTerminally_andNeverReprobes() = runBlocking {
-        // The 2026-11-14 rejection storm: the row's pair was terminated, its local enrollment
-        // and the partner's still-ACTIVE key survived, and the server authorized a different
-        // key. The old park path nulled the envelope blob; 15 minutes later the waiting
-        // re-probe re-encrypted for the revoked key with a null authorized set and resorted
-        // to resending, earning the same rejection forever.
+    fun staleKey_withNoAuthorizedLocalKey_parksAndDeliversOnceRegistrationCatchesUp() = runBlocking {
+        // 2026-12-10: the server named a recipient key none of the row's local keys match —
+        // the partner's registration still advertises only its newest pair. Multi-key
+        // advertisement makes the old pair's key authorized again, so the row parks (source
+        // retained) instead of being terminally dropped, and the waiting re-probe delivers it
+        // once the partner's registration catches up.
         registered()
         val recorded = record()
         val authorizedKeyId = ExistingE2eeRecipientEncryptor.recipientKeyIdOf(byteArrayOf(7))
@@ -423,18 +423,22 @@ class PartnerEventDrainTest {
 
         val result = drain.run(allowRegistration = false)
 
-        assertEquals(1, result.rejected)
-        val row = checkNotNull(outbox.event(recorded.eventId))
-        assertEquals(PendingPartnerEvent.STATUS_PERMANENT_REJECTED, row.status)
-        assertEquals(PendingPartnerEvent.ERROR_RECIPIENT_KEY_REVOKED, row.lastErrorCode)
-        assertNull(row.temporaryLocalCiphertext)
-        assertNull(row.recipientEnvelopesBlob)
+        assertEquals(0, result.rejected)
+        val parked = checkNotNull(outbox.event(recorded.eventId))
+        assertEquals(PendingPartnerEvent.STATUS_WAITING_FOR_RECIPIENT_KEY, parked.status)
+        assertNull(parked.recipientEnvelopesBlob)
+        assertNotNull("the sealed source survives for the later heal", parked.temporaryLocalCiphertext)
 
+        // The partner's app multi-key-refreshed; the server now authorizes the row's key.
         clock.nowMs += 900_000
-        val next = drain.run(allowRegistration = false)
+        transport.responder = ScriptedTransport.ACCEPT_ALL
+        val healed = drain.run(allowRegistration = false)
 
-        assertEquals("a terminal stale row never re-enters the queue", 0, next.claimed)
-        assertEquals("no resend after the waiting backoff", 1, transport.submitted.size)
+        assertEquals(1, healed.accepted)
+        assertEquals(
+            PendingPartnerEvent.STATUS_ACKED,
+            checkNotNull(outbox.event(recorded.eventId)).status,
+        )
     }
 
     @Test
@@ -535,29 +539,32 @@ class PartnerEventDrainTest {
     }
 
     @Test
-    fun staleRecipientKey_reregistersOnAForegroundPass_thenDelivers() = runBlocking {
+    fun staleRecipientKeySet_refreshesOnAForegroundPass_thenDelivers() = runBlocking {
         // #196: a completed pairing mints a new agreement key while the signing key still
         // looks healthy; the server keeps advertising the previous enrollment's recipient
-        // key until a foreground pass re-registers.
+        // key set until a foreground pass re-advertises it under the existing signing key.
         registered()
         record()
-        enrollmentRecipientKeyId = "fresh-key-id"
+        enrollmentRecipientKeyIds = listOf("fresh-key-id")
+        registrar.commitRecipientKeyIds = listOf("fresh-key-id")
 
         val result = drain.run(allowRegistration = true)
 
-        assertEquals(1, registrar.calls)
+        assertEquals("refresh, not a fresh signing key", 1, registrar.refreshes)
+        assertEquals(0, registrar.calls)
         assertEquals(1, result.accepted)
         assertEquals(1, transport.submitted.size)
     }
 
     @Test
-    fun matchingRecipientKey_neverRegisters() = runBlocking {
+    fun matchingRecipientKeySet_neverRefreshes() = runBlocking {
         registered()
         record()
-        enrollmentRecipientKeyId = "recipient-key-id"
+        enrollmentRecipientKeyIds = listOf("recipient-key-id")
 
         val result = drain.run(allowRegistration = true)
 
+        assertEquals(0, registrar.refreshes)
         assertEquals(0, registrar.calls)
         assertEquals(1, result.accepted)
     }
@@ -566,11 +573,12 @@ class PartnerEventDrainTest {
     fun backgroundDrain_neverRefreshesTheRecipientKey() = runBlocking {
         registered()
         record()
-        enrollmentRecipientKeyId = "fresh-key-id"
+        enrollmentRecipientKeyIds = listOf("fresh-key-id")
 
         val result = drain.run(allowRegistration = false)
 
         assertEquals("§8.3.1: registration is a foreground act", 0, registrar.calls)
+        assertEquals(0, registrar.refreshes)
         assertEquals(1, result.accepted)
     }
 
@@ -578,12 +586,13 @@ class PartnerEventDrainTest {
     fun failedRecipientKeyRefresh_stillDeliversOutboundRows() = runBlocking {
         registered()
         record()
-        enrollmentRecipientKeyId = "fresh-key-id"
-        registrar.refreshOverride = PartnerEventRegistrar.Outcome.Retryable
+        enrollmentRecipientKeyIds = listOf("fresh-key-id")
+        registrar.refreshOutcome = PartnerEventRegistrar.Outcome.Retryable
 
         val result = drain.run(allowRegistration = true)
 
-        assertEquals(1, registrar.calls)
+        assertEquals(1, registrar.refreshes)
+        assertEquals(0, registrar.calls)
         assertEquals("a stale recipient key only blocks inbound delivery", 1, result.accepted)
         assertEquals(
             InstallationState.REGISTRATION_ACTIVE,
@@ -592,12 +601,27 @@ class PartnerEventDrainTest {
     }
 
     @Test
-    fun refreshThatMintedAnUnregisteredKey_suspendsInsteadOfSigningWithIt() = runBlocking {
+    fun refreshWithoutAnyRegistration_fallsBackToFullEnrollment() = runBlocking {
         registered()
         record()
-        enrollmentRecipientKeyId = "fresh-key-id"
-        registrar.refreshMintsKey = "N".repeat(43)
-        registrar.refreshOverride = PartnerEventRegistrar.Outcome.Retryable
+        enrollmentRecipientKeyIds = listOf("fresh-key-id")
+        registrar.refreshOutcome = PartnerEventRegistrar.Outcome.Rejected("REFRESH_NOT_ENROLLED")
+
+        val result = drain.run(allowRegistration = true)
+
+        assertEquals(1, registrar.refreshes)
+        assertEquals("the server has no ACTIVE registration to refresh under", 1, registrar.calls)
+        assertEquals(1, result.accepted)
+    }
+
+    @Test
+    fun fallbackRegisterThatMintedAnUnregisteredKey_suspendsInsteadOfSigningWithIt() = runBlocking {
+        registered()
+        record()
+        enrollmentRecipientKeyIds = listOf("fresh-key-id")
+        registrar.refreshOutcome = PartnerEventRegistrar.Outcome.Rejected("REFRESH_NOT_ENROLLED")
+        registrar.registerMintsKey = "N".repeat(43)
+        registrar.registerOverride = PartnerEventRegistrar.Outcome.Retryable
 
         val result = drain.run(allowRegistration = true)
 
@@ -756,7 +780,10 @@ class PartnerEventDrainTest {
     @Test
     fun staleAuth_duringEnrollment_isSurfacedAsReauthRequired() = runBlocking {
         outbox.ensureInstallation("uid-1")
-        registrar.refreshOverride = PartnerEventRegistrar.Outcome.AuthNotFresh
+        // No registered signing key yet: the refresh-first probe is refused, the full-enrollment
+        // fallback runs, and it is the register call whose §8.3.1 gate reports AuthNotFresh.
+        registrar.refreshOutcome = PartnerEventRegistrar.Outcome.Rejected("REFRESH_NOT_ENROLLED")
+        registrar.registerOverride = PartnerEventRegistrar.Outcome.AuthNotFresh
 
         val result = drain.run(allowRegistration = true)
 
@@ -782,11 +809,13 @@ class PartnerEventDrainTest {
     }
 
     @Test
-    fun failedEnrollmentRefresh_surfacesTheBlock_andStillDeliversOutboundRows() = runBlocking {
+    fun refreshFallingBackToEnrollment_surfacesTheBlock_andStillDeliversOutboundRows() = runBlocking {
         registered()
-        // The pairing minted a new agreement key the server has not been told about.
-        enrollmentRecipientKeyId = "the-pair-minted-a-new-key"
-        registrar.refreshOverride = PartnerEventRegistrar.Outcome.AuthNotFresh
+        // The pairing minted a new agreement key the server has not been told about, and the
+        // server lost the registration: only a full enrollment (reauth-gated) can restore it.
+        enrollmentRecipientKeyIds = listOf("the-pair-minted-a-new-key")
+        registrar.refreshOutcome = PartnerEventRegistrar.Outcome.Rejected("REFRESH_NOT_ENROLLED")
+        registrar.registerOverride = PartnerEventRegistrar.Outcome.AuthNotFresh
         record()
 
         val result = drain.run(allowRegistration = true)
@@ -800,7 +829,7 @@ class PartnerEventDrainTest {
         outbox.markRegistered(
             installation.installationId,
             keyStore.keyId(installation.installationId),
-            "recipient-key-id",
+            listOf("recipient-key-id"),
         )
         return checkNotNull(outbox.installation("uid-1"))
     }
@@ -908,22 +937,41 @@ class PartnerEventDrainTest {
         functions = functionsInstance(),
         keyStore = keyStore,
         outbox = outbox,
-        recipientPublicKeySpki = { byteArrayOf(7) },
+        recipientPublicKeySpkis = { listOf(byteArrayOf(7)) },
         currentAuth = { PartnerEventRegistrar.PartnerAuth("uid-1", fresh = true) },
         allowUnattested = true,
     ) {
         var calls = 0
+        var refreshes = 0
 
-        /** Scripted refresh failure; [refreshMintsKey] simulates a key minted before it failed. */
-        var refreshOverride: Outcome? = null
-        var refreshMintsKey: String? = null
+        /** Scripted failures for the same-key refresh and the full-enrollment fallback. */
+        var refreshOutcome: Outcome? = null
+        var registerOverride: Outcome? = null
+
+        /** Simulates a signing key minted by a registration attempt before it failed. */
+        var registerMintsKey: String? = null
+
+        /** The recipient set a successful call commits; tests pair it with the drain's seam. */
+        var commitRecipientKeyIds: List<String> = listOf("recipient-key-id")
+
+        override suspend fun refresh(installationId: String): Outcome {
+            refreshes++
+            refreshOutcome?.let { return it }
+            return commit(installationId)
+        }
 
         override suspend fun register(installationId: String): Outcome {
             calls++
             keyStore.present = true
-            refreshMintsKey?.let { keyStore.currentKeyId = it }
-            refreshOverride?.let { return it }
-            val committed = outbox.markRegistered(installationId, keyStore.keyId(installationId), "recipient-key-id")
+            registerMintsKey?.let { keyStore.currentKeyId = it }
+            registerOverride?.let { return it }
+            return commit(installationId)
+        }
+
+        private suspend fun commit(installationId: String): Outcome {
+            val committed = outbox.markRegistered(
+                installationId, keyStore.keyId(installationId), commitRecipientKeyIds,
+            )
             return if (committed) {
                 Outcome.Registered("ACTIVE_UNATTESTED", 1)
             } else {

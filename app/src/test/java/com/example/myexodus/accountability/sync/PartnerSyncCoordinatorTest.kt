@@ -11,8 +11,10 @@ import com.example.myexodus.accountability.EventCreator
 import com.example.myexodus.accountability.crypto.AccountabilitySigner
 import com.example.myexodus.accountability.crypto.EventCipher
 import com.example.myexodus.accountability.crypto.IdentityEpochStore
+import com.example.myexodus.accountability.delivery.PartnerEventKind
 import com.example.myexodus.accountability.delivery.PartnerEventRecord
 import com.example.myexodus.accountability.delivery.PartnerEventTransport
+import com.example.myexodus.accountability.delivery.PartnerRuleChangePayload
 import com.example.myexodus.accountability.enrollment.CekDerivation
 import com.example.myexodus.accountability.enrollment.EnrollmentRecord
 import com.example.myexodus.accountability.serialization.AccountabilityEvent
@@ -47,6 +49,7 @@ import com.example.myexodus.data.db.entity.PartnerActivityOutbox
 import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.data.db.entity.PartnerPlan
 import com.example.myexodus.data.db.entity.RecoverySession
+import com.example.myexodus.data.db.entity.RestrictionRule
 import com.example.myexodus.data.db.entity.UserProfile
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticsRecorder
@@ -767,6 +770,83 @@ class PartnerSyncCoordinatorTest {
             store.partnerActivityDao().pendingForPair(pairId, sinceMs = 0L, limit = 10).map { it.eventId },
         )
     }
+
+    /** Owner requirement 2026-12-10: rules already assigned when the recipient-key outage
+     *  killed delivery are restated from the rules store as history rows — feed content, no
+     *  tray alert — under one deterministic id, so every later pass is an outbox shell hit. */
+    @Test
+    fun reconcile_backfillsAssignedRules_asHistoryRows_withAStableId() = runTest {
+        enroll()
+        seedConsent()
+        val ruleId = "0f0e0d0c-0b0a-4908-8706-050403020100"
+        factory.open()!!.restrictionRuleDao().insert(rule(ruleId, "com.instagram.android"))
+        val staged = mutableListOf<PartnerEventRecord>()
+        coordinator = coordinator(
+            signer,
+            stageEvent = { record -> staged += record; PartnerEventTransport.SIGNED },
+        )
+
+        coordinator.syncOnce()
+        coordinator.syncOnce()
+
+        val backfill = staged.filter { it.kind == PartnerEventKind.RULE_CHANGE_ATTEMPT }
+        assertEquals("both passes stage the record", 2, backfill.size)
+        assertEquals("the id is deterministic, so the shell dedupes", backfill[0].eventId, backfill[1].eventId)
+        val decoded = PartnerRuleChangePayload.decodeOrNull(backfill[0].sensitivePayload!!)!!
+        assertEquals(UUID.fromString(ruleId), decoded.ruleId)
+        assertEquals(RuleChange.ASSIGNED, decoded.change)
+        assertTrue("a restated row never reaches the tray", decoded.history)
+        assertEquals(RuleTargetType.APP, decoded.identity.targetType)
+        assertEquals(pairId, backfill[0].recipientPairId)
+    }
+
+    @Test
+    fun reconcile_backfillsABatch_asOneRowWithItsItemCount() = runTest {
+        enroll()
+        seedConsent()
+        val batchId = UUID.randomUUID().toString()
+        val dao = factory.open()!!.restrictionRuleDao()
+        for (pkg in listOf("com.instagram.android", "com.zhiliaoapp.musically")) {
+            dao.insert(rule(UUID.randomUUID().toString(), pkg, batchId = batchId, batchName = "Social media"))
+        }
+        val staged = mutableListOf<PartnerEventRecord>()
+        coordinator = coordinator(
+            signer,
+            stageEvent = { record -> staged += record; PartnerEventTransport.SIGNED },
+        )
+
+        coordinator.syncOnce()
+
+        val decoded = PartnerRuleChangePayload.decodeOrNull(
+            staged.single { it.kind == PartnerEventKind.RULE_CHANGE_ATTEMPT }.sensitivePayload!!,
+        )!!
+        assertEquals(UUID.fromString(batchId), decoded.ruleId)
+        assertEquals(RuleTargetType.BATCH, decoded.identity.targetType)
+        assertEquals(2L, decoded.identity.itemCount)
+        assertEquals("Social media", decoded.identity.label)
+    }
+
+    private fun rule(
+        ruleId: String,
+        blockedPackage: String,
+        batchId: String? = null,
+        batchName: String? = null,
+    ) = RestrictionRule(
+        ruleId = ruleId,
+        profileId = TEST_PROFILE_ID,
+        blockedPackage = blockedPackage,
+        targetType = "APP",
+        isAlwaysOn = false,
+        dailyLimitMs = 0,
+        timeRangeStart = null,
+        timeRangeEnd = null,
+        activeDaysOfWeek = "1111111",
+        blockExpiresAt = 0,
+        severityLevel = "HIGH",
+        assignedPairId = pairId,
+        batchId = batchId,
+        batchName = batchName,
+    )
 
     /** §19.5: with no enrollment there is no partner to carry the row to — it stays local and
      *  the pass calls no remote step (the unpaired-device contract). */

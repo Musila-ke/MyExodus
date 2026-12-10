@@ -64,7 +64,8 @@ class PartnerObservationProjection(
             PartnerEventKind.BLOCK_ATTEMPT.wire,
             PartnerEventKind.ACCOUNTABILITY_UPDATE.wire ->
                 onAccountabilityUpdate(pairId, document, plaintext, notify)
-            PartnerEventKind.MONITORING_UPDATE.wire -> onMonitoringUpdate(pairId, document, plaintext)
+            PartnerEventKind.MONITORING_UPDATE.wire ->
+                onMonitoringUpdate(pairId, document, plaintext, notify)
             else -> Unit
         }
     }
@@ -229,6 +230,7 @@ class PartnerObservationProjection(
         pairId: String,
         document: PartnerMailboxDocument,
         plaintext: ByteArray,
+        notify: Boolean,
     ) {
         val senderInstallationId = document.senderInstallationId
             ?: return run {
@@ -254,6 +256,7 @@ class PartnerObservationProjection(
             event.occurredAtMinute,
             lost,
             event.accessibilityCause,
+            notify = notify,
         )
     }
 

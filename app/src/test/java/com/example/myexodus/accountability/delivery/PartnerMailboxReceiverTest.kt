@@ -43,6 +43,8 @@ class PartnerMailboxReceiverTest {
     private var deliveredThrows = false
     private var vaultLocked = false
     private var decryptThrows: Exception? = null
+    /** Controlled clock so the late-delivery gate is exercised, not the wall clock. */
+    private var nowMs = 1_000_000L
 
     @Before
     fun setUp() {
@@ -82,6 +84,7 @@ class PartnerMailboxReceiverTest {
             delivered += document to String(plaintext)
         },
         limit = limit,
+        now = { nowMs },
     )
 
     private companion object {
@@ -95,6 +98,7 @@ class PartnerMailboxReceiverTest {
         encoding: String = PartnerEventProtocol.ENCODING_EXISTING_E2EE,
         kind: String = PartnerEventKind.CHECK_IN.wire,
         pairId: String? = "pair-1",
+        deviceOccurredAtMs: Long? = null,
     ) = PartnerMailboxDocument(
         messageId = messageId,
         eventId = "event-$messageId",
@@ -106,6 +110,7 @@ class PartnerMailboxReceiverTest {
         encoding = encoding,
         pairId = pairId,
         createdAtMs = createdAtMs,
+        deviceOccurredAtMs = deviceOccurredAtMs,
     )
 
     @Test
@@ -203,6 +208,35 @@ class PartnerMailboxReceiverTest {
         assertEquals(250L, dao.watermark("recipient-inst"))
         assertEquals(PartnerMailboxDelivery.STATUS_DELIVERED, dao.receipt("recipient-inst", "m1"))
         assertEquals(PartnerMailboxDelivery.STATUS_DELIVERED, dao.receipt("recipient-inst", "m2"))
+    }
+
+    /** Owner requirement 2026-12-10 (verbatim: "we still need almost instant notifications …
+     *  when both are still online"): a live event — seconds old — always notifies on first
+     *  sighting. The suppression window only bites for history that sat out the outage. */
+    @Test
+    fun pull_aLiveEventStillNotifiesImmediately() = runBlocking {
+        nowMs = 1_800_000_000_000L
+        documents = listOf(doc("live", createdAtMs = nowMs - 2_000, deviceOccurredAtMs = nowMs - 3_000))
+
+        val result = receiver().pull()
+
+        assertEquals(PartnerMailboxReceiver.PullResult(delivered = 1), result)
+        assertEquals("a seconds-old event must notify at once", listOf(true), notifyFlags)
+    }
+
+    /** A drain that sat out a key stall re-presents old events; the first sighting beyond the
+     *  window lands in state and the feed, never in the tray. Falls back to `createdAtMs` when
+     *  the document predates `deviceOccurredAtMs`. */
+    @Test
+    fun pull_aFirstSightingOlderThanTheWindow_isStateOnly() = runBlocking {
+        nowMs = 1_800_000_000_000L
+        documents = listOf(doc("history", createdAtMs = nowMs - 61 * 60_000L))
+
+        val result = receiver().pull()
+
+        assertEquals(PartnerMailboxReceiver.PullResult(delivered = 1), result)
+        assertEquals("history never re-notifies", listOf(false), notifyFlags)
+        assertEquals(PartnerMailboxDelivery.STATUS_DELIVERED, dao.receipt("recipient-inst", "history"))
     }
 
     /** Plan §4 line 87 (owner report 2026-11-22, critical): with App Lock on, a vault-locked

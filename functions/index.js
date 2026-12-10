@@ -266,6 +266,7 @@ exports._pairIdOf = pairIdOf;
 const {
   createRegisterDeviceChallenge,
   createRegisterOrRotateDevice,
+  createRefreshRecipientKeys,
 } = require('./partner-registration');
 const { createIngestPartnerEvents } = require('./partner-ingest');
 
@@ -274,9 +275,12 @@ const deviceAttestationOptions = attestationStub
   : {};
 exports.registerDeviceChallenge = createRegisterDeviceChallenge();
 exports.registerOrRotateDevice = createRegisterOrRotateDevice(deviceAttestationOptions);
+// Same-key recipient-set refresh (§8.3.1-scoped): no new signing authority, so no reauth.
+exports.refreshRecipientKeys = createRefreshRecipientKeys();
 exports.ingestPartnerEvents = createIngestPartnerEvents();
 exports._createRegisterDeviceChallenge = createRegisterDeviceChallenge;
 exports._createRegisterOrRotateDevice = createRegisterOrRotateDevice;
+exports._createRefreshRecipientKeys = createRefreshRecipientKeys;
 exports._createIngestPartnerEvents = createIngestPartnerEvents;
 
 // §8.6 (Phase 5): partner notification dispatch — prompt trigger plus the every-minute

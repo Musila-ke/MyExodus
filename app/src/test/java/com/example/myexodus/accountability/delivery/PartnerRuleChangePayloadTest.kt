@@ -118,6 +118,43 @@ class PartnerRuleChangePayloadTest {
         )
     }
 
+    /** Owner requirement 2026-12-10: a backfilled row replays existing state — it must land
+     *  in the feed without a notification. The flag is strict: present, integer, 0 or 1. */
+    @Test
+    fun historyFlag_roundTrips_andStaysStrict() {
+        assertEquals(
+            PartnerRuleChangePayload.Decoded(
+                ruleId, RuleChange.ASSIGNED, appIdentity, 42, history = true,
+            ),
+            PartnerRuleChangePayload.decodeOrNull(
+                PartnerRuleChangePayload.encode(ruleId, RuleChange.ASSIGNED, appIdentity, 42, history = true),
+            ),
+        )
+        assertEquals(
+            "an absent flag decodes as a live row",
+            PartnerRuleChangePayload.Decoded(ruleId, RuleChange.ASSIGNED, appIdentity, 42),
+            PartnerRuleChangePayload.decodeOrNull(
+                PartnerRuleChangePayload.encode(ruleId, RuleChange.ASSIGNED, appIdentity, 42),
+            ),
+        )
+        fun payload(flag: CBORObject) = CanonicalCbor.encodeMap(
+            listOf(
+                "v" to CanonicalCbor.int(1),
+                "rid" to CanonicalCbor.text(ruleId.toString()),
+                "chg" to CanonicalCbor.text("ASSIGNED"),
+                "lbl" to CanonicalCbor.text("Instagram"),
+                "tgt" to CanonicalCbor.text("APP"),
+                "t" to CanonicalCbor.int(42),
+                "hs" to flag,
+            ),
+        )
+        assertNull(
+            "a known key with an out-of-contract value rejects the body",
+            PartnerRuleChangePayload.decodeOrNull(payload(CanonicalCbor.int(2))),
+        )
+        assertNull(PartnerRuleChangePayload.decodeOrNull(payload(CanonicalCbor.text("1"))))
+    }
+
     @Test
     fun undecodableSchedule_rejectsTheWholeBody_knownKeysStayStrict() {
         fun payload(schedule: CBORObject) = CanonicalCbor.encodeMap(

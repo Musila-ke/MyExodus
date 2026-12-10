@@ -175,6 +175,20 @@ unsigned heartbeat and the new contact path never run side by side as alert auth
   bound used by the atomic fanout write; per-partner installation fanout remains N per
   partner installation.
 
+**As shipped (2026-12-10, ADR #329).** The registry is a key SET, not one key: a
+registration stores the primary `recipientKeyId` plus `recipientKeyIds` (MAX 8, all
+ACTIVE in the same `deviceRegistrations` record), the client advertises every pair key
+it holds (`recipientPublicKey` singular kept for an un-updated server), and
+`ingestPartnerEvents` authorizes a send when ANY of the row's recipient key IDs is in
+that set. The set is updated by the new `refreshRecipientKeys` callable — signed by the
+already-registered signing key over a fresh challenge, App Check enforced, no
+`auth_time` freshness and no attestation, because the call introduces no signing
+authority. A send whose authorized set names none of the row's readable keys parks
+`WAITING_FOR_RECIPIENT_KEY` with its sealed source retained instead of terminally
+rejecting (ADR #309 decision 2 superseded; the pair-shred purge stands). A first
+sighting of a mailbox document older than 60 minutes is delivered state-only, never to
+the tray (ADR #330), so a post-outage backlog cannot storm the partner.
+
 ## 6. Device/GMS matrix and App Check quota (§16.6)
 
 | Device / runtime | API | Integrity path | Status |

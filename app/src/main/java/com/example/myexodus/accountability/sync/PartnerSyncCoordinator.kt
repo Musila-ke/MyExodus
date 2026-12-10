@@ -11,6 +11,7 @@ import com.example.myexodus.accountability.delivery.PartnerEventKind
 import com.example.myexodus.accountability.delivery.PartnerEventProtocol
 import com.example.myexodus.accountability.delivery.PartnerEventRecord
 import com.example.myexodus.accountability.delivery.PartnerEventTransport
+import com.example.myexodus.accountability.delivery.PartnerRuleChangePayload
 import com.example.myexodus.accountability.enrollment.EnrollmentDao
 import com.example.myexodus.accountability.enrollment.EnrollmentRecord
 import com.example.myexodus.accountability.serialization.AccountabilityEventCategory
@@ -25,6 +26,7 @@ import com.example.myexodus.accountability.serialization.PlanTaskBody
 import com.example.myexodus.accountability.serialization.PlanWire
 import com.example.myexodus.accountability.serialization.RuleChange
 import com.example.myexodus.accountability.serialization.RuleIdentity
+import com.example.myexodus.accountability.serialization.RuleSchedule
 import com.example.myexodus.accountability.serialization.RuleTargetType
 import com.example.myexodus.accountability.serialization.encodePayload
 import com.example.myexodus.accountability.state.ChainStateStore
@@ -41,6 +43,7 @@ import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.data.db.entity.PartnerPlan
 import com.example.myexodus.data.db.entity.PartnerPlanTask
 import com.example.myexodus.data.db.entity.decodeMilestoneDays
+import com.example.myexodus.data.db.entity.toSchedule
 import com.example.myexodus.streaks.StreakTimer
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
@@ -692,7 +695,84 @@ class PartnerSyncCoordinator(
                 }
             }
         }
+        backfillRuleAssignments(store, pairId, nowMs)
         return ReconcileOutcome(linked, coldWindow = false)
+    }
+
+    /**
+     * Owner requirement 2026-12-10: rules already assigned when the recipient-key outage
+     * killed their delivery must still reach the partner after the fix. The journal row died
+     * with its terminal outbox shell, so the assignment is restated from the rules store as
+     * one `ASSIGNED` row per single rule and one per batch, `history = true` so it lands in
+     * the feed and never in the tray. The deterministic event id per (pair, rule) makes each
+     * later pass a shell hit, and the server ledger absorbs a re-stage after the shell is
+     * swept; the recipient also skips a history row for a rule its feed already shows.
+     *
+     * shortcut: only the CURRENT assignment is restated — an unassignment that happened
+     * during the outage leaves at worst a stale assigned row until retention, upgrade only
+     * if a partner reports learning about a rule that was already removed.
+     */
+    private suspend fun backfillRuleAssignments(
+        store: AppRulesStore,
+        pairId: String,
+        nowMs: Long,
+    ) {
+        val minute = AccountabilityEventWire.minuteOf(nowMs)
+        if (minute < 1) return
+        val assigned = store.restrictionRuleDao().getByAssignedPair(pairId)
+        if (assigned.isEmpty()) return
+
+        val restatements = mutableListOf<Triple<UUID, RuleIdentity, RuleSchedule?>>()
+        val batched = assigned.filter { !it.batchId.isNullOrBlank() }.groupBy { it.batchId }
+        for ((_, members) in batched) {
+            val name = members.firstNotNullOfOrNull { it.batchName?.takeIf(String::isNotBlank) }
+                ?: continue
+            val batchId = members.first().batchId
+                ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?: continue
+            val identity = runCatching {
+                RuleIdentity(
+                    label = AccountabilityEventWire.sanitizeRuleLabel(name),
+                    targetType = RuleTargetType.BATCH,
+                    itemCount = members.size.toLong(),
+                )
+            }.getOrNull() ?: continue
+            restatements += Triple(batchId, identity, members.map { it.toSchedule() }.toSet().singleOrNull())
+        }
+        for (rule in assigned.filter { it.batchId.isNullOrBlank() }) {
+            val ruleId = runCatching { UUID.fromString(rule.ruleId) }.getOrNull() ?: continue
+            restatements += Triple(
+                ruleId,
+                RuleIdentity.of(
+                    targetType = rule.targetType,
+                    target = rule.blockedPackage,
+                    label = resolveRuleLabel(rule.targetType, rule.blockedPackage),
+                    batchName = rule.batchName,
+                ),
+                rule.toSchedule(),
+            )
+        }
+        for ((ruleId, identity, schedule) in restatements) {
+            stageEvent(
+                PartnerEventRecord(
+                    eventId = PartnerEventProtocol.deterministicEventId(
+                        pairId, "rule-backfill", ruleId.toString(),
+                    ),
+                    kind = PartnerEventKind.RULE_CHANGE_ATTEMPT,
+                    safeMetadata = mapOf("ruleChange" to RuleChange.ASSIGNED.wire),
+                    sensitivePayload = PartnerRuleChangePayload.encode(
+                        ruleId = ruleId,
+                        change = RuleChange.ASSIGNED,
+                        identity = identity,
+                        occurredAtMinute = minute,
+                        schedule = schedule,
+                        history = true,
+                    ),
+                    recipientPairId = pairId,
+                    occurredAtEpochMillis = nowMs,
+                ),
+            )
+        }
     }
 
     /** The author's whole plan at its current revision; task ids stay stable across edits so

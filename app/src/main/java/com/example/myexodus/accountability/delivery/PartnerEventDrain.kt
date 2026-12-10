@@ -63,9 +63,9 @@ class PartnerEventDrain(
     },
     /** §14 recipient-key stale re-encryption count: one call per successful regeneration. */
     private val onRecipientKeyRegenerated: () -> Unit = {},
-    /** The agreement-key id the newest enrollment would register right now; null = not
-     *  readable (never paired, or a transient failure) and disables the freshness check. */
-    private val currentRecipientKeyId: suspend () -> String? = { null },
+    /** The agreement-key ids every pairing would register right now; null = not readable
+     *  (never paired, or a transient failure) and disables the freshness check. */
+    private val currentRecipientKeyIds: suspend () -> List<String>? = { null },
 ) {
 
     data class DrainLimits(
@@ -156,32 +156,44 @@ class PartnerEventDrain(
         } else if (allowRegistration) {
             // A successful pairing mints a new pair-scoped agreement key while the signing key
             // and registration state still look healthy, so the server keeps advertising the
-            // previous enrollment's recipient key. A partner holding the key from the new
-            // pairing then encrypts to an id the server does not authorize, and its stale
-            // recovery cannot regenerate (its only local record is the new key). Refresh the
-            // registration; best-effort, because outbound rows do not depend on it — only a
-            // stale server view of what partners may encrypt for this device does.
-            val enrollmentRecipientKeyId = runCatching { currentRecipientKeyId() }.getOrNull()
-            if (enrollmentRecipientKeyId != null &&
-                installation.recipientKeyId != enrollmentRecipientKeyId) {
-                val outcome = registrar.register(installation.installationId)
-                val refreshedKeyId = runCatching {
-                    keyStore.keyId(installation.installationId)
-                }.getOrNull()
-                if (outcome is PartnerEventRegistrar.Outcome.Registered && refreshedKeyId != null) {
-                    signingKeyId = refreshedKeyId
-                } else if (refreshedKeyId == null || refreshedKeyId != installation.activeKeyId) {
-                    // A key minted mid-registration that the server never accepted cannot sign
-                    // anything it would accept — suspend for a full re-enrollment instead.
-                    outbox.markReenrollRequired(installation.installationId)
-                    return@withLock Result(
-                        registrationRequired = true,
-                        registrationBlock = blockOf(outcome),
-                        earliestNextAttemptMs = outbox.earliestNextAttempt(uid),
-                    )
-                } else {
+            // previous enrollment's recipient key set. Re-advertise the set under the existing
+            // signing key (no reauthentication); best-effort, because outbound rows do not
+            // depend on it — only a stale server view of what partners may encrypt for this
+            // device does.
+            val advertisedKeyIds = runCatching { currentRecipientKeyIds() }.getOrNull()
+            val registeredKeyIds = installation.recipientKeyId
+                ?.split(',')
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                .orEmpty()
+            if (advertisedKeyIds != null && advertisedKeyIds.toSet() != registeredKeyIds) {
+                var outcome = registrar.refresh(installation.installationId)
+                if (outcome is PartnerEventRegistrar.Outcome.Rejected &&
+                    outcome.reason in REFRESH_NEEDS_ENROLLMENT
+                ) {
+                    // Nothing active to refresh under (server-side loss or a signing-key
+                    // drift): only a full enrollment can restore the registration.
+                    outcome = registrar.register(installation.installationId)
+                    val refreshedKeyId = runCatching {
+                        keyStore.keyId(installation.installationId)
+                    }.getOrNull()
+                    if (outcome is PartnerEventRegistrar.Outcome.Registered && refreshedKeyId != null) {
+                        signingKeyId = refreshedKeyId
+                    } else if (refreshedKeyId == null || refreshedKeyId != installation.activeKeyId) {
+                        // A key minted mid-registration that the server never accepted cannot
+                        // sign anything it would accept — suspend for a full re-enrollment.
+                        outbox.markReenrollRequired(installation.installationId)
+                        return@withLock Result(
+                            registrationRequired = true,
+                            registrationBlock = blockOf(outcome),
+                            earliestNextAttemptMs = outbox.earliestNextAttempt(uid),
+                        )
+                    } else {
+                        registrationBlock = blockOf(outcome)
+                    }
+                } else if (outcome !is PartnerEventRegistrar.Outcome.Registered) {
                     // Outbound rows are unaffected by a failed refresh, but the server still
-                    // advertises the previous enrollment's recipient key. Carry the reason so
+                    // advertises the previous enrollment's recipient keys. Carry the reason so
                     // the app can prompt instead of stalling inbound delivery invisibly.
                     registrationBlock = blockOf(outcome)
                 }
@@ -325,13 +337,16 @@ class PartnerEventDrain(
                                 retried++
                             }
                             // The server names an authorized set, and none of this row's local
-                            // keys is in it. Every resend earns the same rejection, and a new
-                            // pairing mints a new pair (not a usable key for this row), so the
-                            // event is terminally undeliverable — parking it for a re-probe
-                            // with a null authorized set re-fires the rejection forever.
+                            // keys is in it. The partner's next multi-key refresh can name one
+                            // again, so keep the sealed source and re-probe on the waiting
+                            // cadence instead of terminally dropping a still-deliverable event.
                             PartnerEventRecorder.RegenerationResult.NotAuthorized -> {
-                                outbox.rejectRevokedRecipientKey(prepared.eventId, atMs)
-                                rejected++
+                                outbox.applyRegeneratedEnvelopes(prepared.eventId, null, revision)
+                                outbox.deferWaiting(
+                                    prepared.eventId,
+                                    clock.wallClockMs() + limits.waitingBackoffMs,
+                                )
+                                retried++
                             }
                             // No local action can produce a different authorized set, so the
                             // slow waiting backoff replaces a resend that would earn the same
@@ -543,5 +558,9 @@ class PartnerEventDrain(
 
     private companion object {
         const val ROW_UNREADABLE = "ROW_UNREADABLE"
+
+        /** Refresh refusals that mean "enroll instead": no ACTIVE registration to refresh
+         *  under, or a local signing key the registration does not name. */
+        val REFRESH_NEEDS_ENROLLMENT = setOf("REFRESH_NOT_ENROLLED", "REFRESH_KEY_MISMATCH")
     }
 }

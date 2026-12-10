@@ -157,13 +157,17 @@ class ServiceEventOutbox(
 
     suspend fun installationById(installationId: String): InstallationState? = dao.installation(installationId)
 
+    /** Stores the whole advertised recipient set, comma-joined — one column, no migration. */
     suspend fun markRegistered(
         installationId: String,
         keyId: String,
-        recipientKeyId: String,
+        recipientKeyIds: List<String>,
     ): Boolean =
         dao.updateRegistration(
-            installationId, keyId, recipientKeyId, InstallationState.REGISTRATION_ACTIVE,
+            installationId,
+            keyId,
+            recipientKeyIds.joinToString(","),
+            InstallationState.REGISTRATION_ACTIVE,
         ) > 0
 
     /** §8.3.8: suspend the whole installation and keep every row for re-signing. */
@@ -220,12 +224,6 @@ class ServiceEventOutbox(
     /** Terminal: erases the retained source in the same write; the shell expires separately. */
     suspend fun permanentReject(eventId: String, errorCode: String?, terminalAtMs: Long): Boolean =
         dao.permanentRejectRow(eventId, errorCode, terminalAtMs) > 0
-
-    /** §8.1 terminal stale: no locally readable key is authorized, so no resend can succeed. */
-    suspend fun rejectRevokedRecipientKey(eventId: String, terminalAtMs: Long): Boolean =
-        dao.rejectRevokedRecipientKeyRow(
-            eventId, PendingPartnerEvent.ERROR_RECIPIENT_KEY_REVOKED, terminalAtMs,
-        ) > 0
 
     /** Owner ruling 2026-11-15: retires a sign-out pause the drain could not confirm, so it
      *  can never surface for a partner after the owner has signed back in. */

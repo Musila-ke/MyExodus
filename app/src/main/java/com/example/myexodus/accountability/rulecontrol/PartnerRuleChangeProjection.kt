@@ -57,13 +57,19 @@ class PartnerRuleChangeProjection(
         val store = try {
             storeFactory.open()
         } catch (e: VaultLockedException) {
-            if (postNotification) postAlert(pairId, eventId, decoded)
+            if (postNotification && !decoded.history) postAlert(pairId, eventId, decoded)
             throw e
         } ?: throw IllegalStateException("rule change projection needs the local store")
 
         val nowMs = now()
         val dao = store.partnerRuleChangeDao()
         dao.deleteExpired(nowMs)
+        // A history row restates a current assignment (the post-outage backfill); when the
+        // feed already tells this rule's story — live or a prior backfill — the rule id is
+        // the dedupe key and the row is skipped, because a new event id would double it.
+        if (decoded.history && dao.countForRule(pairId, decoded.ruleId.toString(), nowMs) > 0) {
+            return
+        }
         // The gap rows share this retention cadence and are written off the rule path, so the
         // same sweep keeps them bounded.
         store.partnerProtectionGapDao().deleteExpired(nowMs)
@@ -85,7 +91,7 @@ class PartnerRuleChangeProjection(
             ),
         )
         if (inserted == -1L) return
-        if (postNotification) postAlert(pairId, eventId, decoded)
+        if (postNotification && !decoded.history) postAlert(pairId, eventId, decoded)
     }
 
     private suspend fun postAlert(
