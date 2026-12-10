@@ -6396,7 +6396,7 @@ The exact wedged await was never proven: suspended coroutines leave no thread st
 
 ## #329 — A Partner Device Advertises Every Pair Key It Can Read, and a Recipient-Set Update Is Signed by the Registered Key — No Reauthentication, No Terminal Key Death (owner incident 2026-12-10; source-proven same day)
 
-**Status.** Implemented 2026-12-10 (unreleased). Server emulator suites green (registration 24/24, ingest 19/19); client JVM-verified; device proof and deploy pending owner gates.
+**Status.** Implemented 2026-12-10, committed `096da86` on dev, and **deployed to production 2026-12-10 18:33 EAT** (`refreshRecipientKeys` created; `registerOrRotateDevice` + `ingestPartnerEvents` updated). Server emulator suites green (registration 24/24, ingest 19/19); client JVM-verified; two-AVD rig device proof passed for the live-delivery, park-and-heal, and backfill legs (both AVDs anonymous); v56 app publish remains the owner's gate.
 
 **Context.** Owner report 2026-12-10: after pairing with Alpha, rules assigned to him never arrived; the owner's sends to Arsene had been dead 12 days (480 `RECIPIENT_KEY_STALE`, first at 2026-11-28). Backend reads proved the contract, not the devices, was the defect:
 
@@ -6419,7 +6419,7 @@ The exact wedged await was never proven: suspended coroutines leave no thread st
 
 ## #330 — Delivered History Is State, Not an Alarm: First Sighting Older Than an Hour Never Notifies, and a Post-Outage Backfill Restates Current Assignments as History Rows (owner incident 2026-12-10)
 
-**Status.** Implemented 2026-12-10 (unreleased). JVM-verified; device proof pending.
+**Status.** Implemented 2026-12-10, committed `096da86` on dev. JVM-verified; two-AVD rig device proof passed (L1 live event notified immediately; L3 backfill wrote one feed row and no tray post); deployed with ADR #329. v56 publish is the owner's gate.
 
 **Context.** Fixing the 12-day stall releases a backlog: queued outbound rows and mailbox documents that sat out the outage. The owner's binding constraints: "i hope when we do fix arsene wont be bombarded by so many notifications", and "we still need almost instant notifications not delayed ones … when both are still online". Journal rows cannot release the backlog by themselves: rows are deleted at staging after ACK, and terminal-killed rows lost their source — the rules store, not the dead journal, is the surviving statement of what the partner should know.
 

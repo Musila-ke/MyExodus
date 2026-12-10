@@ -2113,7 +2113,8 @@ ROTATE gated on five-minute-fresh `auth_time` (§8.3.1) — unreachable for a pe
 session — and it minted a new signing key; and the stale outcome was terminal, erasing the
 sealed source of events a still-standing pair could receive.
 
-- **Server (implemented, emulator-verified, NOT deployed).** `registerOrRotateDevice`
+- **Server (implemented, emulator-verified, DEPLOYED 2026-12-10 18:33 EAT under the
+  owner's wrap deploy gate).** `registerOrRotateDevice`
   stores a key set (`recipientKeyId` primary + `recipientKeyIds`, MAX 8, all ACTIVE);
   `ingestPartnerEvents` authorizes a send when any row recipient key is in the set. New
   callable `refreshRecipientKeys` (intent `REFRESH`): possession signature over JCS
@@ -2122,6 +2123,10 @@ sealed source of events a still-standing pair could receive.
   is introduced). Codes `REFRESH_NOT_ENROLLED` / `REFRESH_KEY_MISMATCH` / `REQUEST_ID_REUSED`;
   shares the registration rate budget and audit arrays. Suites:
   `partner-registration.emulator.js` 24/24, `partner-ingest.emulator.js` 19/19.
+  Deployed 2026-12-10 18:33 EAT: `refreshRecipientKeys` created,
+  `registerOrRotateDevice` + `ingestPartnerEvents` updated (both `functions:list`-verified,
+  v2 us-central1 nodejs22). The deploy is backward compatible — a singular-key
+  registration is parsed and authorized exactly as before.
 - **Client.** The registrar advertises every pair key (`recipientPublicKeys`, singular
   primary kept for an old server) and commits `recipientKeyIds` (comma-joined in the
   existing column). A foreground drain refreshes first when the advertised set differs from
@@ -2154,8 +2159,11 @@ Verification so far:
 - Scenario matrix rows S39–S42 added; the two-AVD rig legs below now cover S40–S42 on
   device (S39's device leg stays pending — covered on JVM only). Runbook B corrected in
   the same change (park-not-kill, same-key refresh).
-- Honest limits, not claimed: functions deploy is an owner gate and has NOT run; no app
-  publish; the X6532 stays on the pre-fix v55 until v56 publishes, so the fix build's
+- Honest limits, not claimed: no app publish yet — the v56 gate is still the owner's; the
+  server deploy ran after the wrap gates (see above), but until both phones carry the fix
+  build the only live change is that any-of-set authorization and refresh are ACCEPTED by
+  the registry, not yet exercised by a v56 client; the X6532 stays on the pre-fix v55
+  until v56 publishes, so the fix build's
   device proof is the two-AVD rig below plus the production evidence, not a physical-phone
   run of the new code; Alpha's device has no registered signing key at all, so his first
   enrollment still needs one fresh-auth `register`; a backfilled row states the current
