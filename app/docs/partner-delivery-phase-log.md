@@ -2257,3 +2257,35 @@ each read directly from the production project, nothing inferred:
   lost and the surviving rows here are fresh events produced by ongoing use. That is why
   healing the standing state relies on the backfill (restating current assignments from the
   rules store) plus the parked retained source for everything staged from this fix forward.
+
+**v56 publication and the live post-publish proof (2026-12-10, after the owner's publish
+gate).**
+
+- **Publication.** `artifact-v56` (immutable prerelease, `app-release.apk`, 39,862,398
+  bytes, SHA-256 `215f82e9…c384506`) and `policy-000030` (sequence 30, rollout 100).
+  Channel-verified: the artifact digest equals the local build hash and an anonymous
+  download hash; the `latest` redirect served `policy-000030` immediately; the live
+  envelope was byte-identical to the signed local copy; `UpdatePolicyTest` 27/27. Publisher
+  state `{highestPolicySequence: 30, highestVersionCode: 56}`.
+- **Deploy extension — `registerDeviceChallenge` (same day, post-publish leg).** The
+  initial three-function deploy left the old challenge callable, which rejects the new
+  `REFRESH` intent with `INTENT_INVALID`; a v56 foreground drain therefore failed
+  RETRYABLE and surfaced the "partner registration paused" notice (id 2008 — the honest
+  UI of the block, not a data fault). Deployed `registerDeviceChallenge` and the next
+  foreground pass succeeded; the notice cleared itself. Lesson recorded: the refresh
+  callable's contract spans `registerDeviceChallenge` too — deploy the intent set as a
+  unit.
+- **Live refresh proof on the X6532 (v56 installed, `versionName 1.1.54`,
+  `versionCode 56`, `firstInstallTime` preserved).** The foreground drain ran
+  refresh-first; the server registration doc now carries
+  `recipientKeyIds: ["hT_F13MpRXTqctpvxwvMuq7SgvDmFcHmKYtHUcMSRQM",
+  "amctYoWlwWEVvxiifpE5qp37rbybm7CgYfuXEhXVmpo"]` (`registrationRevision 13`) — the
+  rev-12 key plus the pre-rotation key an old Arsene build may still seal to. This is the
+  first production use of `refreshRecipientKeys` end-to-end. Four outbound rows remain
+  claimed/retried in `WAITING_FOR_RECIPIENT_KEY` — expected: they heal when Arsene's
+  updated client advertises the epoch-9 pair key (his handset is the only place that
+  happens).
+- **In-app update surface.** Settings → Updates → Check again ran against the published
+  channel: "Last verified update check: 0 minutes ago", "You're on version 1.1.54, the
+  latest version." No FATAL in logcat; rotation guard verified `accelerometer_rotation=0`
+  after the leg.
