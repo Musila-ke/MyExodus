@@ -1,7 +1,12 @@
 # Domain Intelligence and Accountability — implementation record
 
-*Status: implemented, backend deployed (us-central1), device-verified on the X6532, published
-as v59/1.1.57 (artifact-v59, policy-000031, 2026-12-11). Plan: `app/plans/MyExodus Domain
+*Status: PARTIAL per plan. Enforcement engine, consent path and partner backend implemented,
+deployed (us-central1) and device-verified; published as v59/1.1.57 (artifact-v59,
+policy-000031, 2026-12-11). NOT built from the plan: approved production feeds and ETL (DR-01,
+§8.3), the TUF dataset updater (DR-07, §8.9), and the kill switch/freshness (§8.11, step 15).
+Category dataset coverage is the 8-row fixture only; other blocking comes from the older
+preset/free-form local rules, not from this feature. An unlisted site in the same category
+loads unblocked (device-proven 2026-12-11: porntrex.com). Plan: `app/plans/MyExodus Domain
 Intelligence and Accountability -implementation-plan.md`. Device proof:
 `device-evidence-2026-12-11-domain-intelligence.md`. Decisions: ADR #331.*
 
@@ -134,7 +139,10 @@ matters (first query after policy load in a live process) is what is measured. R
    verification, anti-rollback high-water and one-transaction commit ship; signed TUF-style
    metadata publication, TIME_UNTRUSTED handling and the remote kill switch belong to the
    updater work and are not in this build. Expiry uses the device wall clock and only degrades
-   status visibility; a stale dataset stays enforced.
+   status visibility; a stale dataset stays enforced. **Correction (owner, 2026-12-11): this
+   was not an approved deviation.** DR-01/§8.3, DR-07/§8.9, §8.11 and step 15 require the
+   production feeds, ETL, updater and kill switch; the fixture proves plumbing only. Building
+   the dataset pipeline is the next work item (resume 2026-12-11 13:01 EAT).
 4. **Clock edge:** a device clock set backwards across a UTC boundary can leave a day's row
    open (DAY_NOT_CLOSED) or produce an INVALID verdict at the server for a row whose times
    disagree; INVALID is terminal client-side (no retry can change it) — recorded, accepted.
