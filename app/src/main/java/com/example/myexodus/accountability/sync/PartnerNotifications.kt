@@ -27,6 +27,7 @@ import com.example.myexodus.ui.appLabel
 import com.example.myexodus.ui.partner.PartnerAlert
 import com.example.myexodus.ui.partner.VIEW_ACTIVITY
 import com.example.myexodus.ui.partner.VIEW_CHECKINS
+import com.example.myexodus.ui.partner.VIEW_REPORTS
 import com.example.myexodus.ui.partner.VIEW_REQUESTS
 import com.example.myexodus.ui.partner.VIEW_RULES
 import com.example.myexodus.ui.partner.parseActivityText
@@ -102,6 +103,9 @@ object PartnerNotifications {
      *  the tray until the reauth completes, so delivery stalling is never silent. One entry,
      *  not one per partner: the block is account-wide, not pair-scoped. */
     const val NOTIF_REGISTRATION_PAUSED = 2008
+
+    /** Plan §8.14: one tray entry per digest, keyed by the digest's opaque notification id. */
+    const val NOTIF_CATEGORY_REPORT = 2009
     private const val REGISTRATION_PAUSED_TAG = "partner-registration-paused"
 
     /** Retired 2026-10-28 (owner ruling): the server no longer asks the user to check in.
@@ -665,6 +669,24 @@ object PartnerNotifications {
             openPairId = pairId,
         )
     }
+
+    /** Plan §8.14: the category-digest wake renders the fixed generic copy — no category
+     *  name, count, or person anywhere in the notification (the public lockscreen version is
+     *  the same copy by construction). The stable per-digest tag makes an FCM retry replace
+     *  this entry instead of stacking a duplicate report. The tap opens the reports page,
+     *  which fetches the server-authoritative digest over the authenticated callable. */
+    fun notifyCategoryReport(context: Context, notificationId: String) =
+        post(
+            context,
+            CHANNEL_ACCOUNTABILITY_EVENTS,
+            context.getString(R.string.partner_channel_activity_name),
+            NotificationManager.IMPORTANCE_HIGH,
+            NOTIF_CATEGORY_REPORT,
+            R.string.partner_category_report_title,
+            R.string.partner_category_report_text,
+            tag = partnerTag("category-report", notificationId),
+            openPartnerView = VIEW_REPORTS,
+        )
 
     /** SOS §8.17/FR-20: the FCM receipt posts immediately, the Step 7 channel, and the fixed
      *  FR-19 tag so a follow-up nudge replaces the tray entry (one replaceable entry by

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.util.Log
+import com.example.myexodus.domainintel.DomainIntelGate
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 
@@ -88,10 +89,15 @@ object VpnLifecycle {
         VpnService.prepare(context)
     }.getOrNull()
 
-    /** Run [decide] against live state and carry out the verdict. Never throws. */
+    /**
+     * Run [decide] against live state and carry out the verdict. Never throws. Global category
+     * blocking is served by the same tunnel (domain-intel plan §4.1), so an enforceable
+     * category set counts as something to enforce even with no live website rule.
+     */
     fun ensure(context: Context, hasRules: Boolean) {
+        val hasCategories = DomainIntelGate.hasEnabledCategories(context)
         val action = runCatching {
-            decide(hasRules, consented(context), DnsSinkholeVpnService.state)
+            decide(hasRules || hasCategories, consented(context), DnsSinkholeVpnService.state)
         }.getOrElse {
             Log.w(TAG, "ensure skipped: ${it.javaClass.simpleName}")
             diagnosticsRecorderOrNull(context)

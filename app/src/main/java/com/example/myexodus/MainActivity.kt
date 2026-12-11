@@ -101,6 +101,7 @@ import com.example.myexodus.ui.recovery.RecoveryPrefs
 import com.example.myexodus.blocking.usage.AccountingOutageSource
 import com.example.myexodus.blocking.usage.PlatformUsageReader
 import com.example.myexodus.blocking.usage.UsageAccountingEngine
+import com.example.myexodus.domainintel.CategoryInboxClient
 import com.example.myexodus.domainusage.DomainUsageEngine
 import com.example.myexodus.domainusage.PublicSuffixList
 import com.example.myexodus.data.db.AppRulesStore
@@ -130,6 +131,7 @@ import com.example.myexodus.ui.SecureSurfaces
 import com.example.myexodus.ui.home.NudgeInboxViewModel
 import com.example.myexodus.ui.settings.AccountViewModel
 import com.example.myexodus.ui.settings.BackupKeyViewModel
+import com.example.myexodus.ui.settings.DomainIntelViewModel
 import com.example.myexodus.ui.settings.UpdateViewModel
 import com.example.myexodus.ui.home.SosViewModel
 import com.example.myexodus.ui.partner.PairingCeremonyDeps
@@ -354,6 +356,9 @@ class MainActivity : FragmentActivity() {
 
     /** ADR #171: GitHub Releases update check and install state. */
     private val updateViewModel: UpdateViewModel by viewModels()
+
+    /** Domain-intel plan §8.2: Settings' category opt-in and sharing pane. */
+    private val domainIntelViewModel: DomainIntelViewModel by viewModels()
 
     /** Plan §8 Step 5 / Decision 9: the foreground evaluation trigger lives here, at the
      *  Activity lifecycle boundary — never inside composition. The ViewModel's own `init`
@@ -805,6 +810,12 @@ class MainActivity : FragmentActivity() {
                         update = updateViewModel,
                         partnerSource = partnerDashboardSource,
                         onLoadPartnerStatus = { pairId -> partnerDmsClient.status(pairId) },
+                        // Plan §8.14: the page's open IS the fetch — the server revalidates
+                        // relationship and live consent, so a revoked digest can never render
+                        // from an older wake. A failed call means "couldn't load", never "none".
+                        onLoadCategoryReports = {
+                            runCatching { CategoryInboxClient.inbox(functions) }.getOrNull()
+                        },
                         partnerSelection = partnerSelection,
                         ceremonyDeps = ceremonyDeps,
                         partnerNotificationsEnabled = notificationsEnabled,
@@ -931,6 +942,7 @@ class MainActivity : FragmentActivity() {
                         // exactly the feature's durable on/off answer at the call site.
                         appLockEnabled = appLockState != AppLockState.DISABLED,
                         appLockController = appLockController,
+                        domainIntel = domainIntelViewModel,
                     )
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->

@@ -27,6 +27,11 @@ internal sealed interface PartnerPushWake {
      *  absent only costs the name) and [noticeType] picks the copy. */
     data class Availability(val pairId: String?, val noticeType: String) : PartnerPushWake
 
+    /** Plan §8.14: a category digest exists in the server inbox. The id is opaque (no
+     *  category/count/uid in the payload); a retried wake carrying the same id maps to the
+     *  same tray entry — duplicate pushes never create duplicate visible reports. */
+    data class CategoryReport(val notificationId: String) : PartnerPushWake
+
     /** Not ours, an unknown schema version, or a malformed id. */
     object Ignored : PartnerPushWake
 }
@@ -39,6 +44,7 @@ internal object PartnerPushParser {
     const val KEY_PROBE_ID = "probeId"
     const val KEY_PAIR_ID = "pairId"
     const val KEY_NOTICE_TYPE = "noticeType"
+    const val KEY_ID = "id"
 
     const val VERSION = "1"
     const val TYPE_SYNC_AVAILABLE = "SYNC_AVAILABLE"
@@ -53,6 +59,10 @@ internal object PartnerPushParser {
     /** Owner ruling 2026-11-12: the DMS notice (data-only since the provider's fixed copy and
      *  bare launcher tap could not name the partner or land on their page). */
     const val TYPE_PARTNER_AVAILABILITY = "PARTNER_AVAILABILITY"
+
+    /** Plan §8.14: functions/category-inbox-logic.js buildCategoryWakeData — `{v, type, id}`,
+     *  nothing else. */
+    const val TYPE_PARTNER_CATEGORY_DIGEST = "PARTNER_CATEGORY_DIGEST"
 
     /** The notice types `functions/dms-processor.js` dispatches — the app picks the copy. */
     const val NOTICE_AVAILABILITY_6H = "AVAILABILITY_6H"
@@ -106,6 +116,11 @@ internal object PartnerPushParser {
                 }
             }
             TYPE_PARTNER_EVENT -> PartnerPushWake.Sync(null)
+            TYPE_PARTNER_CATEGORY_DIGEST -> {
+                val id = data[KEY_ID]
+                if (id != null && MESSAGE_ID.matches(id)) PartnerPushWake.CategoryReport(id)
+                else PartnerPushWake.Ignored
+            }
             TYPE_PARTNER_AVAILABILITY -> {
                 val noticeType = data[KEY_NOTICE_TYPE]
                 when {

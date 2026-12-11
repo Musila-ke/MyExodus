@@ -998,6 +998,25 @@
          availability" unexplained. One line for orientation; each card body carries its own
          detail, and the not-shared body explains the setting and where to find it. -->
     <string name="partner_checkins_intro">Protection is what their app last reported. Check-ins show whether the app is still reaching the server.</string>
+    <!-- Plan §8.14: the partner's server-authoritative category digests. Copy contract:
+         device-reported blocked DNS requests only; background requests may contribute, and
+         nothing claims an intentional visit. The wake carries only an opaque id, so the
+         notification names no category, count, or person. -->
+    <string name="partner_tile_reports">Category reports</string>
+    <string name="partner_tile_reports_body">Device-reported blocked requests by category</string>
+    <string name="partner_category_report_title">Category report</string>
+    <string name="partner_category_report_text">Your partner shared a new category summary. Open MyExodus to view it.</string>
+    <string name="partner_reports_loading">Loading category reports…</string>
+    <string name="partner_reports_empty_title">No reports yet</string>
+    <string name="partner_reports_empty_body">When your partner shares a category and their device blocks enough requests in it, the day’s summary shows up here. Background requests may count, and a report never shows what was intentionally opened.</string>
+    <string name="partner_reports_error_title">Couldn’t load reports</string>
+    <string name="partner_reports_error_body">The server didn’t answer. Check your connection and try again.</string>
+    <string name="partner_reports_retry">Try again</string>
+    <string name="partner_reports_source_note">Device-reported blocked DNS requests. Background requests may contribute; this is not a list of sites someone visited.</string>
+    <plurals name="partner_reports_blocked_count">
+        <item quantity="one">%1$d blocked request</item>
+        <item quantity="other">%1$d blocked requests</item>
+    </plurals>
     <string name="partner_tile_pairing">Pairing</string>
     <string name="partner_group_progress">Their progress</string>
     <string name="partner_group_setup">Rules and plans</string>
@@ -2140,4 +2159,44 @@
     <string name="settings_app_lock_turn_off_confirm_title">Turn off App Lock?</string>
     <string name="settings_app_lock_turn_off_confirm_body">My Exodus will open without asking for your screen lock. Your data stays encrypted, but anyone who unlocks this phone can open the app.</string>
     <string name="settings_app_lock_turn_off_confirm">Turn off</string>
+
+    <!-- Domain intelligence: global category blocking (category plan §8.2, FR-16). -->
+    <string name="categories_title">Category blocking</string>
+    <string name="categories_status_off">Off</string>
+    <string name="categories_status_starting">Starting…</string>
+    <string name="categories_status_active">On for plain DNS only</string>
+    <string name="categories_status_private_dns">On, but Private DNS bypasses it</string>
+    <string name="categories_status_policy_unavailable">Off right now (settings unreadable)</string>
+    <string name="categories_status_dataset_missing">On, but no site list installed</string>
+    <string name="categories_status_dataset_invalid">On, but the site list is damaged</string>
+    <string name="categories_status_stale">On, but the site list is out of date</string>
+    <string name="categories_status_remote_disabled">Turned off remotely</string>
+    <string name="categories_status_error">Not working right now</string>
+    <string name="categories_coverage">Checks only plain DNS lookups (UDP port 53). Sites reached through Private DNS or a browser\'s own secure DNS can bypass it. TCP DNS is not changed.</string>
+    <string name="categories_dataset_line">Site list version %1$d</string>
+    <string name="categories_dataset_missing">No site list installed yet</string>
+    <string name="categories_suggested_by">Suggested by your blocks: %1$s</string>
+    <plurals name="categories_suggested_more">
+        <item quantity="one">%1$s +%2$d more</item>
+        <item quantity="other">%1$s +%2$d more</item>
+    </plurals>
+    <string name="categories_scope_title">Turn on %1$s blocking?</string>
+    <string name="categories_scope_body">This blocks every site on the %1$s list, including sites you never added. Some unfamiliar sites may be affected. You can turn it off any time.</string>
+    <string name="categories_scope_confirm">Turn on</string>
+    <string name="categories_cancel">Cancel</string>
+    <string name="categories_share_title">Share with partner</string>
+    <string name="categories_share_subtitle">Daily blocked count for %1$s</string>
+    <string name="categories_share_preview">Your partner sees only how many requests were blocked in %1$s, per day. No websites, domain names, URLs, or page content are ever shared.</string>
+    <string name="categories_sensitive_title">Share sensitive categories?</string>
+    <string name="categories_sensitive_body">You are about to share that this device blocked adult or betting requests. Confirm you are 18 or older.</string>
+    <string name="categories_sensitive_confirm">I am 18 or older</string>
+    <string name="categories_protection_share_title">Share protection status</string>
+    <string name="categories_protection_share_subtitle">Lets your partner see whether category blocking is active on this device</string>
+    <string name="categories_stop_all_sharing">Stop all sharing</string>
+    <string name="category_name_social">Social media</string>
+    <string name="category_name_adult">Adult content</string>
+    <string name="category_name_betting">Betting</string>
+    <string name="category_name_video">Video streaming</string>
+    <string name="category_name_news">News</string>
+    <string name="category_name_shopping">Shopping</string>
 </resources>

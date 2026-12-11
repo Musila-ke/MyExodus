@@ -93,6 +93,7 @@ import com.example.myexodus.accountability.sync.PartnerAlertHealth
 import com.example.myexodus.accountability.sync.PartnerSyncSignals
 import com.example.myexodus.data.db.AppRulesStore
 import com.example.myexodus.data.db.entity.RecoverySession
+import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.domainusage.DomainUsageEngine
 import com.example.myexodus.domainusage.PublicSuffixList
 import com.example.myexodus.recovery.RecoveryPlanRepository
@@ -120,6 +121,7 @@ import com.example.myexodus.ui.recovery.UrgeLogSheet
 import com.example.myexodus.ui.rules.RulesScreen
 import com.example.myexodus.ui.settings.AccountViewModel
 import com.example.myexodus.ui.settings.BackupKeyViewModel
+import com.example.myexodus.ui.settings.DomainIntelViewModel
 import com.example.myexodus.ui.settings.SettingsScreen
 import com.example.myexodus.ui.settings.UpdateAvailablePrompt
 import com.example.myexodus.ui.settings.UpdateNoticeDialog
@@ -184,6 +186,8 @@ fun AppShell(
     /** App Lock plan §5: Settings' enable/disable surface; the root gate owns the prompt. */
     appLockEnabled: Boolean,
     appLockController: AppLockController,
+    /** Domain-intel plan §8.2: Settings' category opt-in and sharing pane. */
+    domainIntel: DomainIntelViewModel,
     streaks: StreaksViewModel,
     /** Owner task #22: the Insights spoke's on-demand read model. */
     insights: InsightsViewModel,
@@ -201,6 +205,9 @@ fun AppShell(
     /** Plan Step 8 (§8.10): the partner's server-derived connection reading, coarse buckets
      *  only. The client bounds callable traffic; null = no honest answer right now. */
     onLoadPartnerStatus: suspend (pairId: String) -> PartnerStatus? = { null },
+    /** Plan §8.14: the Partner tab's server-authoritative category digests; fetched on
+     *  open, null = the fetch failed and the page offers a retry. */
+    onLoadCategoryReports: suspend () -> List<CategoryDigestReport>? = { null },
     /** §19.4 item 4: the production ceremony's seams; §19.5: the persisted user pick. */
     partnerSelection: PartnerSelection,
     ceremonyDeps: PairingCeremonyDeps,
@@ -644,6 +651,7 @@ fun AppShell(
                         onRenameUser = onRenameUser,
                         onSendMessage = onSendMessage,
                         onLoadPartnerStatus = onLoadPartnerStatus,
+                        onLoadCategoryReports = onLoadCategoryReports,
                         requestedPlanId = requestedPlan,
                         onPlanConsumed = onPlanConsumed,
                         requestedPairId = requestedPartner,
@@ -669,6 +677,7 @@ fun AppShell(
                         onReenable = onReenable,
                         appLockEnabled = appLockEnabled,
                         appLockController = appLockController,
+                        domainIntel = domainIntel,
                         modifier = contentModifier,
                     )
                 }

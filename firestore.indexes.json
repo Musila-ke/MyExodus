@@ -1,6 +1,30 @@
 {
   "indexes": [
     {
+      "collectionGroup": "partnerCategoryDigests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "partnerUid", "order": "ASCENDING" },
+        { "fieldPath": "utcDate", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "partnerCategoryDigests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "subjectUid", "order": "ASCENDING" },
+        { "fieldPath": "utcDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "categoryNotifyOutbox",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "attempts", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "installations",
       "queryScope": "COLLECTION_GROUP",
       "fields": [

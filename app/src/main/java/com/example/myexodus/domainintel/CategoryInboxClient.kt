@@ -1,0 +1,115 @@
+package com.example.myexodus.domainintel
+
+import com.example.myexodus.accountability.sync.await
+import com.example.myexodus.data.db.entity.DeviceDailyCategoryEvent
+import com.google.firebase.functions.FirebaseFunctions
+
+/** One server-authoritative daily digest as the partner sees it (plan §8.14). */
+data class CategoryDigestReport(
+    val utcDate: String,
+    val notificationId: String,
+    val subjectUid: String,
+    val categories: List<CategoryCount>,
+    val generatedAtMs: Long,
+    val source: String,
+)
+
+data class CategoryCount(val categoryId: Int, val count: Long)
+
+/** One per-event upload verdict; [code]/[reason] are the server's closed vocabulary. */
+data class CategoryEventResult(val code: String, val reason: String?)
+
+/**
+ * Callable client for the category accountability backend (plan §4.11/§8.13) — the same
+ * `getHttpsCallable(...).call(...).await()` pattern as [com.example.myexodus.accountability.sync.AccountCallables].
+ * The server derives the account from the callable's auth context; no uid crosses the wire.
+ */
+object CategoryInboxClient {
+
+    const val RESULT_ACCEPTED = "ACCEPTED"
+    const val RESULT_DUPLICATE = "DUPLICATE"
+    const val RESULT_INVALID = "INVALID"
+    const val RESULT_NOT_SHARED = "NOT_SHARED"
+    const val REASON_RETENTION_EXPIRED = "RETENTION_EXPIRED"
+
+    suspend fun setConsent(
+        functions: FirebaseFunctions,
+        categories: List<Pair<Int, Boolean>>,
+        ageVerified: Boolean,
+        consentVersion: Int,
+    ) {
+        functions.getHttpsCallable("setCategoryConsent").call(
+            mapOf(
+                "categories" to categories.map { (categoryId, share) ->
+                    mapOf("categoryId" to categoryId, "shareWithPartner" to share)
+                },
+                "ageVerified" to ageVerified,
+                "consentVersion" to consentVersion,
+            ),
+        ).await()
+    }
+
+    /** Results are index-aligned with [events] (the handler pushes one verdict per event). */
+    suspend fun submit(
+        functions: FirebaseFunctions,
+        installationId: String,
+        events: List<Map<String, Any>>,
+    ): List<CategoryEventResult> {
+        val reply = functions.getHttpsCallable("submitCategoryEvents").call(
+            mapOf("installationId" to installationId, "events" to events),
+        ).await()
+        val data = reply.data as? Map<*, *> ?: return emptyList()
+        val results = data["results"] as? List<*> ?: return emptyList()
+        return results.map { entry ->
+            val map = entry as? Map<*, *>
+            CategoryEventResult(
+                code = map?.get("code") as? String ?: "",
+                reason = map?.get("reason") as? String,
+            )
+        }
+    }
+
+    suspend fun inbox(functions: FirebaseFunctions): List<CategoryDigestReport> {
+        val reply = functions.getHttpsCallable("getCategoryInbox").call(emptyMap<String, Any>()).await()
+        // A malformed reply must surface as a failed load ("couldn't load"), never as an
+        // empty inbox — the page would otherwise claim "no reports" when it doesn't know.
+        val data = reply.data as? Map<*, *> ?: error("malformed getCategoryInbox reply")
+        val digests = data["digests"] as? List<*> ?: error("malformed getCategoryInbox digests")
+        return digests.mapNotNull { entry ->
+            val map = entry as? Map<*, *> ?: return@mapNotNull null
+            CategoryDigestReport(
+                utcDate = map["utcDate"] as? String ?: return@mapNotNull null,
+                notificationId = map["notificationId"] as? String ?: return@mapNotNull null,
+                subjectUid = map["subjectUid"] as? String ?: "",
+                categories = (map["categories"] as? List<*>).orEmpty().mapNotNull { raw ->
+                    val category = raw as? Map<*, *> ?: return@mapNotNull null
+                    val id = (category["categoryId"] as? Number)?.toInt() ?: return@mapNotNull null
+                    val count = (category["count"] as? Number)?.toLong() ?: return@mapNotNull null
+                    CategoryCount(id, count)
+                },
+                generatedAtMs = (map["generatedAtMs"] as? Number)?.toLong() ?: 0L,
+                source = map["source"] as? String ?: "device_reported",
+            )
+        }
+    }
+
+    /** §4.10 wire shape — the exact field names `functions/category-inbox-logic.js` validates. */
+    fun wireEvent(
+        installationId: String,
+        row: DeviceDailyCategoryEvent,
+        submittedAt: Long,
+    ): Map<String, Any> = mapOf(
+        "eventId" to "${installationId}_${row.categoryId}_${row.utcDate}",
+        "categoryId" to row.categoryId,
+        "taxonomyVersion" to row.taxonomyVersion,
+        "schemaVersion" to row.schemaVersion,
+        "utcDate" to row.utcDate,
+        "blockedDnsRequestCount" to row.blockedCount,
+        "firstObservedAt" to row.firstObservedAt,
+        "lastObservedAt" to row.lastObservedAt,
+        "policyGeneration" to row.policyGeneration,
+        "datasetSequence" to row.datasetSequence,
+        "appVersion" to row.appVersion,
+        "submittedAt" to submittedAt,
+    )
+}

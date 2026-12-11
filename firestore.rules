@@ -308,5 +308,16 @@ service cloud.firestore {
     // Upload reservations are server-only in both directions (Storage rules consult them
     // through the Admin path, never a client session).
     match /backupReservations/{document=**} { allow read, write: if false; }
+
+    // Category accountability inbox (domain-intel plan §4.10-§4.12 / §8.13-§8.14). Device
+    // events, aggregates, consent mirror/audit, partner digests and the wake outbox are
+    // Admin SDK only in both directions — every read and write goes through the callables,
+    // which resolve consent, relationship and recipients server-side (AR-07).
+    match /categoryDeviceEvents/{document=**} { allow read, write: if false; }
+    match /categoryDailyAggregates/{document=**} { allow read, write: if false; }
+    match /categorySharingConsent/{document=**} { allow read, write: if false; }
+    match /categoryConsentAudit/{document=**} { allow read, write: if false; }
+    match /partnerCategoryDigests/{document=**} { allow read, write: if false; }
+    match /categoryNotifyOutbox/{document=**} { allow read, write: if false; }
   }
 }

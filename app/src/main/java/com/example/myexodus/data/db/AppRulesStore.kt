@@ -5,6 +5,7 @@ import androidx.room3.RoomDatabase
 import com.example.myexodus.data.db.dao.AttemptLogDao
 import com.example.myexodus.data.db.dao.CoachingStepDao
 import com.example.myexodus.data.db.dao.DailyUsageTrackerDao
+import com.example.myexodus.data.db.dao.DomainIntelDao
 import com.example.myexodus.data.db.dao.HabitProgressDao
 import com.example.myexodus.data.db.dao.MilestoneEventDao
 import com.example.myexodus.data.db.dao.PairSharingDao
@@ -32,7 +33,11 @@ import com.example.myexodus.data.db.entity.AttemptLog
 import com.example.myexodus.data.db.entity.AttemptMirrorLink
 import com.example.myexodus.data.db.entity.CoachingStep
 import com.example.myexodus.data.db.entity.DailyUsageTracker
+import com.example.myexodus.data.db.entity.DeviceDailyCategoryEvent
 import com.example.myexodus.data.db.entity.DeviceLiveness
+import com.example.myexodus.data.db.entity.DomainDatasetActivation
+import com.example.myexodus.data.db.entity.DomainIntelConsentAudit
+import com.example.myexodus.data.db.entity.GlobalCategoryPreference
 import com.example.myexodus.data.db.entity.HabitProgress
 import com.example.myexodus.data.db.entity.MilestoneEvent
 import com.example.myexodus.data.db.entity.PairProfileSharing
@@ -52,6 +57,7 @@ import com.example.myexodus.data.db.entity.PartnerRuleChange
 import com.example.myexodus.data.db.entity.PartnerSharingAlert
 import com.example.myexodus.data.db.entity.PartnerStreakProjection
 import com.example.myexodus.data.db.entity.PolicyVersion
+import com.example.myexodus.data.db.entity.ProtectionSharingPreference
 import com.example.myexodus.data.db.entity.RecoveryMirrorLink
 import com.example.myexodus.data.db.entity.RecoveryPolicy
 import com.example.myexodus.data.db.entity.RecoverySession
@@ -110,8 +116,13 @@ import com.example.myexodus.domainusage.RuleUsageDao
         PartnerSharingAlert::class,
         PartnerActivityAlert::class,
         RemoteBackupAnchor::class,
+        GlobalCategoryPreference::class,
+        ProtectionSharingPreference::class,
+        DomainIntelConsentAudit::class,
+        DeviceDailyCategoryEvent::class,
+        DomainDatasetActivation::class,
     ],
-    version = 34,
+    version = 35,
     exportSchema = true,
 )
 abstract class AppRulesStore : RoomDatabase() {
@@ -142,4 +153,5 @@ abstract class AppRulesStore : RoomDatabase() {
     abstract fun pairSharingDao(): PairSharingDao
     abstract fun partnerPlanDao(): PartnerPlanDao
     abstract fun remoteBackupAnchorDao(): RemoteBackupAnchorDao
+    abstract fun domainIntelDao(): DomainIntelDao
 }

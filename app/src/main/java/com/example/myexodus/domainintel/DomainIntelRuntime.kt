@@ -1,0 +1,440 @@
+package com.example.myexodus.domainintel
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import com.example.myexodus.BuildConfig
+import com.example.myexodus.blocking.RulesSnapshotPublisher
+import com.example.myexodus.data.db.AppRulesStoreFactory
+import com.example.myexodus.data.db.entity.DomainDatasetActivation
+import com.example.myexodus.data.db.entity.GlobalCategoryPreference
+import androidx.core.content.edit
+import com.example.myexodus.telemetry.DiagnosticsRecorder
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * The plan §4.6 policy build coordinator plus everything the DNS stage needs from it:
+ * serialized generation-aware snapshot publication, the §4.7 short-lived decision cache,
+ * the §4.10 local daily aggregates, and a status flow a UI can show truthfully.
+ *
+ * Concurrency model: `dnsExecutor` is the only place the request-path database work runs
+ * (plan §8: "Run database queries on a bounded IO executor, not on the VPN packet reader
+ * thread"). The engine hands each `NO_MATCH` DNS query to it while any category is
+ * enforceable; `classify` and [noteCategoryBlock] may be called from its threads or from the
+ * sinkhole's DNS receive threads, both of which are off the TUN pump thread.
+ *
+ * Remote operation (manifest checks, uploads, heartbeats) is deliberately absent: the plan
+ * requires a Kenya-resident backend and no such endpoint exists yet (deviation recorded in
+ * the overnight build note). Everything here is local-only.
+ */
+@Singleton
+class DomainIntelRuntime @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val storeFactory: AppRulesStoreFactory,
+    private val rulesPublisher: RulesSnapshotPublisher,
+    private val fixtureInstaller: FixtureDatasetInstaller,
+    private val diagnostics: DiagnosticsRecorder,
+) {
+
+    companion object {
+        const val TAG = "MyExodusDomainIntel"
+        const val DATASET_DIR = "domain_intel"
+
+        /** Scope-confirmation copy version the UI must have shown before an opt-in is stored. */
+        const val CONSENT_VERSION = 1
+
+        /** §4.10 event schema version written with every daily aggregate. */
+        const val EVENT_SCHEMA_VERSION = 1
+
+        /** §4.7 "configured short TTL" for the classification decision cache. */
+        const val DECISION_TTL_MS = 60_000L
+        private const val DECISION_CACHE_MAX = 2048
+        private const val IDENTITY_PREFS = "domain_intel_identity"
+        private const val KEY_INSTALLATION_ID = "installation_id"
+        private const val MAX_BUILD_ROUNDS = 3
+        private val EMPTY = IntArray(0)
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val rebuildMutex = Mutex()
+    private val loadRequested = AtomicBoolean(false)
+    private val identityPrefs by lazy {
+        context.getSharedPreferences(IDENTITY_PREFS, Context.MODE_PRIVATE)
+    }
+    private val lastClosedDay = AtomicLong(0)
+
+    /** Bumped before any policy-affecting write; a candidate built under an old value is
+     *  discarded at publication (plan §4.6). */
+    private val policyGeneration = AtomicLong(1)
+
+    /** Bumped before a dataset-activation commit; same discard rule. */
+    private val datasetGeneration = AtomicLong(0)
+
+    @Volatile private var snapshot: DomainPolicySnapshot? = null
+
+    /** FR-16: STARTING until the first build publishes a real reading. */
+    private val _status = MutableStateFlow(DomainIntelStatus.STARTING)
+    val status: StateFlow<DomainIntelStatus> = _status.asStateFlow()
+
+    /** Startup hash verification is once per immutable file per process, not per rebuild. */
+    private val verifiedHashes = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private class CachedDecision(val categories: IntArray, val expiresAtMs: Long)
+    private val decisions = ConcurrentHashMap<String, CachedDecision>()
+
+    /**
+     * Bounded request-path executor (§8). Two threads: one classification task at a time is
+     * microseconds; the second slot keeps a slow first (cold page cache) lookup from queuing
+     * every later query behind it. Threads are named for support logs.
+     */
+    val dnsExecutor: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "domainintel-dns").apply { isDaemon = true }
+    }
+    private val dnsDispatcher = dnsExecutor.asCoroutineDispatcher()
+
+    /** Cheap volatile gate the sinkhole checks per query; false = forward as before. */
+    val enforceableNow: Boolean
+        get() = snapshot.let { it != null && it.hasEnabledCategories && it.datasetUsable }
+
+    fun datasetDir(): File = File(context.filesDir, DATASET_DIR)
+
+    fun datasetFile(name: String): File = File(datasetDir(), name)
+
+    /** Idempotent app-scoped kick; the VPN service calls this from onCreate. */
+    fun ensureLoaded() {
+        if (loadRequested.compareAndSet(false, true)) requestRebuild()
+    }
+
+    /** Schedule a serialized rebuild (generation rules inside). */
+    fun requestRebuild() {
+        scope.launch { rebuildOnce() }
+    }
+
+    private suspend fun rebuildOnce() = rebuildMutex.withLock {
+        // §4.8/§8.10 local half: the bundled seed installs once, before the first build reads
+        // the activation row; afterwards this is one null-check per rebuild.
+        runCatching { fixtureInstaller.installIfNeeded() }
+            .onFailure { Log.w(TAG, "fixture install failed: ${it.javaClass.simpleName}") }
+        var round = 0
+        while (true) {
+            val gen = policyGeneration.get()
+            val datasetGen = datasetGeneration.get()
+            val built = buildCandidate(gen)
+            val stale = policyGeneration.get() != gen || datasetGeneration.get() != datasetGen
+            if (!stale || ++round >= MAX_BUILD_ROUNDS) {
+                publish(built)
+                return@withLock
+            }
+            built.snapshot.close() // discarded before publication (§4.6)
+        }
+    }
+
+    private class Built(val snapshot: DomainPolicySnapshot, val status: DomainIntelStatus)
+
+    private suspend fun buildCandidate(gen: Long): Built {
+        val now = System.currentTimeMillis()
+        val read = runCatching {
+            storeFactory.open()?.domainIntelDao()?.let { dao -> dao.preferences() to dao.activation() }
+        }
+        val pair = read.getOrNull()
+        if (pair == null) {
+            val degraded = DomainPolicySnapshot(gen, 0, "", CategoryTaxonomy.VERSION, EMPTY, null, now)
+            degraded.policyUnavailable = true
+            return Built(degraded, DomainIntelStatus.DEGRADED_POLICY_UNAVAILABLE)
+        }
+        val enabledIds = pair.first
+            .filter { it.globalCategoryBlockEnabled }
+            .map { it.categoryId }
+            .sorted()
+            .toIntArray()
+        val activation = pair.second
+        if (activation == null) {
+            val snap = DomainPolicySnapshot(gen, 0, "", CategoryTaxonomy.VERSION, enabledIds, null, now)
+            val status = if (enabledIds.isEmpty()) DomainIntelStatus.STOPPED
+                         else DomainIntelStatus.DEGRADED_DATASET_MISSING
+            return Built(snap, status)
+        }
+        // §8.10: the committed file's hash is validated before use (once per file per process;
+        // files are immutable and uniquely named).
+        val file = datasetFile(activation.activeFileName)
+        // Opened even with zero opt-ins: FR-03 suggestions need the index regardless.
+        val dataset = if (hashVerified(file, activation.activeHash)) {
+            DomainDataset.open(file, activation.activeSequence)
+        } else {
+            null
+        }
+        val snap = DomainPolicySnapshot(
+            policyGeneration = gen,
+            datasetSequence = activation.activeSequence,
+            datasetHash = activation.activeHash,
+            taxonomyVersion = activation.taxonomyVersion,
+            enabledCategoryIds = enabledIds,
+            dataset = dataset,
+            builtAtUtc = now,
+        )
+        val status = when {
+            enabledIds.isEmpty() -> DomainIntelStatus.STOPPED
+            dataset == null -> DomainIntelStatus.DEGRADED_DATASET_INVALID
+            // §4.9: expiry only degrades visibility; last-known-good stays enforced. The clock
+            // is the device wall clock until the signed-metadata updater exists (deviation
+            // recorded; TIME_UNTRUSTED handling belongs to that updater).
+            activation.metadataExpiresAtUtc > 0 && now >= activation.metadataExpiresAtUtc ->
+                DomainIntelStatus.DEGRADED_STALE_DATASET
+            // §8.8: strict Private DNS (DoT) bypasses UDP-53 inspection; port 853 is never
+            // blocked, so the state is surfaced instead of blocking anything.
+            strictPrivateDnsActive() -> DomainIntelStatus.DEGRADED_PRIVATE_DNS
+            else -> DomainIntelStatus.ACTIVE_UDP_DNS_ONLY
+        }
+        return Built(snap, status)
+    }
+
+    private fun sha256(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hashVerified(file: File, expected: String): Boolean {
+        if (expected.isBlank() || !file.isFile) return false
+        val cacheKey = file.name + ":" + expected
+        if (verifiedHashes.contains(cacheKey)) return true
+        val actual = runCatching { sha256(file) }.getOrNull() ?: return false
+        if (!actual.equals(expected, ignoreCase = true)) {
+            Log.w(TAG, "dataset hash mismatch — refusing to activate")
+            return false
+        }
+        verifiedHashes.add(cacheKey)
+        return true
+    }
+
+    /** Literal key: the Settings.Global constant was trimmed from the compileSdk 37 stubs. */
+    private fun strictPrivateDnsActive(): Boolean = runCatching {
+        Build.VERSION.SDK_INT >= 28 &&
+            Settings.Global.getString(context.contentResolver, "private_dns_mode") == "hostname"
+    }.getOrDefault(false)
+
+    private fun publish(built: Built) {
+        val previous = snapshot
+        snapshot = built.snapshot
+        previous?.close()
+        decisions.clear()
+        _status.value = built.status
+        DomainIntelGate.publish(
+            context,
+            if (built.snapshot.hasEnabledCategories && built.snapshot.datasetUsable) {
+                built.snapshot.enabledCategoryCount
+            } else {
+                0
+            },
+        )
+        Log.i(TAG, "policy v${built.snapshot.policyGeneration} ds=${built.snapshot.datasetSequence} " +
+            "enabled=${built.snapshot.enabledCategoryCount} status=${built.status}")
+    }
+
+    /**
+     * §4.7 classification: cached by normalized-in-lookup QNAME + QTYPE + dataset sequence +
+     * policy generation + local-rule generation; the cache is cleared on every publish and a
+     * hit older than [DECISION_TTL_MS] is never used. Callers must have already established
+     * that no local rule decided this query.
+     */
+    fun classify(rawHost: String, qtype: Int): IntArray {
+        val snap = snapshot ?: return EMPTY
+        if (!snap.hasEnabledCategories || !snap.datasetUsable) return EMPTY
+        val key = rawHost + "|" + qtype + "|" + snap.policyGeneration + "|" +
+            snap.datasetSequence + "|" + rulesPublisher.snapshot.version
+        val now = System.currentTimeMillis()
+        decisions[key]?.let { hit ->
+            if (now < hit.expiresAtMs) return hit.categories
+            decisions.remove(key, hit)
+        }
+        val matched = snap.lookupEnabledCategories(rawHost)
+        if (decisions.size >= DECISION_CACHE_MAX) decisions.clear()
+        decisions[key] = CachedDecision(matched, now + DECISION_TTL_MS)
+        return matched
+    }
+
+    /** Raw classification for FR-03 suggestions (ignores opt-ins; dataset must be installed). */
+    fun classifyAny(rawHost: String): IntArray = snapshot?.lookupAnyCategories(rawHost) ?: EMPTY
+
+    /** §4.10: one transactional increment per matched category on the DNS executor. */
+    fun noteCategoryBlock(matchedCategoryIds: IntArray) {
+        if (matchedCategoryIds.isEmpty()) return
+        val snap = snapshot ?: return
+        val taxonomyVersion = snap.taxonomyVersion
+        val policyGen = snap.policyGeneration
+        val datasetSeq = snap.datasetSequence
+        val ids = matchedCategoryIds.copyOf()
+        scope.launch(dnsDispatcher) {
+            runCatching { recordBlock(ids, taxonomyVersion, policyGen, datasetSeq) }
+                .onFailure { Log.w(TAG, "daily aggregate write failed: ${it.javaClass.simpleName}") }
+        }
+    }
+
+    private suspend fun recordBlock(ids: IntArray, taxonomyVersion: Int, policyGen: Long, datasetSeq: Long) {
+        val dao = storeFactory.open()?.domainIntelDao() ?: return
+        val today = LocalDate.now(ZoneOffset.UTC).toString()
+        val epochDay = LocalDate.parse(today).toEpochDay()
+        if (lastClosedDay.getAndSet(epochDay) != epochDay) {
+            dao.closeDaysBefore(today) // §4.10: a past UTC day never mutates once closed
+            // §8.12: rows are kept at most 30 days, whatever their upload state is.
+            val shared = dao.preferences().filter { it.shareWithPartner }.map { it.categoryId }
+            retainCategoryEvents(dao, diagnostics, shared)
+        }
+        val now = System.currentTimeMillis()
+        val installationId = installationId()
+        for (id in ids) {
+            dao.incrementDaily(
+                installationId = installationId,
+                categoryId = id,
+                utcDate = today,
+                taxonomyVersion = taxonomyVersion,
+                now = now,
+                policyGeneration = policyGen,
+                datasetSequence = datasetSeq,
+                appVersion = BuildConfig.VERSION_NAME,
+                schemaVersion = EVENT_SCHEMA_VERSION,
+            )
+        }
+    }
+
+    /**
+     * The FID, so local daily rows and the server's installation registration share one
+     * identity (§4.10's deviceInstallationId). Only when the FID cannot be fetched (offline
+     * first run) does a persisted local UUID stand in — those rows can never upload (the
+     * server only knows the registered FID) and age out of the queue; the count itself is
+     * never lost from the local aggregates.
+     */
+    private suspend fun installationId(): String {
+        com.example.myexodus.accountability.sync.PushInstallationRegistrar.installationIdOf()
+            ?.let { return it }
+        identityPrefs.getString(KEY_INSTALLATION_ID, null)?.let { return it }
+        val id = UUID.randomUUID().toString()
+        // apply() is enough: a lost write only mints a fresh stand-in id for rows that can
+        // never upload anyway (the server only knows the FID).
+        identityPrefs.edit { putString(KEY_INSTALLATION_ID, id) }
+        return id
+    }
+
+    // ---- consent and preference writes (UI surface) ----
+
+    suspend fun preferences(): List<GlobalCategoryPreference> =
+        storeFactory.withVaultSuspend { it.domainIntelDao().preferences() } ?: emptyList()
+
+    suspend fun activation(): DomainDatasetActivation? =
+        storeFactory.withVaultSuspend { it.domainIntelDao().activation() }
+
+    /**
+     * FR-04 explicit opt-in/out. The generation bump happens BEFORE the commit so a rebuild
+     * already in flight can never publish a candidate that predates the user's change; the
+     * returned Boolean is true only after a publish reflecting the change has happened.
+     */
+    suspend fun setCategoryBlockEnabled(categoryId: Int, enabled: Boolean): Boolean {
+        policyGeneration.incrementAndGet()
+        val ok = storeFactory.withVaultSuspend { store ->
+            store.domainIntelDao().setCategoryBlockEnabled(
+                categoryId = categoryId,
+                taxonomyVersion = CategoryTaxonomy.VERSION,
+                enabled = enabled,
+                consentVersion = CONSENT_VERSION,
+                now = System.currentTimeMillis(),
+            )
+        } != null
+        withContext(Dispatchers.IO) { rebuildOnce() }
+        return ok
+    }
+
+    /** Partner sharing is independent of blocking (AR-01); no policy rebuild needed. The
+     *  server mirror is what applies revocation, so every change syncs immediately (AR-09). */
+    suspend fun setCategorySharing(categoryId: Int, share: Boolean): Boolean {
+        val ok = storeFactory.withVaultSuspend { store ->
+            store.domainIntelDao().setCategorySharing(
+                categoryId = categoryId,
+                share = share,
+                consentVersion = CONSENT_VERSION,
+                now = System.currentTimeMillis(),
+            )
+        } != null
+        if (ok) enqueueCategorySyncNow(context)
+        return ok
+    }
+
+    suspend fun setProtectionSharing(enabled: Boolean): Boolean =
+        storeFactory.withVaultSuspend { store ->
+            store.domainIntelDao().setProtectionSharing(
+                enabled = enabled,
+                consentVersion = CONSENT_VERSION,
+                now = System.currentTimeMillis(),
+            )
+        } != null
+
+    suspend fun setAgeVerified(verified: Boolean): Boolean {
+        val ok = storeFactory.withVaultSuspend { store ->
+            store.domainIntelDao().setAgeVerified(
+                verified = verified,
+                consentVersion = CONSENT_VERSION,
+                now = System.currentTimeMillis(),
+            )
+        } != null
+        if (ok) enqueueCategorySyncNow(context)
+        return ok
+    }
+
+    /**
+     * §4.8 step 8: pointer + anti-rollback high-water in one transaction, then in-memory
+     * publication. The installer (fixture path tonight) verifies the file itself before this.
+     */
+    suspend fun commitActivation(
+        fileName: String,
+        sequence: Long,
+        hash: String,
+        metadataExpiresAtUtc: Long,
+        taxonomyVersion: Int,
+    ): Boolean {
+        datasetGeneration.incrementAndGet()
+        policyGeneration.incrementAndGet()
+        val committed = storeFactory.withVaultSuspend { store ->
+            store.domainIntelDao().commitActivation(
+                fileName = fileName,
+                sequence = sequence,
+                hash = hash,
+                schemaVersion = DomainDataset.SCHEMA_VERSION,
+                taxonomyVersion = taxonomyVersion,
+                metadataExpiresAtUtc = metadataExpiresAtUtc,
+                now = System.currentTimeMillis(),
+            )
+        } ?: false
+        if (committed) withContext(Dispatchers.IO) { rebuildOnce() }
+        return committed
+    }
+}

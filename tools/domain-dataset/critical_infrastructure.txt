@@ -1,0 +1,25 @@
+# Critical-infrastructure allowlist (plan DR-04): hosts at or under these roots are never
+# classified into a global category. This never overrides an explicit local rule — local
+# rules are evaluated before classification at runtime.
+# One root per line, lowercase ASCII.
+google.com
+googleapis.com
+gstatic.com
+googlevideo.com
+youtube.com
+cloudflare.com
+cloudflare-dns.com
+akamai.net
+akamaized.net
+amazonaws.com
+amazon.com
+microsoft.com
+windows.net
+msedge.net
+live.com
+office.com
+apple.com
+icloud.com
+android.com
+gvt1.com
+gvt2.com

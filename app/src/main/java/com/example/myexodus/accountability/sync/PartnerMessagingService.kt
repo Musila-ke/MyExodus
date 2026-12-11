@@ -110,6 +110,13 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.noticeType,
                 )
             }
+            // Plan §8.14: the payload is an opaque id only; the copy is generic and the
+            // reports page fetches the server inbox when opened. The stable id keys the
+            // tray entry, so an at-least-once duplicate replaces instead of duplicating.
+            is PartnerPushWake.CategoryReport -> {
+                Log.i(TAG, "category digest wake")
+                PartnerNotifications.notifyCategoryReport(this, wake.notificationId)
+            }
             PartnerPushWake.Ignored ->
                 Log.i(TAG, "ignoring unrecognized push (from ${message.from})")
         }

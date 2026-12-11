@@ -2418,6 +2418,71 @@ class AppRulesStoreFactory(
         }
 
         /**
+         * Domain Intelligence v1 (schema v35, plan §4.2/§4.10/§8.10): category preferences,
+         * protection-sharing consent + age gate, consent audit, immutable daily aggregates and
+         * the dataset activation pointer. Additive only. DDL mirrors the exported schema.
+         */
+        val MIGRATION_34_35 = object : Migration(34, 35) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `global_category_preference` (" +
+                        "`category_id` INTEGER NOT NULL, `taxonomy_version` INTEGER NOT NULL, " +
+                        "`global_category_block_enabled` INTEGER NOT NULL, " +
+                        "`share_with_partner` INTEGER NOT NULL, `consent_version` INTEGER NOT NULL, " +
+                        "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`category_id`))",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `protection_sharing_preference` (" +
+                        "`id` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, " +
+                        "`age_verified` INTEGER NOT NULL, `consent_version` INTEGER NOT NULL, " +
+                        "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `domain_intel_consent_audit` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `category_id` INTEGER, " +
+                        "`action` TEXT NOT NULL, `consent_version` INTEGER NOT NULL, " +
+                        "`at_utc` INTEGER NOT NULL)",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `device_daily_category_event` (" +
+                        "`device_installation_id` TEXT NOT NULL, `category_id` INTEGER NOT NULL, " +
+                        "`utc_date` TEXT NOT NULL, `taxonomy_version` INTEGER NOT NULL, " +
+                        "`blocked_count` INTEGER NOT NULL, `first_observed_at` INTEGER NOT NULL, " +
+                        "`last_observed_at` INTEGER NOT NULL, `policy_generation` INTEGER NOT NULL, " +
+                        "`dataset_sequence` INTEGER NOT NULL, `app_version` TEXT NOT NULL, " +
+                        "`schema_version` INTEGER NOT NULL, `upload_state` TEXT NOT NULL, " +
+                        "`submitted_at` INTEGER, " +
+                        "PRIMARY KEY(`device_installation_id`, `category_id`, `utc_date`))",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `domain_dataset_activation` (" +
+                        "`id` INTEGER NOT NULL, `active_file_name` TEXT NOT NULL, " +
+                        "`active_sequence` INTEGER NOT NULL, `active_hash` TEXT NOT NULL, " +
+                        "`schema_version` INTEGER NOT NULL, " +
+                        "`highest_accepted_sequence` INTEGER NOT NULL, " +
+                        "`activated_at_utc` INTEGER NOT NULL, " +
+                        "`metadata_expires_at_utc` INTEGER NOT NULL, " +
+                        "`taxonomy_version` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                ).use { it.step() }
+            }
+        }
+
+        /** D-33 rollback path: drops only this feature's tables; everything else survives. */
+        val MIGRATION_35_34 = object : Migration(35, 34) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                for (table in listOf(
+                    "global_category_preference",
+                    "protection_sharing_preference",
+                    "domain_intel_consent_audit",
+                    "device_daily_category_event",
+                    "domain_dataset_activation",
+                )) {
+                    connection.prepare("DROP TABLE IF EXISTS `$table`").use { it.step() }
+                }
+            }
+        }
+
+        /**
          * Every migration, oldest schema to current, plus the one downgrade step (D-33) that
          * Room selects by `(from, to)` — the one list [build] registers. Declared last: the
          * array reads the migration vals, so it must initialize after them. The accountability
@@ -2444,6 +2509,7 @@ class AppRulesStoreFactory(
             MIGRATION_30_31, MIGRATION_31_30,
             MIGRATION_31_32, MIGRATION_32_31,
             MIGRATION_32_33, MIGRATION_33_32, MIGRATION_33_34, MIGRATION_34_33,
+            MIGRATION_34_35, MIGRATION_35_34,
         )
     }
 }

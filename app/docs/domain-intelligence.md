@@ -1,0 +1,158 @@
+# Domain Intelligence and Accountability — implementation record
+
+*Status: implemented, backend deployed (us-central1), device-verified on the X6532, shipping in
+v59/1.1.57 (2026-12-11). Plan: `app/plans/MyExodus Domain Intelligence and Accountability
+-implementation-plan.md`. Device proof: `device-evidence-2026-12-11-domain-intelligence.md`.
+Decisions: ADR #331.*
+
+## What ships
+
+Global category blocking for plain DNS (UDP port 53) on top of the existing DNS sinkhole, plus
+the partner-accountability path: per-category opt-in, per-category partner sharing behind an
+18+ gate, closed-day daily-blocked-count uploads, and a server-authoritative partner inbox.
+
+Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5), Shopping (6);
+99 is the fixture's verification category and is never offered. `CategoryTaxonomy.isSensitive`
+(Adult, Betting) drives the age-gate copy.
+
+## Client architecture
+
+- `vpn/DnsSinkholeVpnService.kt` — one service, unchanged declaration. The DNS decision order is
+  **local rule block → usage shaper → global category → forward**; the category stage only runs
+  after local rules returned NO_MATCH, and runs on the bounded `domainintel-dns` executor
+  (2 threads), never on the TUN pump thread. TCP DNS, DoT/853, DoH, QUIC and TLS are untouched.
+- `vpn/DnsCategoryFilter.kt` — CNAME chain walk for answer sections: only the linked chain from
+  the QNAME (≤ 8 links), cycles/malformed sections fail closed with SERVFAIL, over-depth valid
+  chains pass through with a diagnostic, SVCB/HTTPS targets are never walked.
+- `domainintel/DomainIntelRuntime.kt` — serialized, generation-aware policy publication; the
+  60 s decision cache keyed by qname+qtype+policy/dataset/local-rule generations; the daily
+  aggregate writer; consent/preference writes; `DomainIntelGate` publication.
+- `domainintel/DomainDataset.kt` — read-only SQLite dataset (reversed-domain indexed), lease
+  based so a rebuild cannot close a handle mid-query. No native code.
+- `domainintel/DomainPolicySnapshot.kt` — UTS #46 normalization → reversed suffix candidates →
+  one indexed query → opt-in intersection.
+- `domainintel/FixtureDatasetInstaller.kt` — installs the bundled seed dataset once (SHA-256
+  verified, atomic rename, activation committed in one transaction).
+- `domainintel/CategorySync*.kt` / `CategoryInboxClient.kt` — consent mirror + closed-day
+  uploads (batches ≤ 50, per-event verdicts, 30-day retention sweep) and the inbox client.
+- UI: `ui/settings/CategorySettingsScreen.kt` (+ `DomainIntelViewModel`), status row in
+  Settings, partner inbox in `ui/partner/CategoryReportsView.kt`.
+
+## Data model (Room v35, additive)
+
+`global_category_preference`, `protection_sharing_preference`,
+`domain_intel_consent_audit` (local consent audit), `device_daily_category_event`
+(PK device+category+utc_date; only whole, closed UTC days upload; a past day never mutates),
+`domain_dataset_activation` (pointer + anti-rollback high-water in one transaction).
+Migration `MIGRATION_34_35` is create-only; `MIGRATION_35_34` (D-33) drops only these five
+tables. Both directions pinned by `AppRulesStoreMigrationTest` and the coverage guard.
+
+## Backend (Firebase us-central1 / Firestore — owner rescission recorded below)
+
+Seven functions (callables all App Check enforced, auth-derived uid, server-side relationship
++ consent revalidation on ingest AND inbox read): `setCategoryConsent`,
+`submitCategoryEvents` (validation, aggregates, ≥3 threshold, digest creation),
+`getCategoryInbox`, `deleteMyCategoryData` (account-owner purge of their category rows) —
+callables; `categoryNotifyTrigger` (onDocumentCreated) + `categoryNotifySweep` (every 5 min,
+retry) carry the generic FCM wake (`{v,type,id}` only — no category names, counts or subject
+names on the lock screen); `categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day
+server retention.
+Collections are Admin-SDK-only per `firestore.rules`: `categoryDeviceEvents`,
+`categoryDailyAggregates`, `categoryConsentAudit`, `categorySharingConsent`,
+`partnerCategoryDigests`, `categoryNotifyOutbox` (indexes in `firestore.indexes.json`).
+Logic lives in `functions/category-inbox-logic.js` (14 `node --test` cases) and
+`functions/category-inbox.js`. Deployed source was proven byte-identical to the repo by
+downloading each function's deployed zip from the GCS source bucket and diffing.
+
+Consent rules: sharing is independent of blocking and never implied; sensitive categories
+(Adult/Betting) require the 18+ acknowledgement; revocation syncs immediately (expedited
+worker) and the server authorizes every event and inbox read against its own current consent
+row — a revoked category can never render in the inbox even from a cached app state.
+AR-09 pair-start gate: `submitCategoryEvents` skips partners whose `startedOn` (Africa/Nairobi
+date) is later than the event's utcDate — queued history from before a new partnership never
+transfers to a newly linked partner. Retention: 30 days server-side; the client sweeps rows
+past that window and records a count-only `queue_expired` diagnostic (never category ids).
+
+## Privacy invariants (AR-07 and the plan's §10.3)
+
+- No hostname, URL, IP, SNI, DNS packet or domain HMAC ever leaves the device. The wire event
+  carries categoryId, taxonomy/schema versions, utcDate, counts, timestamps, policy/dataset
+  generations, appVersion. Verified by the payload shape (`CategoryInboxClient.wireEvent`) and
+  the backend sources (grep: no host/domain fields).
+- Category names never appear in notifications; the FCM payload is a generic wake marker; the
+  inbox callable is the only place category detail is returned.
+- Every partner-visible row is labelled device-reported blocked DNS requests, never intent.
+- Diagnostics are a closed vocabulary (`DiagnosticsRecorder`), sanitized, 30-day local ledger;
+  no category values in `domain_intel` diagnostics (counts and codes only).
+
+## Status truthfulness (FR-16) incl. the live Private DNS fix
+
+`DomainIntelStatus`: STARTING / OFF / ACTIVE_UDP_DNS_ONLY / DEGRADED_PRIVATE_DNS /
+DEGRADED_STALE_DATASET / DEGRADED_DATASET_MISSING / DEGRADED_DATASET_INVALID /
+DEGRADED_POLICY_UNAVAILABLE. Strict Private DNS (`private_dns_mode=hostname`) never disables or
+downgrades anything; it is surfaced as "On, but Private DNS bypasses it".
+
+**Found on the physical device 2026-12-11:** the mode was read only at start, so switching
+Private DNS while the tunnel stayed up left a stale "On for plain DNS only". Fix (v58+): a
+`ContentObserver` on `Settings.Global "private_dns_mode"` registered in `startSinkhole`,
+unregistered in `onDestroy`, re-runs `detectPrivateDns()` + `evaluateHealth()` +
+`domainIntel.requestRebuild()`. Proven live on the device in both directions with no app or
+tunnel restart.
+
+## Performance (plan §11 budgets) — measured on the reference physical device
+
+Budget: warm P95 ≤ 10 ms, P99 ≤ 50 ms, cold first query < 200 ms (lowest-memory physical
+device). Release build, release-signed instrumentation, fixture dataset (8 rows); numbers are
+the shipping v59 run (v58 measured p50 355 / p95 611 / p99 904 / cold 880):
+
+| Metric | Measured (µs) | Budget |
+|---|---|---|
+| warm P50 (n=1000, full path) | 383 | — |
+| warm P95 | 930 | 10,000 |
+| warm P99 | 1,426 | 50,000 |
+| warm max | 7,183 | — |
+| cold first query (open + lookup) | 806 | 200,000 |
+
+Device: INFINIX X6532, SoC MT6769, Android 14 (API 34), armeabi-v7a, 3,721 MiB RAM. PSS during
+the run 125 MB (v59). `shortcut:` the "cold" span starts after the fixture file copy, so the page
+cache is warm; process-cold page-cache state cannot be forced without root — the number that
+matters (first query after policy load in a live process) is what is measured. Re-run:
+`DomainDatasetDeviceBenchmarkTest` (androidTest; same-cert instrumentation of the release build).
+
+## Deviations from the plan (recorded, with the owner's direction)
+
+1. **Residency: Firebase us-central1/Firestore instead of the Kenya-resident backend.**
+   Owner override, 2026-12-11: "no its okay use Firebase us-central1/Firestore no forbiding
+   anything right?" This knowingly overrides plan §13.2/§17 (no Firestore as a second
+   persistence layer; Kenya residency) for V1. The privacy properties above still hold.
+2. **New functions in us-central1** despite §13.2's "do not add a new function solely for this
+   feature" — the owner authorized deployment of what the feature needs ("at the end of it all
+   u have permission to deploy what needs deploying"). Seven category functions deployed and
+   currency-proven 2026-12-11 (all seven deployed zips re-downloaded and byte-diffed identical
+   to the repo sources, whole file set).
+3. **Fixture dataset only; no remote signed updater in V1.** The activation pointer, hash
+   verification, anti-rollback high-water and one-transaction commit ship; signed TUF-style
+   metadata publication, TIME_UNTRUSTED handling and the remote kill switch belong to the
+   updater work and are not in this build. Expiry uses the device wall clock and only degrades
+   status visibility; a stale dataset stays enforced.
+4. **Clock edge:** a device clock set backwards across a UTC boundary can leave a day's row
+   open (DAY_NOT_CLOSED) or produce an INVALID verdict at the server for a row whose times
+   disagree; INVALID is terminal client-side (no retry can change it) — recorded, accepted.
+5. **Partner digest/inbox render on a real partner handset** was not reachable before the next
+   UTC day close (2026-12-12 00:00Z) and requires a partner device; the handler output, the
+   two-AVD rig (new partnership → ≥3 blocks → partner notified), and the emulator E2E cover
+   the path. Tracked as BLOCKED-with-reason in the evidence doc, not claimed as device-tested.
+6. **Rollout:** release ships DOMAIN_USAGE_MODE=OFF (usage metering); category blocking ships
+   available with every category default-off, matching the plan's §13.4 step 3.
+
+## Monitoring / where to look
+
+- On-device: Diagnostics ledger (`DiagnosticsRecorder`), area `DOMAIN_INTEL`/`VPN`; support
+  export via Settings → support report. Closed codes include dataset install/hash failures,
+  `queue_expired` (count only), policy publish, and VPN health transitions.
+- Firestore (owner console): `categoryDeviceEvents` (per-event verdicts), `categoryConsentAudit`
+  (real consent changes with added/removed/shared/ageVerified), `partnerCategoryDigests`
+  (generated digests), `categoryNotifyOutbox` (status/attempts — the FCM retry backlog).
+- FCM failures surface as outbox rows with incremented attempts; digests are server-authored,
+  so a phone-side failure never fabricates partner visibility.
+- Crashlytics: the sync worker and DNS paths log exception CLASS names only (AR-07).

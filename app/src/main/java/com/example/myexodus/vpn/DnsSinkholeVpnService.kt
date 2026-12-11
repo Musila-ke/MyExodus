@@ -5,10 +5,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
@@ -20,6 +23,7 @@ import com.example.myexodus.R
 import com.example.myexodus.blocking.RulesSnapshotPublisher
 import com.example.myexodus.blocking.SnapshotState
 import com.example.myexodus.data.db.AppRulesStoreFactory
+import com.example.myexodus.domainintel.DomainIntelRuntime
 import com.example.myexodus.domainusage.ClientDataResult
 import com.example.myexodus.domainusage.DnsQueryResult
 import com.example.myexodus.domainusage.DomainRuleProvider
@@ -109,6 +113,7 @@ class DnsSinkholeVpnService : VpnService() {
     @Inject lateinit var ruleProvider: DomainRuleProvider
     @Inject lateinit var usageHost: DomainUsageHost
     @Inject lateinit var storeFactory: AppRulesStoreFactory
+    @Inject lateinit var domainIntel: DomainIntelRuntime
 
     companion object {
         const val TAG = "MyExodusVpn"
@@ -204,6 +209,19 @@ class DnsSinkholeVpnService : VpnService() {
     /** Bumped by every [stopAll]; a start worker captured it before its establish (finding #21). */
     @Volatile private var stopGeneration = 0L
 
+    /**
+     * §12.6: a Private DNS switch while the tunnel is up must surface the bypass, not leave a
+     * stale "On for plain DNS only". The mode is read at start only, so watch it live here.
+     */
+    @Volatile private var privateDnsObserverRegistered = false
+    private val privateDnsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            detectPrivateDns()
+            evaluateHealth()
+            domainIntel.requestRebuild()
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> stopSinkhole()
@@ -232,7 +250,14 @@ class DnsSinkholeVpnService : VpnService() {
         val generation = stopGeneration
         try {
             detectPrivateDns()
+            if (!privateDnsObserverRegistered) {
+                contentResolver.registerContentObserver(
+                    Settings.Global.getUriFor("private_dns_mode"), false, privateDnsObserver,
+                )
+                privateDnsObserverRegistered = true
+            }
             publisher.loadFastPath() // sync policy cache first; authoritative reload follows async
+            domainIntel.ensureLoaded() // category policy load (§6.1); forwarding until ready
             rebuildBlocklist()
             scope.launch { publisher.loadFromDb() }
             val fd = Builder().apply {
@@ -449,7 +474,18 @@ class DnsSinkholeVpnService : VpnService() {
 
     /** TUN-traversing DNS (queries addressed to a non-TUN resolver, e.g. hardcoded DNS apps). */
     private fun handleDns(ip: VpnPacket.IpHeader, udp: VpnPacket.UdpHeader, packet: ByteArray) {
-        val query = DnsMessages.parseQuery(packet, udp.payloadOffset) ?: return
+        val query = DnsMessages.parseQuery(packet, udp.payloadOffset)
+        if (query == null) {
+            // Plan §5: unparseable queries are answered FORMERR when a header exists — never
+            // classified, never silently forwarded as bytes we could not read.
+            val header = DnsMessages.parseHeader(packet, udp.payloadOffset)
+            if (header != null) {
+                val reply = DnsMessages.buildFormErr(header)
+                val out = VpnPacket.buildUdpPacket(ip.dst, ip.src, udp.dstPort, udp.srcPort, reply)
+                if (BuildConfig.DEBUG) Log.i(TAG, "formerr v${ip.version} len=${packet.size} written=${writeTun(out)}") else writeTun(out)
+            }
+            return
+        }
         // Two decision sites compose here (S0 hazard 1): the policy blocklist stays authoritative
         // and answers first; the usage shaper only sees queries the blocklist did not answer, so a
         // query is never answered twice.
@@ -469,8 +505,51 @@ class DnsSinkholeVpnService : VpnService() {
             Log.i(TAG, "dns shaped v${ip.version} len=${decision.length} written=${writeTun(out)}")
             return
         }
-        // ADR #318: hold the query bytes + a prebuilt SERVFAIL so the retry and exhaustion
-        // paths need nothing from this packet afterwards.
+        // Domain-intel §4.7 step 5: only NO_MATCH is classified, and the lookup (SQLite)
+        // runs on the runtime's bounded executor — never on this TUN pump thread. With no
+        // enforceable category the path below is byte-for-byte the pre-feature behaviour.
+        if (domainIntel.enforceableNow) {
+            domainIntel.dnsExecutor.execute {
+                runCatching { classifyThenForward(ip, udp, packet, query) }
+                    .onFailure { Log.w(TAG, "category classify failed: ${it.javaClass.simpleName}") }
+            }
+            return
+        }
+        startPending(ip, udp, packet, query)
+    }
+
+    /** Runs on the domain-intel executor: classify, answer NXDOMAIN, or forward unchanged. */
+    private fun classifyThenForward(
+        ip: VpnPacket.IpHeader,
+        udp: VpnPacket.UdpHeader,
+        packet: ByteArray,
+        query: DnsMessages.Query,
+    ) {
+        val matched = domainIntel.classify(query.qname, query.qtype)
+        if (matched.isNotEmpty()) {
+            val reply = DnsMessages.buildCategoryNxDomain(query, packet, udp.payloadOffset)
+            val out = VpnPacket.buildUdpPacket(ip.dst, ip.src, udp.dstPort, udp.srcPort, reply)
+            val written = writeTun(out)
+            domainIntel.noteCategoryBlock(matched) // §4.10 daily aggregate
+            // A-04/INV-7: qname is user DNS data — debug diagnostics only.
+            if (BuildConfig.DEBUG) {
+                Log.i(TAG, "category nxdomain ${query.qname} cats=${matched.size} v${ip.version} written=$written")
+            }
+            return
+        }
+        startPending(ip, udp, packet, query)
+    }
+
+    /** Pre-feature forward tail (ADR #318): hold the query for retries, then send it. */
+    private fun startPending(
+        ip: VpnPacket.IpHeader,
+        udp: VpnPacket.UdpHeader,
+        packet: ByteArray,
+        query: DnsMessages.Query,
+    ) {
+        val payload = packet.copyOfRange(udp.payloadOffset, udp.payloadOffset + udp.payloadLength)
+        // Hold the query bytes + a prebuilt SERVFAIL so the retry and exhaustion paths need
+        // nothing from this packet afterwards.
         val key = "${ip.version}:${query.id}"
         val pending = PendingDns(
             deviceIp = ip.src,
@@ -478,6 +557,8 @@ class DnsSinkholeVpnService : VpnService() {
             dnsIp = ip.dst,
             isV6 = ip.isV6,
             queryBytes = payload,
+            // Offset-0 copy: the receive path rebuilds responses from queryBytes alone.
+            query = query.copy(questionEnd = query.questionEnd - udp.payloadOffset),
             servFailBytes = DnsMessages.buildServFail(query, packet, udp.payloadOffset),
         )
         pendingDns[key] = pending
@@ -495,6 +576,7 @@ class DnsSinkholeVpnService : VpnService() {
         val upstream = DnsUpstreamPolicy.pick(candidatesFor(pending.isV6), pending.attempts - 1) ?: return
         try {
             socket.send(DatagramPacket(pending.queryBytes, pending.queryBytes.size, upstream, 53))
+            pending.sentTo = upstream // §4.7 step 8: only this endpoint can answer this attempt
         } catch (e: IOException) {
             // Next attempt tries the next candidate; exhaustion answers SERVFAIL.
         }
@@ -593,14 +675,57 @@ class DnsSinkholeVpnService : VpnService() {
                 try { socket.receive(dp) } catch (e: IOException) { break }
                 if (dp.length < 12) continue
                 val id = VpnPacket.readShort(buf, 0) and 0xFFFF
-                val pending = pendingDns.remove("${if (isV6) 6 else 4}:$id") ?: continue
+                val key = "${if (isV6) 6 else 4}:$id"
+                val pending = pendingDns[key] ?: continue
+                // §4.7 step 8: a response is accepted only when it comes from the endpoint this
+                // attempt was sent to AND answers exactly the held question. Anything else is
+                // ignored without consuming the pending entry — the real answer (or the SERVFAIL
+                // deadline) still has its chance; no cache or diagnostic observes it.
+                if (pending.sentTo != null && dp.address != pending.sentTo) continue
+                val payload = buf.copyOf(dp.length)
+                val query = pending.query
+                if (!DnsMessages.matchesResponse(payload, query.qname, query.qtype, query.qclass)) continue
+                if (!pendingDns.remove(key, pending)) continue
                 // An answer proves this family's upstream path works again.
                 if (if (isV6) upstreamDown6 else upstreamDown4) {
                     if (isV6) upstreamDown6 = false else upstreamDown4 = false
                     evaluateHealth()
                 }
-                val payload = buf.copyOf(dp.length)
                 engine.onDnsResponse(payload, payload.size) // §6.2: observe the real answer first
+                if (domainIntel.enforceableNow) {
+                    when (val verdict = DnsCategoryFilter.inspect(payload, query.qname) { host ->
+                        domainIntel.classify(host, query.qtype)
+                    }) {
+                        is DnsCategoryFilter.Verdict.Block -> {
+                            // §4.7 step 9: discard the positive answer, NXDOMAIN the original.
+                            val reply = DnsMessages.buildCategoryNxDomain(query, pending.queryBytes, 0)
+                            writeTun(
+                                VpnPacket.buildUdpPacket(
+                                    pending.dnsIp, pending.deviceIp, 53, pending.devicePort, reply,
+                                ),
+                            )
+                            domainIntel.noteCategoryBlock(verdict.categoryIds)
+                            // A-04/INV-7: qname is user DNS data — debug diagnostics only.
+                            if (BuildConfig.DEBUG) Log.i(TAG, "category cname block ${query.qname} cats=${verdict.categoryIds.size}")
+                            continue
+                        }
+                        DnsCategoryFilter.Verdict.Malformed -> {
+                            // §5 error table: an uninspectable answer fails closed, fast.
+                            writeTun(
+                                VpnPacket.buildUdpPacket(
+                                    pending.dnsIp, pending.deviceIp, 53, pending.devicePort, pending.servFailBytes,
+                                ),
+                            )
+                            Log.w(TAG, "dns answer malformed for an outstanding query; servfail")
+                            continue
+                        }
+                        DnsCategoryFilter.Verdict.PassOverDepth -> {
+                            // §9: valid chain over eight links — forward unchanged, record coverage.
+                            diagnostics?.record(DiagnosticArea.DOMAIN_INTEL, "cname_over_depth")
+                        }
+                        DnsCategoryFilter.Verdict.Pass -> Unit
+                    }
+                }
                 writeTun(VpnPacket.buildUdpPacket(pending.dnsIp, pending.deviceIp, 53, pending.devicePort, payload))
             }
         } finally {
@@ -997,6 +1122,7 @@ class DnsSinkholeVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        runCatching { contentResolver.unregisterContentObserver(privateDnsObserver) }
         stopAll()
         super.onDestroy()
     }
@@ -1178,10 +1304,15 @@ class DnsSinkholeVpnService : VpnService() {
         val dnsIp: ByteArray,
         val isV6: Boolean,
         val queryBytes: ByteArray,
+        /** Parsed question, offsets relative to [queryBytes] (message at 0). */
+        val query: DnsMessages.Query,
         val servFailBytes: ByteArray,
     ) {
         /** Sends so far; the retry watchdog increments before each re-send. */
         @Volatile var attempts = 1
         @Volatile var lastSentAtMs = SystemClock.elapsedRealtime()
+
+        /** Endpoint of the latest successful send; only it may answer this attempt (§4.7). */
+        @Volatile var sentTo: InetAddress? = null
     }
 }

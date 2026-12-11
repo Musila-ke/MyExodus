@@ -187,6 +187,37 @@ class PartnerPushParserTest {
     }
 
     @Test
+    fun categoryDigestWake_carriesOnlyTheOpaqueId() {
+        // Plan §8.14: functions/category-inbox-logic.js buildCategoryWakeData emits exactly
+        // { v, type, id } — no category, count, or uid rides in the payload.
+        assertEquals(
+            PartnerPushWake.CategoryReport(MESSAGE_ID),
+            PartnerPushParser.parse(
+                mapOf("v" to "1", "type" to "PARTNER_CATEGORY_DIGEST", "id" to MESSAGE_ID),
+            ),
+        )
+    }
+
+    @Test
+    fun categoryDigestWake_withoutAUsableId_isIgnored() {
+        // This type exists only to point at one digest; unlike SYNC_AVAILABLE there is no
+        // generic-wake meaning, and an id must be a Firestore-shaped document id.
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(mapOf("v" to "1", "type" to "PARTNER_CATEGORY_DIGEST")),
+        )
+        for (id in listOf("", "has space", "has/slash", "a".repeat(129), "ümlaut")) {
+            assertEquals(
+                "id=$id",
+                PartnerPushWake.Ignored,
+                PartnerPushParser.parse(
+                    mapOf("v" to "1", "type" to "PARTNER_CATEGORY_DIGEST", "id" to id),
+                ),
+            )
+        }
+    }
+
+    @Test
     fun unknownOrAbsentType_isIgnored() {
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(emptyMap()))
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(mapOf("v" to "1")))

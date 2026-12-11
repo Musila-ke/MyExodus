@@ -63,6 +63,7 @@ import com.example.myexodus.data.db.DatabaseHealth
 import com.example.myexodus.data.db.DatabaseHealthStore
 import com.example.myexodus.data.db.DatabaseMigration
 import com.example.myexodus.data.db.LocalDatabaseMigration
+import com.example.myexodus.domainintel.enqueueCategorySync
 import com.example.myexodus.domainusage.AndroidDomainUsageHost
 import com.example.myexodus.recovery.RecoverySessionRepository
 import com.example.myexodus.streaks.MilestoneScheduler
@@ -551,6 +552,9 @@ class MyExodusApp : Application(), Configuration.Provider {
         enqueuePartnerEventSync(this)
         enqueueDeviceContact(this)
         enqueueDeviceContactNow(this)
+        // Plan §4.10/§8.13: the daily category aggregates upload on their own timer; consent
+        // changes kick it immediately from DomainIntelRuntime instead.
+        enqueueCategorySync(this)
         registerContactOnConnectivityRecovery()
         applicationScope.launch { partnerDelivery.get().reconcileOnStart() }
     }

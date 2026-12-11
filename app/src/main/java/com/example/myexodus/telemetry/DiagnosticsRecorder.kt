@@ -35,6 +35,7 @@ enum class DiagnosticArea(val wire: String) {
     SOS("sos"),
     BLOCKING("blocking"),
     DOMAIN_USAGE("domain_usage"),
+    DOMAIN_INTEL("domain_intel"),
     WIDGET("widget"),
     ACCOUNT("account"),
     STREAKS("streaks"),

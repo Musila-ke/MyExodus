@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Edit
@@ -85,6 +86,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -117,6 +119,7 @@ import com.example.myexodus.accountability.state.UnpairState
 import com.example.myexodus.accountability.sync.MessageSendOutcome
 import com.example.myexodus.accountability.sync.PartnerAlertHealth
 import com.example.myexodus.accountability.sync.PartnerSyncSignals
+import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.ui.AppMark
 import com.example.myexodus.ui.BackRow
@@ -171,6 +174,8 @@ private const val VIEW_PLANS = "plans"
 /** Owner mandate 2026-10-31: received rule/batch lifecycle rows as an organized page, not
  *  just the feed preview. */
 internal const val VIEW_RULES = "rules"
+/** Plan §8.14: the server-authoritative category digests this partner receives. */
+internal const val VIEW_REPORTS = "reports"
 private const val VIEW_PAIRING = "pairing"
 
 /** A partner-selection deep link returns to the hub — unless the same tap also named a plan
@@ -353,6 +358,10 @@ fun PartnerScreen(
     /** Plan Step 8: the server-derived connection reading (§8.10), coarse buckets only. Null =
      *  no honest answer right now — the card then claims nothing. */
     onLoadPartnerStatus: suspend (pairId: String) -> PartnerStatus? = { null },
+    /** Plan §8.14: the category digests fetched on open over the authenticated callable —
+     *  the server revalidates relationship and live consent, so nothing cached locally can
+     *  outlive a revocation. Null = the fetch failed; the page offers a retry. */
+    onLoadCategoryReports: suspend () -> List<CategoryDigestReport>? = { null },
     /** ADR #193 deep link: the plan a notification named — the Plans subpage opens it. */
     requestedPlanId: String? = null,
     onPlanConsumed: () -> Unit = {},
@@ -557,16 +566,20 @@ fun PartnerScreen(
     LaunchedEffect(view) { reload() }
 
     // A notification names one partner; opening it must show THAT partner, not whichever
-    // roster entry was selected last (owner report 2026-10-31).
-    LaunchedEffect(requestedPairId) {
-        val pairId = requestedPairId ?: return@LaunchedEffect
-        selectedPairId = pairId
-        selection?.selectedPairId = pairId
+    // roster entry was selected last (owner report 2026-10-31). A category report (§8.14)
+    // names no pair — the digest list is account-wide — so its view hint must still land.
+    LaunchedEffect(requestedPairId, requestedViewId) {
+        val pairId = requestedPairId
+        if (pairId != null) {
+            selectedPairId = pairId
+            selection?.selectedPairId = pairId
+        }
+        if (pairId == null && requestedViewId == null) return@LaunchedEffect
         // The plan notification carries BOTH extras; its plan surface owns the landing, so
         // this effect must not reset the view the plan effect claims (whichever runs first).
         view = pairDeepLinkView(requestedPlanId, requestedViewId)
         reload()
-        onPairConsumed()
+        if (pairId != null) onPairConsumed()
         onViewConsumed()
     }
 
@@ -796,6 +809,7 @@ fun PartnerScreen(
                             VIEW_ACTIVITY -> R.string.partner_tile_activity
                             VIEW_CHECKINS -> R.string.partner_tile_checkins
                             VIEW_RULES -> R.string.partner_tile_rules
+                            VIEW_REPORTS -> R.string.partner_tile_reports
                             else -> R.string.partner_tile_pairing
                         },
                     ),
@@ -866,6 +880,7 @@ fun PartnerScreen(
                         statusLoading = statusLoading,
                     )
                     VIEW_RULES -> RulesView(current)
+                    VIEW_REPORTS -> CategoryReportsView(onLoad = onLoadCategoryReports)
                     else -> PairingView(
                         state = current,
                         status = partnerStatus,
@@ -1029,6 +1044,13 @@ fun PartnerScreen(
                         subtitle = checkinsSubtitle,
                         tone = partnerStatus?.let(::connectionStateTone),
                         onClick = { view = VIEW_CHECKINS },
+                    )
+                    RowDivider()
+                    IndexRow(
+                        icon = Icons.Outlined.Assessment,
+                        title = stringResource(R.string.partner_tile_reports),
+                        subtitle = stringResource(R.string.partner_tile_reports_body),
+                        onClick = { view = VIEW_REPORTS },
                     )
                 }
                 HubGroup(R.string.partner_group_setup) {
@@ -2903,7 +2925,7 @@ private fun AlertRow(alert: PartnerAlert) {
 @Composable
 private fun RuleChangeDetail(alert: PartnerAlert.RuleChanged) {
     val after = alert.schedule ?: return
-    val res = LocalContext.current.resources
+    val res = LocalResources.current
     val changes = alert.previousSchedule?.let { after.changesFrom(it, res) }.orEmpty()
     if (changes.isEmpty()) {
         Text(after.summaryText(res), style = MaterialTheme.typography.bodySmall)

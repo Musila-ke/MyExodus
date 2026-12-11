@@ -1,0 +1,8 @@
+{
+  "file": "fixture_dataset_1.db",
+  "sequence": 1,
+  "sha256": "95fa550684bc61976978d4df31af2a99cfe3136fc3c4d211cfe205e5264bc3ed",
+  "taxonomyVersion": 1,
+  "rows": 8,
+  "builtBy": "tools/domain-dataset/compile.mjs"
+}

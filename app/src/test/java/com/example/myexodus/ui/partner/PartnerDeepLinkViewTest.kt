@@ -31,6 +31,8 @@ class PartnerDeepLinkViewTest {
         assertEquals(VIEW_REQUESTS, pairDeepLinkView(requestedPlanId = null, requestedViewId = VIEW_REQUESTS))
         // Owner ruling 2026-11-10: the permission-lost tap lands on the phone report.
         assertEquals(VIEW_CHECKINS, pairDeepLinkView(requestedPlanId = null, requestedViewId = VIEW_CHECKINS))
+        // §8.14: the category-report tap names no pair; the reports surface still owns it.
+        assertEquals(VIEW_REPORTS, pairDeepLinkView(requestedPlanId = null, requestedViewId = VIEW_REPORTS))
     }
 
     /** A plan outranks the subpage extra: both ride the plan notification's tap. */

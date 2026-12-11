@@ -1,0 +1,19 @@
+{
+  "sources": [
+    {
+      "id": "verification-seed",
+      "licence": "Project-internal verification seed: RFC 2606 reserved names plus operator-chosen test entries; not a licensed content feed",
+      "fetchedAtUtc": 1765411200000,
+      "entries": [
+        { "domain": "example.com", "category": "verification" },
+        { "domain": "example.net", "category": "verification" },
+        { "domain": "example.org", "category": "verification" },
+        { "domain": "pornhub.com", "category": "adult" },
+        { "domain": "xvideos.com", "category": "adult" },
+        { "domain": "xhamster.com", "category": "adult" },
+        { "domain": "bet365.com", "category": "betting" },
+        { "domain": "1xbet.com", "category": "betting" }
+      ]
+    }
+  ]
+}

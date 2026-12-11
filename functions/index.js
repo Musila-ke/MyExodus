@@ -478,3 +478,37 @@ exports._createRequestGuestDataDeletionHandler = createRequestGuestDataDeletionH
 exports._createProcessAccountDeletionHandler = createProcessAccountDeletionHandler;
 exports._createReconcileDeletionJobsHandler = createReconcileDeletionJobsHandler;
 exports._createAuthDeletionBackstopHandler = createAuthDeletionBackstopHandler;
+
+// Domain-intel plan §7 Steps 9-11 / §4.10-§4.12 / §8.13-§8.14 (owner override 2026-12-10:
+// Firestore us-central1 is the authoritative store): the category accountability inbox —
+// consent mirror, idempotent device-event ingestion with account aggregation, one daily
+// digest per user/partner pair, generic-wake outbox + retry sweep, partner inbox read, user
+// deletion and the 30-day retention sweep. `_create*Handler` are the emulator suite's seams.
+const {
+  createSetCategoryConsent,
+  createSetCategoryConsentHandler,
+  createSubmitCategoryEvents,
+  createSubmitCategoryEventsHandler,
+  createGetCategoryInbox,
+  createGetCategoryInboxHandler,
+  createDeleteMyCategoryData,
+  createDeleteMyCategoryDataHandler,
+  createCategoryNotifyTrigger,
+  createCategoryNotifySweep,
+  createCategoryRetentionSweep,
+  runCategoryNotifySweep,
+  runCategoryRetentionSweep,
+} = require('./category-inbox');
+exports.setCategoryConsent = createSetCategoryConsent({ db });
+exports.submitCategoryEvents = createSubmitCategoryEvents({ db });
+exports.getCategoryInbox = createGetCategoryInbox({ db });
+exports.deleteMyCategoryData = createDeleteMyCategoryData({ db });
+exports.categoryNotifyTrigger = createCategoryNotifyTrigger({ db });
+exports.categoryNotifySweep = createCategoryNotifySweep({ db });
+exports.categoryRetentionSweep = createCategoryRetentionSweep({ db });
+exports._createSetCategoryConsentHandler = createSetCategoryConsentHandler;
+exports._createSubmitCategoryEventsHandler = createSubmitCategoryEventsHandler;
+exports._createGetCategoryInboxHandler = createGetCategoryInboxHandler;
+exports._createDeleteMyCategoryDataHandler = createDeleteMyCategoryDataHandler;
+exports._runCategoryNotifySweep = runCategoryNotifySweep;
+exports._runCategoryRetentionSweep = runCategoryRetentionSweep;

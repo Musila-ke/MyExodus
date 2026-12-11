@@ -1446,6 +1446,75 @@ class AppRulesStoreMigrationTest {
         context.deleteDatabase("partner-gap-cause-test.db")
     }
 
+    /** v35 adds the domain-intel tables (domain-intel plan §4.2/§4.8). Additive in both
+     *  directions: the upgrade creates exactly the five new tables, and the rollback (D-33)
+     *  drops only those, leaving every pre-existing row untouched. */
+    @Test
+    fun migration34to35AndBack_createsTheDomainIntelTables_andKeepsEveryRow() {
+        val scratchPath = context.getDatabasePath("domain-intel-tables-test.db").absolutePath
+        AndroidSQLiteDriver().open(scratchPath).use { conn ->
+            conn.prepare("CREATE TABLE sentinel_table (id INTEGER NOT NULL, PRIMARY KEY(id))").use { it.step() }
+            conn.prepare("INSERT INTO sentinel_table (id) VALUES (1)").use { it.step() }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_34_35.migrate(conn) }
+
+            listOf(
+                "global_category_preference", "protection_sharing_preference",
+                "domain_intel_consent_audit", "device_daily_category_event",
+                "domain_dataset_activation",
+            ).forEach { table ->
+                assertTrue("$table is created", columnNames(conn, table).isNotEmpty())
+            }
+            // Each new table is usable exactly as the feature writes it, before the rollback.
+            conn.prepare(
+                "INSERT INTO global_category_preference (category_id, taxonomy_version, " +
+                    "global_category_block_enabled, share_with_partner, consent_version, updated_at) " +
+                    "VALUES (3, 1, 1, 1, 2, 100)",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT INTO protection_sharing_preference (id, enabled, age_verified, " +
+                    "consent_version, updated_at) VALUES (1, 1, 1, 2, 100)",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT INTO domain_intel_consent_audit (category_id, action, consent_version, at_utc) " +
+                    "VALUES (3, 'shared', 2, 100)",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT INTO device_daily_category_event (device_installation_id, category_id, " +
+                    "utc_date, taxonomy_version, blocked_count, first_observed_at, last_observed_at, " +
+                    "policy_generation, dataset_sequence, app_version, schema_version, upload_state) " +
+                    "VALUES ('dev-1', 3, '2026-12-11', 1, 5, 10, 20, 1, 1, '1.1.56', 1, 'PENDING')",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT INTO domain_dataset_activation (id, active_file_name, active_sequence, " +
+                    "active_hash, schema_version, highest_accepted_sequence, activated_at_utc, " +
+                    "metadata_expires_at_utc, taxonomy_version) " +
+                    "VALUES (1, 'dataset_1.db', 1, 'abc', 1, 1, 100, 200, 1)",
+            ).use { it.step() }
+            conn.prepare("SELECT blocked_count, upload_state FROM device_daily_category_event").use { stmt ->
+                assertTrue("the event row round-trips", stmt.step())
+                assertEquals(5L, stmt.getLong(0))
+                assertEquals("PENDING", stmt.getText(1))
+            }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_35_34.migrate(conn) }
+
+            listOf(
+                "global_category_preference", "protection_sharing_preference",
+                "domain_intel_consent_audit", "device_daily_category_event",
+                "domain_dataset_activation",
+            ).forEach { table ->
+                assertTrue("$table is dropped on rollback", columnNames(conn, table).isEmpty())
+            }
+            conn.prepare("SELECT id FROM sentinel_table").use { stmt ->
+                assertTrue("nothing else is touched on either direction", stmt.step())
+                assertEquals(1L, stmt.getLong(0))
+                assertFalse(stmt.step())
+            }
+        }
+        context.deleteDatabase("domain-intel-tables-test.db")
+    }
+
     private fun columnNames(conn: androidx.sqlite.SQLiteConnection, table: String): List<String> {
         val names = mutableListOf<String>()
         conn.prepare("PRAGMA table_info($table)").use { stmt ->

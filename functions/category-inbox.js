@@ -1,0 +1,623 @@
+'use strict';
+// Domain-intel plan §4.10-§4.12 / §6.4 / §8.13-§8.14 (owner override 2026-12-10: the
+// authoritative store is Firestore us-central1, not the planned Nairobi backend): the
+// category accountability inbox.
+//
+// Callables (all auth + App Check, server-resolved consent and recipients):
+//   setCategoryConsent      — mirrors the per-category share consent; writes an audit row and
+//                             scrubs revoked categories out of existing partner digests.
+//   submitCategoryEvents    — idempotent closed-day device events; aggregates per
+//                             uid+category+UTC date; creates the pair digest and outbox row.
+//   getCategoryInbox        — partner-side read; revalidates the pairing and live consent on
+//                             every fetch and filters categories again.
+//   deleteMyCategoryData    — FR-18 safe exit: deletes the caller's events, aggregates,
+//                             consent, audit, digests and pending wakes.
+// Triggers/sweeps: generic-wake dispatch (outbox onDocumentCreated + 5-minute retry sweep)
+// and the daily 30-day retention sweep (AR-09).
+//
+// Nothing here ever stores or returns a hostname, URL, IP or domain-derived HMAC (AR-07).
+
+const { randomUUID } = require('node:crypto');
+const { getFirestore, Timestamp } = require('firebase-admin/firestore');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
+const { logger } = require('firebase-functions');
+
+const { consumeLimit } = require('./rate-window');
+const { isValidInstallId } = require('./heartbeat-logic');
+const {
+  THRESHOLD,
+  RETENTION_DAYS,
+  AUDIT_RETENTION_DAYS,
+  MAX_EVENTS_PER_CALL,
+  UPLOAD_LIMIT_MAX,
+  UPLOAD_WINDOW_MS,
+  MAX_INSTALLATIONS,
+  MAX_ATTEMPTS,
+  SWEEP_BATCH,
+  INBOX_MAX_DIGESTS,
+  RESULT,
+  eventDocId,
+  aggregateDocId,
+  digestDocId,
+  expiryFrom,
+  retentionCutoffUtcDate,
+  validateEvent,
+  sharedCategoriesOf,
+  validateConsentInput,
+  visibleDigestCategories,
+  buildCategoryWakeData,
+} = require('./category-inbox-logic');
+
+require('./fcm-transport'); // registers the 'fcm' transport (AD-04)
+
+const REGION = 'us-central1';
+const MAX_PAIRINGS_PER_USER = 50;
+const MAX_SUBJECT_DIGESTS_PER_SCRUB = 90;
+const CLEANUP_BATCH = 200;
+const RETENTION_COLLECTIONS = [
+  'categoryDeviceEvents',
+  'categoryDailyAggregates',
+  'partnerCategoryDigests',
+  'categoryNotifyOutbox',
+  'categoryConsentAudit',
+];
+
+async function assertNotDeleting(db, uid) {
+  const tombstone = await db.doc(`deletionJobs/${uid}`).get();
+  if (tombstone.exists) throw new HttpsError('permission-denied', 'ACCOUNT_DELETING');
+}
+
+// ---------------------------------------------------------------------------------------
+// setCategoryConsent
+
+/**
+ * Removes revoked categories from every digest of the past retention window and cancels the
+ * pending wake when nothing shared remains. A later re-grant cannot resurrect scrubbed data.
+ */
+async function scrubRevokedCategories({ db, uid, revoked, nowMs }) {
+  if (!revoked.length) return;
+  const cutoff = retentionCutoffUtcDate(nowMs, RETENTION_DAYS);
+  const snap = await db.collection('partnerCategoryDigests')
+    .where('subjectUid', '==', uid)
+    .where('utcDate', '>=', cutoff)
+    .limit(MAX_SUBJECT_DIGESTS_PER_SCRUB)
+    .get();
+  for (const doc of snap.docs) {
+    const categories = { ...(doc.get('categories') || {}) };
+    let changed = false;
+    for (const categoryId of revoked) {
+      if (categoryId in categories) {
+        delete categories[categoryId];
+        changed = true;
+      }
+    }
+    if (!changed) continue;
+    const outboxRef = db.doc(`categoryNotifyOutbox/${doc.id}`);
+    if (Object.keys(categories).length === 0) {
+      const batch = db.batch();
+      batch.delete(doc.ref);
+      batch.delete(outboxRef);
+      await batch.commit();
+      continue;
+    }
+    await doc.ref.update({ categories, updatedAtMs: nowMs });
+    const outboxSnap = await outboxRef.get();
+    if (outboxSnap.exists && outboxSnap.get('status') === 'PENDING') {
+      await outboxRef.set({ status: 'CANCELLED', cancelReason: 'CONSENT_REVOKED', updatedAtMs: nowMs }, { merge: true });
+    }
+  }
+}
+
+function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
+  return async function setCategoryConsentHandler(request) {
+    const auth = request.auth;
+    if (!auth) throw new HttpsError('unauthenticated', 'anonymous sign-in required');
+    const validation = validateConsentInput(request.data);
+    if (!validation.ok) {
+      logger.warn('setCategoryConsent rejected', { reason: validation.reason });
+      throw new HttpsError('invalid-argument', validation.reason);
+    }
+    await assertNotDeleting(db, auth.uid);
+    const nowMs = now();
+    const consentRef = db.doc(`categorySharingConsent/${auth.uid}`);
+    let revoked = [];
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(consentRef);
+      const previous = snap.exists ? [...sharedCategoriesOf(snap.data())] : [];
+      revoked = previous.filter((categoryId) => !validation.shared.includes(categoryId));
+      tx.set(consentRef, {
+        uid: auth.uid,
+        shared: validation.shared,
+        ageVerified: validation.ageVerified,
+        consentVersion: validation.consentVersion,
+        updatedAtMs: nowMs,
+        expireAt: expiryFrom(nowMs, AUDIT_RETENTION_DAYS),
+      });
+      const added = validation.shared.filter((categoryId) => !previous.includes(categoryId));
+      if (added.length || revoked.length || !snap.exists) {
+        tx.set(db.collection('categoryConsentAudit').doc(), {
+          uid: auth.uid,
+          shared: validation.shared,
+          added,
+          removed: revoked,
+          ageVerified: validation.ageVerified,
+          consentVersion: validation.consentVersion,
+          atMs: nowMs,
+          expireAt: expiryFrom(nowMs, AUDIT_RETENTION_DAYS),
+        });
+      }
+    });
+    await scrubRevokedCategories({ db, uid: auth.uid, revoked, nowMs });
+    return { ok: true, shared: validation.shared };
+  };
+}
+
+function createSetCategoryConsent({ db = getFirestore() } = {}) {
+  return onCall(
+    { region: REGION, memory: '256MiB', timeoutSeconds: 15, minInstances: 0, maxInstances: 20, enforceAppCheck: true },
+    createSetCategoryConsentHandler({ db }),
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+// submitCategoryEvents
+
+/**
+ * One device event idempotently inserted; the account-level aggregate increments only on a
+ * first insert (§4.11 "Duplicate upload: acknowledge the existing event ID without
+ * incrementing counts twice").
+ */
+async function processCategoryEvent({ db, uid, installationId, event, at }) {
+  const eventRef = db.doc(`categoryDeviceEvents/${eventDocId(uid, event.eventId)}`);
+  const aggregateRef = db.doc(`categoryDailyAggregates/${aggregateDocId(uid, event.categoryId, event.utcDate)}`);
+  return db.runTransaction(async (tx) => {
+    const [eventSnap, aggregateSnap] = await Promise.all([tx.get(eventRef), tx.get(aggregateRef)]);
+    const priorCount = aggregateSnap.exists ? Number(aggregateSnap.get('count')) || 0 : 0;
+    if (eventSnap.exists) {
+      return { result: { eventId: event.eventId, code: RESULT.DUPLICATE }, total: priorCount };
+    }
+    const total = priorCount + event.blockedDnsRequestCount;
+    tx.set(eventRef, { uid, installationId, ...event, receivedAtMs: at, expireAt: expiryFrom(at) });
+    tx.set(aggregateRef, {
+      uid,
+      categoryId: event.categoryId,
+      utcDate: event.utcDate,
+      count: total,
+      updatedAtMs: at,
+      expireAt: expiryFrom(at),
+    }, { merge: true });
+    return {
+      result: { eventId: event.eventId, code: RESULT.ACCEPTED, categoryId: event.categoryId, utcDate: event.utcDate },
+      total,
+    };
+  });
+}
+
+/**
+ * One digest per subject/partner/UTC day, created only for a category that is shared now and
+ * has reached the threshold (§8.14). The outbox row is written in the same transaction as a
+ * new digest, so a crash can never leave an unsent digest without its wake.
+ */
+async function ensureDigest({ db, uid, partnerUid, pairId, categoryId, utcDate, total, at }) {
+  const id = digestDocId(uid, partnerUid, utcDate);
+  const digestRef = db.doc(`partnerCategoryDigests/${id}`);
+  const outboxRef = db.doc(`categoryNotifyOutbox/${id}`);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(digestRef);
+    if (snap.exists) {
+      const categories = { ...(snap.get('categories') || {}), [categoryId]: total };
+      tx.update(digestRef, { categories, pairId, updatedAtMs: at });
+      return 0;
+    }
+    const notificationId = randomUUID();
+    tx.set(digestRef, {
+      subjectUid: uid,
+      partnerUid,
+      pairId,
+      utcDate,
+      categories: { [categoryId]: total },
+      notificationId,
+      createdAtMs: at,
+      updatedAtMs: at,
+      expireAt: expiryFrom(at),
+    });
+    tx.set(outboxRef, {
+      subjectUid: uid,
+      partnerUid,
+      notificationId,
+      status: 'PENDING',
+      attempts: 0,
+      createdAtMs: at,
+      expireAt: expiryFrom(at),
+    });
+    return 1;
+  });
+}
+
+function utcDateOfMs(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function pairStartMs(data) {
+  for (const stamp of [data.activatedAt, data.createdAt]) {
+    if (stamp && typeof stamp.toMillis === 'function') return stamp.toMillis();
+    if (stamp instanceof Date) return stamp.getTime();
+  }
+  return null;
+}
+
+async function createDigestsForTouched({ db, uid, touched, shared, at }) {
+  const pairsSnap = await db.collection('pairings')
+    .where('members', 'array-contains', uid)
+    .limit(MAX_PAIRINGS_PER_USER)
+    .get();
+  const partners = [];
+  for (const pairDoc of pairsSnap.docs) {
+    const data = pairDoc.data();
+    if (data.status !== 'active') continue;
+    const members = Array.isArray(data.members) ? data.members : [];
+    const partnerUid = members.find((member) => member !== uid);
+    if (!partnerUid) continue;
+    const startedMs = pairStartMs(data);
+    partners.push({ pairId: pairDoc.id, partnerUid, startedOn: startedMs === null ? null : utcDateOfMs(startedMs) });
+  }
+  if (!partners.length) return 0;
+  let created = 0;
+  for (const { categoryId, utcDate, total } of touched.values()) {
+    if (!shared.has(categoryId) || total < THRESHOLD) continue;
+    for (const partner of partners) {
+      // AR-09: a partner linked after the event day never receives queued historical
+      // activity. Unknown pair age (legacy doc without stamps) is treated as pre-existing.
+      if (partner.startedOn && utcDate < partner.startedOn) continue;
+      created += await ensureDigest({
+        db, uid, partnerUid: partner.partnerUid, pairId: partner.pairId, categoryId, utcDate, total, at,
+      });
+    }
+  }
+  return created;
+}
+
+function createSubmitCategoryEventsHandler({ db, now = () => Date.now() }) {
+  return async function submitCategoryEventsHandler(request) {
+    const auth = request.auth;
+    if (!auth) throw new HttpsError('unauthenticated', 'anonymous sign-in required');
+    const data = request.data || {};
+    const installationId = data.installationId;
+    const events = data.events;
+    if (!isValidInstallId(installationId)) {
+      throw new HttpsError('invalid-argument', 'INVALID_INSTALLATION');
+    }
+    if (!Array.isArray(events) || events.length < 1 || events.length > MAX_EVENTS_PER_CALL) {
+      throw new HttpsError('invalid-argument', 'INVALID_BATCH');
+    }
+    await assertNotDeleting(db, auth.uid);
+    // §8.13: the installation must already be registered under this uid — auth alone cannot
+    // prove the caller owns a device id.
+    const installSnap = await db.doc(`users/${auth.uid}/push_installations/${installationId}`).get();
+    if (!installSnap.exists) throw new HttpsError('permission-denied', 'INSTALL_NOT_REGISTERED');
+
+    const at = now();
+    const allowed = await consumeLimit(
+      db, `rate-limits/categoryUpload_${auth.uid}`, UPLOAD_LIMIT_MAX, UPLOAD_WINDOW_MS, at,
+    );
+    if (!allowed) throw new HttpsError('resource-exhausted', 'RATE_LIMITED');
+
+    const consentSnap = await db.doc(`categorySharingConsent/${auth.uid}`).get();
+    const shared = sharedCategoriesOf(consentSnap.exists ? consentSnap.data() : null);
+
+    const results = [];
+    const touched = new Map();
+    for (const wire of events) {
+      const validated = validateEvent(wire, installationId, at);
+      if (!validated.ok) {
+        results.push({ eventId: wire && wire.eventId, code: RESULT.INVALID, reason: validated.reason });
+        continue;
+      }
+      const event = validated.event;
+      if (!shared.has(event.categoryId)) {
+        results.push({ eventId: event.eventId, code: RESULT.NOT_SHARED });
+        continue;
+      }
+      try {
+        const outcome = await processCategoryEvent({ db, uid: auth.uid, installationId, event, at });
+        results.push(outcome.result);
+        // Duplicates re-check the threshold too: a crashed first pass must heal on retry.
+        if (outcome.total >= THRESHOLD) {
+          touched.set(`${event.categoryId}|${event.utcDate}`, {
+            categoryId: event.categoryId, utcDate: event.utcDate, total: outcome.total,
+          });
+        }
+      } catch (e) {
+        logger.warn('submitCategoryEvents transient failure', {
+          reason: e && e.message ? e.message : 'unknown',
+        });
+        results.push({ eventId: event.eventId, code: RESULT.RETRYABLE });
+      }
+    }
+
+    const digestsCreated = touched.size
+      ? await createDigestsForTouched({ db, uid: auth.uid, touched, shared, at })
+      : 0;
+    return { results, digestsCreated };
+  };
+}
+
+function createSubmitCategoryEvents({ db = getFirestore() } = {}) {
+  return onCall(
+    { region: REGION, memory: '256MiB', timeoutSeconds: 60, minInstances: 0, maxInstances: 10, enforceAppCheck: true },
+    createSubmitCategoryEventsHandler({ db }),
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+// getCategoryInbox
+
+function createGetCategoryInboxHandler({ db }) {
+  return async function getCategoryInboxHandler(request) {
+    const auth = request.auth;
+    if (!auth) throw new HttpsError('unauthenticated', 'anonymous sign-in required');
+    await assertNotDeleting(db, auth.uid);
+    const requested = Number(request.data && request.data.limit);
+    const limit = Number.isInteger(requested)
+      ? Math.min(Math.max(requested, 1), INBOX_MAX_DIGESTS)
+      : 14;
+    const snap = await db.collection('partnerCategoryDigests')
+      .where('partnerUid', '==', auth.uid)
+      .orderBy('utcDate', 'desc')
+      .limit(limit)
+      .get();
+    if (snap.empty) return { digests: [] };
+
+    const pairIds = [...new Set(snap.docs.map((doc) => doc.get('pairId')))];
+    const subjectUids = [...new Set(snap.docs.map((doc) => doc.get('subjectUid')))];
+    const [pairDocs, consentDocs] = await Promise.all([
+      Promise.all(pairIds.map((pairId) => db.doc(`pairings/${pairId}`).get())),
+      Promise.all(subjectUids.map((uid) => db.doc(`categorySharingConsent/${uid}`).get())),
+    ]);
+    const relationOk = new Map(pairDocs.map((doc) => [
+      doc.id,
+      doc.exists && doc.get('status') === 'active' && Array.isArray(doc.get('members')) &&
+        doc.get('members').includes(auth.uid),
+    ]));
+    const sharedBySubject = new Map(consentDocs.map((doc) => [
+      doc.id, sharedCategoriesOf(doc.exists ? doc.data() : null),
+    ]));
+
+    const digests = [];
+    for (const doc of snap.docs) {
+      const digest = doc.data();
+      if (!relationOk.get(digest.pairId)) continue;
+      const pairDoc = pairDocs.find((pair) => pair.id === digest.pairId);
+      if (!pairDoc || !pairDoc.get('members').includes(digest.subjectUid)) continue;
+      const visible = visibleDigestCategories(
+        digest.categories,
+        sharedBySubject.get(digest.subjectUid) || new Set(),
+      );
+      const categories = Object.entries(visible)
+        .map(([key, count]) => ({ categoryId: Number(key), count }))
+        .sort((a, b) => a.categoryId - b.categoryId);
+      if (!categories.length) continue;
+      digests.push({
+        utcDate: digest.utcDate,
+        notificationId: digest.notificationId,
+        subjectUid: digest.subjectUid,
+        categories,
+        generatedAtMs: digest.createdAtMs,
+        source: 'device_reported', // AR-08: never presented as independently verified
+      });
+    }
+    return { digests };
+  };
+}
+
+function createGetCategoryInbox({ db = getFirestore() } = {}) {
+  return onCall(
+    { region: REGION, memory: '256MiB', timeoutSeconds: 15, minInstances: 0, maxInstances: 20, enforceAppCheck: true },
+    createGetCategoryInboxHandler({ db }),
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+// deleteMyCategoryData
+
+async function deleteByQuery(db, query, counter) {
+  for (;;) {
+    const snap = await query.limit(CLEANUP_BATCH).get();
+    if (snap.empty) return;
+    const batch = db.batch();
+    snap.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+    counter.deleted += snap.size;
+    if (snap.size < CLEANUP_BATCH) return;
+  }
+}
+
+function createDeleteMyCategoryDataHandler({ db }) {
+  return async function deleteMyCategoryDataHandler(request) {
+    const auth = request.auth;
+    if (!auth) throw new HttpsError('unauthenticated', 'anonymous sign-in required');
+    const counter = { deleted: 0 };
+    await deleteByQuery(db, db.collection('categoryDeviceEvents').where('uid', '==', auth.uid), counter);
+    await deleteByQuery(db, db.collection('categoryDailyAggregates').where('uid', '==', auth.uid), counter);
+    await deleteByQuery(db, db.collection('categoryConsentAudit').where('uid', '==', auth.uid), counter);
+    const digests = await db.collection('partnerCategoryDigests')
+      .where('subjectUid', '==', auth.uid)
+      .limit(MAX_SUBJECT_DIGESTS_PER_SCRUB)
+      .get();
+    for (const digest of digests.docs) {
+      const batch = db.batch();
+      batch.delete(digest.ref);
+      batch.delete(db.doc(`categoryNotifyOutbox/${digest.id}`));
+      await batch.commit();
+      counter.deleted += 1;
+    }
+    const consentRef = db.doc(`categorySharingConsent/${auth.uid}`);
+    if ((await consentRef.get()).exists) {
+      await consentRef.delete();
+      counter.deleted += 1;
+    }
+    return { ok: true, deleted: counter.deleted };
+  };
+}
+
+function createDeleteMyCategoryData({ db = getFirestore() } = {}) {
+  return onCall(
+    { region: REGION, memory: '256MiB', timeoutSeconds: 120, minInstances: 0, maxInstances: 5, enforceAppCheck: true },
+    createDeleteMyCategoryDataHandler({ db }),
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+// Generic wake dispatch + retry sweep
+
+function defaultSend() {
+  const { dispatchViaProvider } = require('./dispatch');
+  return (installation, wakeData) => dispatchViaProvider(installation, wakeData);
+}
+
+/**
+ * Revalidates pairing + live consent immediately before dispatch (§4.11/§8.13), then sends
+ * the generic wake to each usable partner installation. Never logs or transmits category ids.
+ */
+async function dispatchOutboxEntry({ db, digestId, send, at }) {
+  const outboxRef = db.doc(`categoryNotifyOutbox/${digestId}`);
+  const outboxSnap = await outboxRef.get();
+  if (!outboxSnap.exists) return { status: 'MISSING' };
+  const outbox = outboxSnap.data();
+  if (outbox.status !== 'PENDING') return { status: outbox.status };
+
+  const digestSnap = await db.doc(`partnerCategoryDigests/${digestId}`).get();
+  let relationActive = false;
+  let visible = {};
+  if (digestSnap.exists) {
+    const digest = digestSnap.data();
+    const pairSnap = await db.doc(`pairings/${digest.pairId}`).get();
+    relationActive = pairSnap.exists && pairSnap.get('status') === 'active' &&
+      Array.isArray(pairSnap.get('members')) &&
+      pairSnap.get('members').includes(digest.subjectUid) &&
+      pairSnap.get('members').includes(digest.partnerUid);
+    if (relationActive) {
+      const consentSnap = await db.doc(`categorySharingConsent/${digest.subjectUid}`).get();
+      const shared = sharedCategoriesOf(consentSnap.exists ? consentSnap.data() : null);
+      visible = visibleDigestCategories(digest.categories, shared);
+    }
+  }
+  if (!digestSnap.exists || !relationActive || Object.keys(visible).length === 0) {
+    const cancelReason = !digestSnap.exists ? 'DIGEST_GONE'
+      : (!relationActive ? 'RELATION_REVOKED' : 'CONSENT_REVOKED');
+    await outboxRef.set({ status: 'CANCELLED', cancelReason, updatedAtMs: at }, { merge: true });
+    return { status: 'CANCELLED' };
+  }
+
+  const partnerUid = digestSnap.get('partnerUid');
+  const notificationId = digestSnap.get('notificationId');
+  const installsSnap = await db.collection(`users/${partnerUid}/push_installations`)
+    .limit(MAX_INSTALLATIONS)
+    .get();
+  const wakeData = buildCategoryWakeData(notificationId);
+  let sent = 0;
+  for (const doc of installsSnap.docs) {
+    const installation = { id: doc.id, ...doc.data() };
+    if (installation.provider !== 'fcm' || installation.stale === true ||
+        installation.pushEligible === false || !installation.token) continue;
+    try {
+      await send(installation, wakeData);
+      sent += 1;
+    } catch (e) {
+      logger.warn('category digest wake failed', { reason: e && e.code ? e.code : 'SEND_FAILED' });
+    }
+  }
+  const attempts = (Number(outbox.attempts) || 0) + 1;
+  const status = sent > 0 ? 'SENT' : (attempts >= MAX_ATTEMPTS ? 'FAILED' : 'PENDING');
+  const update = { status, attempts, updatedAtMs: at };
+  if (sent > 0) update.lastSentAtMs = at;
+  await outboxRef.set(update, { merge: true });
+  return { status, sent };
+}
+
+function createCategoryNotifyTrigger({ db = getFirestore() } = {}) {
+  return onDocumentCreated(
+    { region: REGION, document: 'categoryNotifyOutbox/{digestId}', retry: false, maxInstances: 10 },
+    async (event) => {
+      await dispatchOutboxEntry({ db, digestId: event.params.digestId, send: defaultSend(), at: Date.now() });
+    },
+  );
+}
+
+async function runCategoryNotifySweep({ db, send = defaultSend(), now = () => Date.now() }) {
+  const snap = await db.collection('categoryNotifyOutbox')
+    .where('status', '==', 'PENDING')
+    .where('attempts', '<', MAX_ATTEMPTS)
+    .orderBy('attempts')
+    .limit(SWEEP_BATCH)
+    .get();
+  let sent = 0;
+  for (const doc of snap.docs) {
+    try {
+      const outcome = await dispatchOutboxEntry({ db, digestId: doc.id, send, at: now() });
+      if (outcome.status === 'SENT') sent += 1;
+    } catch (e) {
+      logger.warn('category notify sweep entry failed', { reason: e && e.message ? e.message : 'unknown' });
+    }
+  }
+  return { examined: snap.size, sent };
+}
+
+function createCategoryNotifySweep({ db = getFirestore() } = {}) {
+  return onSchedule(
+    { schedule: 'every 5 minutes', region: REGION, maxInstances: 1, timeoutSeconds: 120 },
+    () => runCategoryNotifySweep({ db }),
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+// 30-day retention (AR-09)
+
+async function runCategoryRetentionSweep({ db, now = () => Date.now() }) {
+  const cutoff = Timestamp.fromMillis(now());
+  let deleted = 0;
+  for (const collection of RETENTION_COLLECTIONS) {
+    for (;;) {
+      const snap = await db.collection(collection)
+        .where('expireAt', '<=', cutoff)
+        .limit(CLEANUP_BATCH)
+        .get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+      deleted += snap.size;
+      if (snap.size < CLEANUP_BATCH) break;
+    }
+  }
+  if (deleted > 0) logger.info('category inbox retention', { deleted });
+  return { deleted };
+}
+
+function createCategoryRetentionSweep({ db = getFirestore() } = {}) {
+  return onSchedule(
+    { schedule: '23 2 * * *', timeZone: 'UTC', region: REGION, maxInstances: 1, timeoutSeconds: 300 },
+    () => runCategoryRetentionSweep({ db }),
+  );
+}
+
+module.exports = {
+  createSetCategoryConsent,
+  createSetCategoryConsentHandler,
+  createSubmitCategoryEvents,
+  createSubmitCategoryEventsHandler,
+  createGetCategoryInbox,
+  createGetCategoryInboxHandler,
+  createDeleteMyCategoryData,
+  createDeleteMyCategoryDataHandler,
+  createCategoryNotifyTrigger,
+  createCategoryNotifySweep,
+  createCategoryRetentionSweep,
+  runCategoryNotifySweep,
+  runCategoryRetentionSweep,
+  dispatchOutboxEntry,
+  processCategoryEvent,
+  ensureDigest,
+};

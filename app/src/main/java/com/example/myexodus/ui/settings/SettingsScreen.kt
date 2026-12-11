@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
@@ -98,6 +99,8 @@ fun SettingsScreen(
     /** App Lock plan §5: the feature's current on/off state and its enable/disable driver. */
     appLockEnabled: Boolean,
     appLockController: AppLockController,
+    /** Domain-intel plan §8.2: the category opt-in, sharing and status pane. */
+    domainIntel: DomainIntelViewModel,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -184,12 +187,18 @@ fun SettingsScreen(
             onBack = { pane = null },
             modifier = modifier,
         )
+        PANE_CATEGORIES -> CategorySettingsScreen(
+            viewModel = domainIntel,
+            onBack = { pane = null },
+            modifier = modifier,
+        )
         else -> SettingsIndex(
             modifier = modifier,
             serviceEnabled = serviceEnabled,
             degradation = degradation,
             checks = loaded,
             appLockEnabled = appLockEnabled,
+            domainIntel = domainIntel,
             account = account,
             update = update,
             monitor = monitor,
@@ -209,6 +218,7 @@ private const val PANE_SUPPORT = "support"
 private const val PANE_ACCOUNT = "account"
 private const val PANE_BACKUP_KEY = "backup_key"
 private const val PANE_APP_LOCK = "app_lock"
+private const val PANE_CATEGORIES = "categories"
 
 @Composable
 private fun SettingsIndex(
@@ -216,6 +226,7 @@ private fun SettingsIndex(
     degradation: ProtectionDegradation?,
     checks: ProtectionChecks?,
     appLockEnabled: Boolean,
+    domainIntel: DomainIntelViewModel,
     account: AccountViewModel,
     update: UpdateViewModel,
     monitor: EnhancedModeHealthMonitor,
@@ -261,6 +272,8 @@ private fun SettingsIndex(
     // Fix A discoverability (owner 2026-11-15): a paused partner registration puts the
     // attention dot on the Account row that leads to the card and its Verify action.
     val deliveryBlock by account.deliveryBlock.collectAsStateWithLifecycle()
+    // FR-16: the category row states the same live status the pane's hero does.
+    val categoryStatus by domainIntel.status.collectAsStateWithLifecycle()
 
     Column(
         modifier = modifier
@@ -313,6 +326,15 @@ private fun SettingsIndex(
                         else -> StatusTone.ATTENTION
                     },
                     onClick = { onOpenPane(PANE_PROTECTION) },
+                )
+
+                RowDivider()
+                IndexRow(
+                    icon = Icons.Outlined.Category,
+                    title = stringResource(R.string.categories_title),
+                    subtitle = stringResource(statusLabelRes(categoryStatus)),
+                    tone = statusTone(categoryStatus),
+                    onClick = { onOpenPane(PANE_CATEGORIES) },
                 )
 
                 RowDivider()

@@ -3,16 +3,43 @@ package com.example.myexodus.vpn
 import java.nio.ByteBuffer
 
 /**
- * Minimal DNS message codec for the sinkhole spike (plan §6 / §7 step 3). Only the query
- * shape we answer is parsed (QDCOUNT=1, no qname compression in queries); anything else
- * on port 53 is dropped locally — the device resolver retries or falls back.
+ * Minimal DNS message codec for the sinkhole (blocking spike §6 / §7 step 3, category plan
+ * §4.7). Queries are parsed only in the shape we answer (QDCOUNT=1, no qname compression);
+ * responses are parsed only enough to correlate them with an outstanding query and to walk
+ * the answer-section CNAME chain. Anything unparseable is never classified as a basis to
+ * block (a plausible answer is answered FORMERR per the plan's error table).
  */
 object DnsMessages {
 
-    data class Query(val id: Int, val qname: String, val flags: Int, val questionEnd: Int)
+    data class Query(
+        val id: Int,
+        val qname: String,
+        val qtype: Int,
+        val qclass: Int,
+        val flags: Int,
+        val questionEnd: Int,
+    )
+
+    data class Header(val id: Int, val flags: Int, val qdcount: Int)
+
+    /** EDNS0 presence in the request's additional section (§4.7: preserve DO, no options). */
+    data class EdnsInfo(val doBit: Boolean)
 
     private fun readShort(data: ByteArray, offset: Int): Int =
         ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
+
+    private fun readInt(data: ByteArray, offset: Int): Int =
+        (readShort(data, offset) shl 16) or readShort(data, offset + 2)
+
+    /** Header-only parse for the FORMERR path; null when there aren't even 12 bytes. */
+    fun parseHeader(packet: ByteArray, offset: Int): Header? {
+        if (offset < 0 || offset + 12 > packet.size) return null
+        return Header(
+            id = readShort(packet, offset) and 0xFFFF,
+            flags = readShort(packet, offset + 2) and 0xFFFF,
+            qdcount = readShort(packet, offset + 4) and 0xFFFF,
+        )
+    }
 
     fun parseQuery(packet: ByteArray, offset: Int): Query? {
         if (offset + 12 > packet.size) return null
@@ -35,7 +62,90 @@ object DnsMessages {
         if (i + 4 > packet.size) return null // QTYPE + QCLASS
         val qname = sb.toString().lowercase()
         if (qname.length > 253) return null
-        return Query(id, qname, flags, i + 4)
+        return Query(
+            id = id,
+            qname = qname,
+            qtype = readShort(packet, i) and 0xFFFF,
+            qclass = readShort(packet, i + 2) and 0xFFFF,
+            flags = flags,
+            questionEnd = i + 4,
+        )
+    }
+
+    /**
+     * Reads a possibly-compressed domain name starting at [start] (message-relative offsets,
+     * as in a standalone DNS payload). Returns the name and the index just past it, or null
+     * on any malformation (bounds, loops, >255 octets).
+     */
+    fun readName(packet: ByteArray, start: Int): Pair<String, Int>? {
+        val sb = StringBuilder()
+        var i = start
+        var next = -1
+        var jumps = 0
+        var octets = 0
+        while (true) {
+            if (i < 0 || i >= packet.size) return null
+            val len = packet[i].toInt() and 0xFF
+            if (len == 0) {
+                if (next < 0) next = i + 1
+                break
+            }
+            if (len and 0xC0 == 0xC0) {
+                if (i + 1 >= packet.size) return null
+                if (next < 0) next = i + 2
+                if (++jumps > 32) return null
+                i = ((len and 0x3F) shl 8) or (packet[i + 1].toInt() and 0xFF)
+                continue
+            }
+            if (len and 0xC0 != 0) return null
+            i += 1
+            if (i + len > packet.size) return null
+            octets += len + 1
+            if (octets > 255) return null
+            if (sb.isNotEmpty()) sb.append('.')
+            for (k in 0 until len) sb.append((packet[i + k].toInt() and 0xFF).toChar())
+            i += len
+        }
+        return sb.toString() to next
+    }
+
+    /** Skips an RR owner name (pointer or labels) without decoding it. */
+    private fun skipName(packet: ByteArray, start: Int): Int? {
+        var i = start
+        var guard = 0
+        while (i < packet.size && guard++ < 255) {
+            val len = packet[i].toInt() and 0xFF
+            if (len == 0) return i + 1
+            if (len and 0xC0 == 0xC0) return if (i + 2 <= packet.size) i + 2 else null
+            if (len and 0xC0 != 0) return null
+            i += 1 + len
+        }
+        return null
+    }
+
+    /** Locates an EDNS0 OPT RR in the request's additional section; null when absent/broken. */
+    private fun findEdns(packet: ByteArray, offset: Int, questionEnd: Int): EdnsInfo? {
+        val authority = readShort(packet, offset + 6) + readShort(packet, offset + 8)
+        val additional = readShort(packet, offset + 10)
+        var i = questionEnd
+        repeat(authority) {
+            i = skipName(packet, i) ?: return null
+            if (i + 10 > packet.size) return null
+            val rdlen = readShort(packet, i + 8)
+            i += 10 + rdlen
+            if (i > packet.size) return null
+        }
+        repeat(additional) {
+            i = skipName(packet, i) ?: return null
+            if (i + 10 > packet.size) return null
+            val type = readShort(packet, i)
+            val ttl = readInt(packet, i + 4)
+            val rdlen = readShort(packet, i + 8)
+            if (type == 41) return EdnsInfo(doBit = ttl and 0x8000 != 0)
+            i += 10 + rdlen
+            if (i > packet.size) return null
+        }
+        return null
     }
 
     /** NXDOMAIN response: header + verbatim question echo; QR set, RD echoed, RCODE=3. */
@@ -56,6 +166,72 @@ object DnsMessages {
         buf.putShort(0); buf.putShort(0); buf.putShort(0) // AN, NS, AR
         buf.put(packet, offset + 12, questionLen)
         return buf.array()
+    }
+
+    /**
+     * FORMERR for an unparseable query (plan §5 error table). Only the header is echoed:
+     * id, opcode and RD copied; QR and RA set; counts zero.
+     */
+    fun buildFormErr(header: Header): ByteArray {
+        val buf = ByteBuffer.allocate(12)
+        buf.putShort(header.id.toShort())
+        val opcode = (header.flags shr 11) and 0xF
+        val flags = 0x8000 or (opcode shl 11) or (header.flags and 0x0100) or 0x0080 or 0x0001
+        buf.putShort(flags.toShort())
+        repeat(4) { buf.putShort(0) }
+        return buf.array()
+    }
+
+    /**
+     * FR-14: synthetic NXDOMAIN for a global category block. QR=1, opcode/RD/CD copied,
+     * RA=1 (the sinkhole forwards to recursive resolvers), AA=TC=AD=0, RCODE=3, question
+     * echoed verbatim, one authority SOA (TTL 5, MINIMUM 5) at the question name, and — when
+     * the request carried EDNS — one option-less OPT with the DO bit preserved. No DNSSEC
+     * proof is fabricated.
+     */
+    fun buildCategoryNxDomain(query: Query, packet: ByteArray, offset: Int): ByteArray {
+        val questionLen = query.questionEnd - (offset + 12)
+        val edns = findEdns(packet, offset, query.questionEnd)
+        val soaRdataLen = 1 + 1 + 5 * 4 // root MNAME, root RNAME, five 32-bit fields
+        val buf = ByteBuffer.allocate(12 + questionLen + 12 + soaRdataLen + if (edns != null) 11 else 0)
+        buf.putShort(query.id.toShort())
+        val opcode = (query.flags shr 11) and 0xF
+        val flags = 0x8000 or (opcode shl 11) or (query.flags and 0x0100) or 0x0080 or
+            (query.flags and 0x0010) or 0x0003
+        buf.putShort(flags.toShort())
+        buf.putShort(1) // QD
+        buf.putShort(0) // AN
+        buf.putShort(1) // NS — the negative-cache SOA
+        buf.putShort(if (edns != null) 1 else 0) // AR — OPT only when the request had EDNS
+        buf.put(packet, offset + 12, questionLen)
+        buf.putShort(0xC00C.toShort()) // owner = question name
+        buf.putShort(6) // SOA
+        buf.putShort(1) // IN
+        buf.putInt(5) // TTL
+        buf.putShort(soaRdataLen.toShort())
+        buf.put(0) // MNAME root
+        buf.put(0) // RNAME root
+        buf.putInt(0); buf.putInt(0); buf.putInt(0); buf.putInt(0) // serial/refresh/retry/expire
+        buf.putInt(5) // MINIMUM — negative TTL is 5 s
+        if (edns != null) {
+            buf.put(0) // root name
+            buf.putShort(41) // OPT
+            buf.putShort(1232) // our advertised UDP payload size
+            buf.putInt(if (edns.doBit) 0x8000 else 0) // version 0, DO preserved, no options
+            buf.putShort(0) // RDLENGTH
+        }
+        return buf.array()
+    }
+
+    /** True when [payload] answers exactly [qname]/[qtype]/[qclass] (message at offset 0). */
+    fun matchesResponse(payload: ByteArray, qname: String, qtype: Int, qclass: Int): Boolean {
+        if (payload.size < 12) return false
+        if (!isReply(payload, 0)) return false
+        if (readShort(payload, 4) != 1) return false
+        val (name, next) = readName(payload, 12) ?: return false
+        if (!name.equals(qname, ignoreCase = true)) return false
+        if (next + 4 > payload.size) return false
+        return readShort(payload, next) == qtype && readShort(payload, next + 2) == qclass
     }
 
     /** Plain UDP query (RD set) — used by the device harness and unit tests. */
