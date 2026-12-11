@@ -3,9 +3,12 @@
 *Status: PARTIAL per plan, one gap left. Enforcement engine, consent path, partner backend,
 production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
 with the remote kill switch are implemented; the backend is deployed (us-central1) and
-device-verified; v62/1.1.60 published (artifact-v62, policy-000034 latest, 2026-12-11: anonymous
-download byte-exact, envelope byte-identical to the signed local copy, dataset metadata assets
-resolvable via latest; v59/1.1.57 and policy-000031 were the earlier publication). Since v59 the
+device-verified; v63/1.1.61 published (artifact-v63, policy-000035 latest, 2026-12-12: anonymous
+download byte-exact, envelope byte-identical to the signed local copy, the four dataset metadata
+assets re-attached and byte-identical via latest; v62/1.1.60 and policy-000034 were the prior
+publication). v63 adds the share-toggle partner notifications: a category or protection-status
+consent change wakes only the active partner with a generic category-free wake, and the reports
+page shows the live sharing state and the recent changes (ADR #332). Since v59 the
 app bundles the compiled production dataset (`domain_dataset_2.db`, 645,773 rows, sequence 2,
 CC-BY-SA-4.0) and upgrades an existing activation on a higher sequence. The signed dataset
 channel is live: release `dataset-v2` (prerelease) plus `policy-000032` (latest) carrying
@@ -130,7 +133,11 @@ Logic lives in `functions/category-inbox-logic.js` (16 `node --test` cases),
 `functions/category-inbox.js`, and for FR-17 `functions/protection-heartbeat-logic.js`
 (9 `node --test` cases) + `functions/protection-heartbeat.js`. Deployed source was proven
 byte-identical to the repo by downloading each function's deployed zip from the GCS source
-bucket and diffing (re-proven for the partner-pipeline deploy, 2026-12-11).
+bucket and diffing (re-proven for the partner-pipeline deploy, 2026-12-11, and for the
+share-toggle deploy, 2026-12-12: all seven category functions — `setCategoryConsent`,
+`submitCategoryEvents`, `getCategoryInbox`, `deleteMyCategoryData`, `categoryNotifyTrigger`,
+`categoryNotifySweep`, `categoryRetentionSweep` — whole file set identical; the new
+`partnerSharingEvents` composite index (partnerUid ASC, atMs DESC) deployed and READY).
 
 Consent rules: sharing is independent of blocking and never implied; sensitive categories
 (Adult/Betting) require the 18+ acknowledgement; revocation syncs immediately (expedited

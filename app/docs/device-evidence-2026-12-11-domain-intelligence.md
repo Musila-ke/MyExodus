@@ -283,6 +283,23 @@ transition produced one event and one wake, targeted to the active partner only:
 - Consent sync behind each toggle went through the normal worker path: emulator consent doc
   matched the switch state after each flip (`shared=[2]`→`[]`, `protectionSharing` true→false).
 
+**Production deploy + publication (2026-12-12).** Seven category functions deployed to
+us-central1 (`setCategoryConsent`, `submitCategoryEvents`, `getCategoryInbox`,
+`deleteMyCategoryData`, `categoryNotifyTrigger`, `categoryNotifySweep`,
+`categoryRetentionSweep`); every deployed zip re-downloaded from the GCS source bucket and
+byte-diffed identical to the repo sources (whole file set). The new `partnerSharingEvents`
+composite index (partnerUid ASC, atMs DESC) reached READY. Publication: `artifact-v63`
+prerelease (53,406,573 bytes, SHA-256 `200d1eaa…1d01ef`, release-signed CN=MyExodus Release)
++ `policy-000035` latest (sequence 35, OFFER 63/1.1.61, rollout 100) carrying the envelope and
+the four dataset metadata assets re-attached from policy-000034; anonymous APK download
+byte-exact, live envelope byte-identical to the signed local copy, latest redirect verified,
+all four `latest/download/dataset-*.json` assets byte-identical (the dataset channel survives
+the latest-move). Publisher state {35, 63}. The deploy also warned about one project index and
+two field overrides present in production but absent from `firestore.indexes.json` —
+pre-existing drift, additive/inert, left untouched (no `--force`).
+Live FCM to a physical partner handset, `categoryNotifySweep` under pub/sub, and the 30-day
+retention sweep remain BLOCKED-with-reason (LOCAL RIG evidence only).
+
 ### Fixture caveats (what the rig cannot do)
 
 - The functions emulator's "server today" is the host's real date; days cannot pass. Event
