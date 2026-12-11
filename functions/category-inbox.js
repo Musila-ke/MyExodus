@@ -49,6 +49,7 @@ const {
   visibleDigestCategories,
   buildCategoryWakeData,
 } = require('./category-inbox-logic');
+const { visibleProtectionStatus } = require('./protection-heartbeat-logic');
 
 require('./fcm-transport'); // registers the 'fcm' transport (AD-04)
 
@@ -127,22 +128,35 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
       const snap = await tx.get(consentRef);
       const previous = snap.exists ? [...sharedCategoriesOf(snap.data())] : [];
       revoked = previous.filter((categoryId) => !validation.shared.includes(categoryId));
+      // FR-17: an omitted flag (older client) keeps the stored value; an explicit false is a
+      // revocation and kills the protection-status row in the same transaction so a revoked
+      // status can never render from a cached app state, let alone be refreshed later.
+      const previousProtection = snap.exists && snap.get('protectionSharing') === true;
+      const protectionSharing = validation.protectionSharingProvided
+        ? validation.protectionSharing
+        : previousProtection;
       tx.set(consentRef, {
         uid: auth.uid,
         shared: validation.shared,
         ageVerified: validation.ageVerified,
+        protectionSharing,
         consentVersion: validation.consentVersion,
         updatedAtMs: nowMs,
         expireAt: expiryFrom(nowMs, AUDIT_RETENTION_DAYS),
       });
+      if (previousProtection && !protectionSharing) {
+        tx.delete(db.doc(`protectionStatus/${auth.uid}`));
+      }
       const added = validation.shared.filter((categoryId) => !previous.includes(categoryId));
-      if (added.length || revoked.length || !snap.exists) {
+      if (added.length || revoked.length || !snap.exists ||
+          previousProtection !== protectionSharing) {
         tx.set(db.collection('categoryConsentAudit').doc(), {
           uid: auth.uid,
           shared: validation.shared,
           added,
           removed: revoked,
           ageVerified: validation.ageVerified,
+          protectionSharing,
           consentVersion: validation.consentVersion,
           atMs: nowMs,
           expireAt: expiryFrom(nowMs, AUDIT_RETENTION_DAYS),
@@ -354,7 +368,7 @@ function createSubmitCategoryEvents({ db = getFirestore() } = {}) {
 // ---------------------------------------------------------------------------------------
 // getCategoryInbox
 
-function createGetCategoryInboxHandler({ db }) {
+function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
   return async function getCategoryInboxHandler(request) {
     const auth = request.auth;
     if (!auth) throw new HttpsError('unauthenticated', 'anonymous sign-in required');
@@ -363,34 +377,57 @@ function createGetCategoryInboxHandler({ db }) {
     const limit = Number.isInteger(requested)
       ? Math.min(Math.max(requested, 1), INBOX_MAX_DIGESTS)
       : 14;
-    const snap = await db.collection('partnerCategoryDigests')
-      .where('partnerUid', '==', auth.uid)
-      .orderBy('utcDate', 'desc')
-      .limit(limit)
-      .get();
-    if (snap.empty) return { digests: [] };
-
-    const pairIds = [...new Set(snap.docs.map((doc) => doc.get('pairId')))];
-    const subjectUids = [...new Set(snap.docs.map((doc) => doc.get('subjectUid')))];
-    const [pairDocs, consentDocs] = await Promise.all([
-      Promise.all(pairIds.map((pairId) => db.doc(`pairings/${pairId}`).get())),
-      Promise.all(subjectUids.map((uid) => db.doc(`categorySharingConsent/${uid}`).get())),
+    const [snap, pairsSnap] = await Promise.all([
+      db.collection('partnerCategoryDigests')
+        .where('partnerUid', '==', auth.uid)
+        .orderBy('utcDate', 'desc')
+        .limit(limit)
+        .get(),
+      // FR-17: the partner's relationships come from the pairing docs, not from whichever
+      // digests happen to exist — a consented device with no reports yet still shows status.
+      db.collection('pairings')
+        .where('members', 'array-contains', auth.uid)
+        .limit(MAX_PAIRINGS_PER_USER)
+        .get(),
     ]);
-    const relationOk = new Map(pairDocs.map((doc) => [
-      doc.id,
-      doc.exists && doc.get('status') === 'active' && Array.isArray(doc.get('members')) &&
-        doc.get('members').includes(auth.uid),
+
+    const relationshipByPairId = new Map();
+    const relationships = [];
+    for (const doc of pairsSnap.docs) {
+      const data = doc.data();
+      if (data.status !== 'active' || !Array.isArray(data.members) ||
+          !data.members.includes(auth.uid)) continue;
+      const subjectUid = data.members.find((member) => member !== auth.uid);
+      if (!subjectUid) continue;
+      const relationship = { pairId: doc.id, subjectUid };
+      relationshipByPairId.set(doc.id, relationship);
+      relationships.push(relationship);
+    }
+
+    const digestSubjectUids = snap.docs.map((doc) => doc.get('subjectUid'));
+    const subjectUids = [...new Set([
+      ...digestSubjectUids,
+      ...relationships.map((relationship) => relationship.subjectUid),
+    ])];
+    const [consentDocs, statusDocs] = await Promise.all([
+      Promise.all(subjectUids.map((uid) => db.doc(`categorySharingConsent/${uid}`).get())),
+      Promise.all(subjectUids.map((uid) => db.doc(`protectionStatus/${uid}`).get())),
+    ]);
+    const consentBySubject = new Map(consentDocs.map((doc) => [
+      doc.id, doc.exists ? doc.data() : null,
     ]));
-    const sharedBySubject = new Map(consentDocs.map((doc) => [
-      doc.id, sharedCategoriesOf(doc.exists ? doc.data() : null),
+    const statusBySubject = new Map(statusDocs.map((doc) => [
+      doc.id, doc.exists ? doc.data() : null,
+    ]));
+    const sharedBySubject = new Map(subjectUids.map((uid) => [
+      uid, sharedCategoriesOf(consentBySubject.get(uid)),
     ]));
 
     const digests = [];
     for (const doc of snap.docs) {
       const digest = doc.data();
-      if (!relationOk.get(digest.pairId)) continue;
-      const pairDoc = pairDocs.find((pair) => pair.id === digest.pairId);
-      if (!pairDoc || !pairDoc.get('members').includes(digest.subjectUid)) continue;
+      const relationship = relationshipByPairId.get(digest.pairId);
+      if (!relationship || relationship.subjectUid !== digest.subjectUid) continue;
       const visible = visibleDigestCategories(
         digest.categories,
         sharedBySubject.get(digest.subjectUid) || new Set(),
@@ -408,7 +445,23 @@ function createGetCategoryInboxHandler({ db }) {
         source: 'device_reported', // AR-08: never presented as independently verified
       });
     }
-    return { digests };
+
+    // FR-17 §4.12: the missed-check-in window is computed against server time on every read;
+    // consent is revalidated here, so a revoked status never renders even from a stale page.
+    const nowMs = now();
+    const seenSubjects = new Set();
+    const protectionStatus = [];
+    for (const relationship of relationships) {
+      if (seenSubjects.has(relationship.subjectUid)) continue;
+      seenSubjects.add(relationship.subjectUid);
+      const entry = visibleProtectionStatus(
+        consentBySubject.get(relationship.subjectUid),
+        statusBySubject.get(relationship.subjectUid),
+        nowMs,
+      );
+      if (entry) protectionStatus.push({ subjectUid: relationship.subjectUid, ...entry });
+    }
+    return { digests, protectionStatus };
   };
 }
 
@@ -456,6 +509,11 @@ function createDeleteMyCategoryDataHandler({ db }) {
     const consentRef = db.doc(`categorySharingConsent/${auth.uid}`);
     if ((await consentRef.get()).exists) {
       await consentRef.delete();
+      counter.deleted += 1;
+    }
+    const statusRef = db.doc(`protectionStatus/${auth.uid}`);
+    if ((await statusRef.get()).exists) {
+      await statusRef.delete();
       counter.deleted += 1;
     }
     return { ok: true, deleted: counter.deleted };

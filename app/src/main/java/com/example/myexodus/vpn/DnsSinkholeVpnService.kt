@@ -25,6 +25,7 @@ import com.example.myexodus.blocking.RulesSnapshotPublisher
 import com.example.myexodus.blocking.SnapshotState
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.domainintel.DomainIntelRuntime
+import com.example.myexodus.domainintel.enqueueProtectionHeartbeatNow
 import com.example.myexodus.domainusage.ClientDataResult
 import com.example.myexodus.domainusage.DnsQueryResult
 import com.example.myexodus.domainusage.DomainRuleProvider
@@ -1125,6 +1126,9 @@ class DnsSinkholeVpnService : VpnService() {
         Log.w(TAG, "MARKER: vpn-state REVOKED")
         diagnostics?.record(DiagnosticArea.VPN, "revoked")
         state = VpnEngineState.REVOKED
+        // FR-17: best-effort explicit turn-off beat (the worker is consent-gated); after
+        // this the partner sees the reported state until the 75-minute window, then unknown.
+        enqueueProtectionHeartbeatNow(this, stateOverride = "STOPPED")
         reason = "onRevoke"
         engine.onVpnRevoked() // §14 tamper counter, before the engine's shutdown
         postRevokeNotification()
@@ -1141,6 +1145,7 @@ class DnsSinkholeVpnService : VpnService() {
         if (state == VpnEngineState.STOPPED || state == VpnEngineState.REVOKED) { stopSelf(); return }
         diagnostics?.record(DiagnosticArea.VPN, "stopped")
         state = VpnEngineState.STOPPED
+        enqueueProtectionHeartbeatNow(this, stateOverride = "STOPPED")
         reason = ""
         stopAll()
         Log.i(TAG, "MARKER: vpn-state STOPPED")

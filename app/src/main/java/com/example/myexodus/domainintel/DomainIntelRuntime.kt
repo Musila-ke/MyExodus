@@ -101,6 +101,20 @@ class DomainIntelRuntime @Inject constructor(
     private val _status = MutableStateFlow(DomainIntelStatus.STARTING)
     val status: StateFlow<DomainIntelStatus> = _status.asStateFlow()
 
+    /** FR-17: dataset freshness as of the last publish (FRESH/STALE/INVALID/MISSING/NONE). */
+    @Volatile private var lastFreshness: String = "NONE"
+
+    /** The facts a protection heartbeat reports; STARTING is filtered by the caller. */
+    data class ProtectionFacts(
+        val datasetSequence: Long,
+        val policyGeneration: Long,
+        val freshness: String,
+    )
+
+    fun protectionFacts(): ProtectionFacts = snapshot?.let {
+        ProtectionFacts(it.datasetSequence, it.policyGeneration, lastFreshness)
+    } ?: ProtectionFacts(0, 0, "NONE")
+
     /** Startup hash verification is once per immutable file per process, not per rebuild. */
     private val verifiedHashes = java.util.Collections.synchronizedSet(HashSet<String>())
 
@@ -154,7 +168,11 @@ class DomainIntelRuntime @Inject constructor(
         }
     }
 
-    private class Built(val snapshot: DomainPolicySnapshot, val status: DomainIntelStatus)
+    private class Built(
+        val snapshot: DomainPolicySnapshot,
+        val status: DomainIntelStatus,
+        val freshness: String,
+    )
 
     private suspend fun buildCandidate(gen: Long): Built {
         val now = System.currentTimeMillis()
@@ -165,7 +183,7 @@ class DomainIntelRuntime @Inject constructor(
         if (pair == null) {
             val degraded = DomainPolicySnapshot(gen, 0, "", CategoryTaxonomy.VERSION, EMPTY, null, now)
             degraded.policyUnavailable = true
-            return Built(degraded, DomainIntelStatus.DEGRADED_POLICY_UNAVAILABLE)
+            return Built(degraded, DomainIntelStatus.DEGRADED_POLICY_UNAVAILABLE, "NONE")
         }
         val enabledIds = pair.first
             .filter { it.globalCategoryBlockEnabled }
@@ -177,7 +195,7 @@ class DomainIntelRuntime @Inject constructor(
             val snap = DomainPolicySnapshot(gen, 0, "", CategoryTaxonomy.VERSION, enabledIds, null, now)
             val status = if (enabledIds.isEmpty()) DomainIntelStatus.STOPPED
                          else DomainIntelStatus.DEGRADED_DATASET_MISSING
-            return Built(snap, status)
+            return Built(snap, status, "NONE")
         }
         // §8.10: the committed row's Keystore MAC (when present) and the file hash are checked
         // before use (hash once per file per process; files are immutable and uniquely named).
@@ -186,9 +204,10 @@ class DomainIntelRuntime @Inject constructor(
         // §8.11: a signed revocation/kill covers the active snapshot; local rules still run.
         val remoteBlocked = updateState.remoteBlocked(activation.activeSequence)
         val file = datasetFile(activation.activeFileName)
+        val fileOk = hashVerified(file, activation.activeHash)
         // Opened even with zero opt-ins — FR-03 suggestions need the index — except when a
         // remote kill disables the global feature entirely or the row failed its MAC.
-        val dataset = if (!macTampered && !remoteBlocked && hashVerified(file, activation.activeHash)) {
+        val dataset = if (!macTampered && !remoteBlocked && fileOk) {
             DomainDataset.open(file, activation.activeSequence)
         } else {
             null
@@ -218,7 +237,14 @@ class DomainIntelRuntime @Inject constructor(
             strictPrivateDnsActive() -> DomainIntelStatus.DEGRADED_PRIVATE_DNS
             else -> DomainIntelStatus.ACTIVE_UDP_DNS_ONLY
         }
-        return Built(snap, status)
+        // FR-17: what the consented partner sees about the dataset, independent of the state.
+        val freshness = when {
+            macTampered -> "INVALID"
+            !fileOk -> "MISSING"
+            stale -> "STALE"
+            else -> "FRESH"
+        }
+        return Built(snap, status, freshness)
     }
 
     private fun sha256(file: File): String {
@@ -258,6 +284,7 @@ class DomainIntelRuntime @Inject constructor(
         snapshot = built.snapshot
         previous?.close()
         decisions.clear()
+        lastFreshness = built.freshness
         _status.value = built.status
         DomainIntelGate.publish(
             context,
@@ -398,14 +425,23 @@ class DomainIntelRuntime @Inject constructor(
         return ok
     }
 
-    suspend fun setProtectionSharing(enabled: Boolean): Boolean =
-        storeFactory.withVaultSuspend { store ->
+    /** FR-17: sharing the protection status is its own consent. The mirror reaches the
+     *  server immediately (a revocation deletes the status row there), and enabling sends the
+     *  initial heartbeat (§6.1 step 8). */
+    suspend fun setProtectionSharing(enabled: Boolean): Boolean {
+        val ok = storeFactory.withVaultSuspend { store ->
             store.domainIntelDao().setProtectionSharing(
                 enabled = enabled,
                 consentVersion = CONSENT_VERSION,
                 now = System.currentTimeMillis(),
             )
         } != null
+        if (ok) {
+            enqueueCategorySyncNow(context)
+            if (enabled) enqueueProtectionHeartbeatNow(context)
+        }
+        return ok
+    }
 
     suspend fun setAgeVerified(verified: Boolean): Boolean {
         val ok = storeFactory.withVaultSuspend { store ->

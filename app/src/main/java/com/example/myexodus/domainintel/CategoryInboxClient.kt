@@ -16,6 +16,25 @@ data class CategoryDigestReport(
 
 data class CategoryCount(val categoryId: Int, val count: Long)
 
+/**
+ * FR-17/§4.12: the partner-visible protection status as the server computed it on read.
+ * [state] is the closed partner vocabulary; NO_RECENT_CHECK_IN is derived server-side from
+ * server time and always means "unknown", never "the user disabled it".
+ */
+data class PartnerProtectionStatus(
+    val subjectUid: String,
+    val state: String,
+    val freshness: String,
+    val datasetSequence: Long,
+    val lastReceivedAtMs: Long?,
+    val source: String,
+)
+
+data class PartnerInbox(
+    val digests: List<CategoryDigestReport>,
+    val protectionStatus: List<PartnerProtectionStatus>,
+)
+
 /** One per-event upload verdict; [code]/[reason] are the server's closed vocabulary. */
 data class CategoryEventResult(val code: String, val reason: String?)
 
@@ -36,6 +55,7 @@ object CategoryInboxClient {
         functions: FirebaseFunctions,
         categories: List<Pair<Int, Boolean>>,
         ageVerified: Boolean,
+        protectionSharing: Boolean,
         consentVersion: Int,
     ) {
         functions.getHttpsCallable("setCategoryConsent").call(
@@ -44,6 +64,7 @@ object CategoryInboxClient {
                     mapOf("categoryId" to categoryId, "shareWithPartner" to share)
                 },
                 "ageVerified" to ageVerified,
+                "protectionSharing" to protectionSharing,
                 "consentVersion" to consentVersion,
             ),
         ).await()
@@ -69,28 +90,42 @@ object CategoryInboxClient {
         }
     }
 
-    suspend fun inbox(functions: FirebaseFunctions): List<CategoryDigestReport> {
+    suspend fun inbox(functions: FirebaseFunctions): PartnerInbox {
         val reply = functions.getHttpsCallable("getCategoryInbox").call(emptyMap<String, Any>()).await()
         // A malformed reply must surface as a failed load ("couldn't load"), never as an
         // empty inbox — the page would otherwise claim "no reports" when it doesn't know.
         val data = reply.data as? Map<*, *> ?: error("malformed getCategoryInbox reply")
         val digests = data["digests"] as? List<*> ?: error("malformed getCategoryInbox digests")
-        return digests.mapNotNull { entry ->
-            val map = entry as? Map<*, *> ?: return@mapNotNull null
-            CategoryDigestReport(
-                utcDate = map["utcDate"] as? String ?: return@mapNotNull null,
-                notificationId = map["notificationId"] as? String ?: return@mapNotNull null,
-                subjectUid = map["subjectUid"] as? String ?: "",
-                categories = (map["categories"] as? List<*>).orEmpty().mapNotNull { raw ->
-                    val category = raw as? Map<*, *> ?: return@mapNotNull null
-                    val id = (category["categoryId"] as? Number)?.toInt() ?: return@mapNotNull null
-                    val count = (category["count"] as? Number)?.toLong() ?: return@mapNotNull null
-                    CategoryCount(id, count)
-                },
-                generatedAtMs = (map["generatedAtMs"] as? Number)?.toLong() ?: 0L,
-                source = map["source"] as? String ?: "device_reported",
-            )
-        }
+        val protectionStatus = data["protectionStatus"] as? List<*> ?: emptyList<Any?>()
+        return PartnerInbox(
+            digests = digests.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                CategoryDigestReport(
+                    utcDate = map["utcDate"] as? String ?: return@mapNotNull null,
+                    notificationId = map["notificationId"] as? String ?: return@mapNotNull null,
+                    subjectUid = map["subjectUid"] as? String ?: "",
+                    categories = (map["categories"] as? List<*>).orEmpty().mapNotNull { raw ->
+                        val category = raw as? Map<*, *> ?: return@mapNotNull null
+                        val id = (category["categoryId"] as? Number)?.toInt() ?: return@mapNotNull null
+                        val count = (category["count"] as? Number)?.toLong() ?: return@mapNotNull null
+                        CategoryCount(id, count)
+                    },
+                    generatedAtMs = (map["generatedAtMs"] as? Number)?.toLong() ?: 0L,
+                    source = map["source"] as? String ?: "device_reported",
+                )
+            },
+            protectionStatus = protectionStatus.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                PartnerProtectionStatus(
+                    subjectUid = map["subjectUid"] as? String ?: return@mapNotNull null,
+                    state = map["state"] as? String ?: return@mapNotNull null,
+                    freshness = map["freshness"] as? String ?: "NONE",
+                    datasetSequence = (map["datasetSequence"] as? Number)?.toLong() ?: 0L,
+                    lastReceivedAtMs = (map["lastReceivedAtMs"] as? Number)?.toLong(),
+                    source = map["source"] as? String ?: "device_reported",
+                )
+            },
+        )
     }
 
     /** §4.10 wire shape — the exact field names `functions/category-inbox-logic.js` validates. */

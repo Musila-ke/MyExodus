@@ -319,5 +319,8 @@ service cloud.firestore {
     match /categoryConsentAudit/{document=**} { allow read, write: if false; }
     match /partnerCategoryDigests/{document=**} { allow read, write: if false; }
     match /categoryNotifyOutbox/{document=**} { allow read, write: if false; }
+    // FR-17 protection-status heartbeat: written only by submitProtectionHeartbeat, read only
+    // through getCategoryInbox (consent + relationship revalidated server-side per call).
+    match /protectionStatus/{document=**} { allow read, write: if false; }
   }
 }

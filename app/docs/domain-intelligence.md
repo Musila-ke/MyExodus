@@ -10,9 +10,11 @@ channel is live: release `dataset-v2` (prerelease) plus `policy-000032` (latest)
 `dataset-root/timestamp/snapshot/targets.json`; device-proven 2026-12-11 on the
 MyExodus_API37 emulator (`domain_intel` ledger `dataset_metadata_ok seq=2` →
 `dataset_activated seq=2`, floors root 1/timestamp 2/snapshot 2/targets 2, next check +24 h,
-server Date recorded). Plan step 15 is closed pending #18: the FR-17 protection-status
-heartbeat (§8.15) is NOT built — the "Share protection status" toggle stores local consent
-but nothing is transmitted yet. Dataset
+server Date recorded). FR-17 protection-status heartbeat (§8.15/§4.12) is built, deployed
+(`submitProtectionHeartbeat`) and rig-proven (two-AVD LOCAL RIG, 2026-12-11: consent gate,
+accepted beat, partner-visible state and the 75-minute unknown transition); what stays
+BLOCKED is physical-partner-handset FCM and the pub/sub sweep, listed in the evidence doc.
+Dataset
 coverage is the compiled feeds (IPFire + Bon-Appetit, critical-infrastructure allowlisted),
 not every commercial category: matching is exact-list, so a site absent from the feeds loads
 unblocked (device-proven 2026-12-11: porntrex.com, betway120.com). Plan: `app/plans/MyExodus
@@ -51,6 +53,12 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   the anti-rollback high-water are no-ops.
 - `domainintel/CategorySync*.kt` / `CategoryInboxClient.kt` — consent mirror + closed-day
   uploads (batches ≤ 50, per-event verdicts, 30-day retention sweep) and the inbox client.
+- `domainintel/ProtectionHeartbeat.kt` + `ProtectionHeartbeatWorker.kt` — FR-17 client: a
+  30-minute periodic beat plus an immediate best-effort beat on every published status change
+  and on VPN stop/revoke (`stateOverride=STOPPED`). The worker is consent-gated on the local
+  `protection_sharing_preference` row, reads dataset facts from `DomainIntelRuntime`, sends
+  the closed §4.12 wire set (no hostnames/URLs/domains, AR-07), persists the server challenge
+  in prefs, and recovers once from a `CHALLENGE_MISMATCH` details payload.
 - `domainintel/DatasetUpdater.kt` + `DatasetChain.kt` + `DatasetMetadata.kt` +
   `DatasetDownloader.kt` + `DatasetUpdateState.kt` — the signed dataset channel (§8.9/§8.10/
   §8.11/DR-07): one shared 24-hour slot (app start, screen open, and `UpdateCheckWorker` all
@@ -93,20 +101,25 @@ tables. Both directions pinned by `AppRulesStoreMigrationTest` and the coverage 
 
 ## Backend (Firebase us-central1 / Firestore — owner rescission recorded below)
 
-Seven functions (callables all App Check enforced, auth-derived uid, server-side relationship
+Eight functions (callables all App Check enforced, auth-derived uid, server-side relationship
 + consent revalidation on ingest AND inbox read): `setCategoryConsent`,
 `submitCategoryEvents` (validation, aggregates, ≥3 threshold, digest creation),
-`getCategoryInbox`, `deleteMyCategoryData` (account-owner purge of their category rows) —
-callables; `categoryNotifyTrigger` (onDocumentCreated) + `categoryNotifySweep` (every 5 min,
-retry) carry the generic FCM wake (`{v,type,id}` only — no category names, counts or subject
-names on the lock screen); `categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day
-server retention.
+`getCategoryInbox` (also returns the per-relationship protection status), `deleteMyCategoryData`
+(account-owner purge of their category rows), `submitProtectionHeartbeat` (FR-17: consent check,
+registered-installation check, server-stamped receipt time, challenge/echo with a 75-minute
+self-heal and a 5 s minimum accept interval) — callables; `categoryNotifyTrigger`
+(onDocumentCreated) + `categoryNotifySweep` (every 5 min, retry) carry the generic FCM wake
+(`{v,type,id}` only — no category names, counts or subject names on the lock screen);
+`categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day server retention.
 Collections are Admin-SDK-only per `firestore.rules`: `categoryDeviceEvents`,
 `categoryDailyAggregates`, `categoryConsentAudit`, `categorySharingConsent`,
-`partnerCategoryDigests`, `categoryNotifyOutbox` (indexes in `firestore.indexes.json`).
-Logic lives in `functions/category-inbox-logic.js` (14 `node --test` cases) and
-`functions/category-inbox.js`. Deployed source was proven byte-identical to the repo by
-downloading each function's deployed zip from the GCS source bucket and diffing.
+`partnerCategoryDigests`, `categoryNotifyOutbox`, `protectionStatus` (indexes in
+`firestore.indexes.json`).
+Logic lives in `functions/category-inbox-logic.js` (15 `node --test` cases),
+`functions/category-inbox.js`, and for FR-17 `functions/protection-heartbeat-logic.js`
+(9 `node --test` cases) + `functions/protection-heartbeat.js`. Deployed source was proven
+byte-identical to the repo by downloading each function's deployed zip from the GCS source
+bucket and diffing (re-proven for the partner-pipeline deploy, 2026-12-11).
 
 Consent rules: sharing is independent of blocking and never implied; sensitive categories
 (Adult/Betting) require the 18+ acknowledgement; revocation syncs immediately (expedited
@@ -116,6 +129,22 @@ AR-09 pair-start gate: `submitCategoryEvents` skips partners whose `startedOn` (
 date) is later than the event's utcDate — queued history from before a new partnership never
 transfers to a newly linked partner. Retention: 30 days server-side; the client sweeps rows
 past that window and records a count-only `queue_expired` diagnostic (never category ids).
+
+## Protection-status heartbeat (FR-17 · §4.12/§8.15)
+
+A separate consent flag (`protectionSharing`) on the same consent document, independent of
+category sharing. With it on, the device sends state-only beats (payload key set pinned by
+`ProtectionHeartbeatWireTest`: installationId, state, freshness, datasetSequence,
+policyGeneration, appVersion, pairingVersion, optional challenge — never category activity,
+hostnames or domains, AR-07). The server stamps its own receipt time under
+`protectionStatus/{uid}` and computes the partner-visible reading on every inbox read:
+`visibleProtectionStatus` returns nothing without live `protectionSharing === true`, the last
+reported state within the 75-minute window, and otherwise `NO_RECENT_CHECK_IN` with the plan's
+verbatim copy "No recent device check-in; protection status is unknown." — silence is never
+rendered as deliberate disabling. Revoking the consent deletes the status row in the same
+consent transaction. The partner card is `ui/partner/CategoryReportsView.kt` (`ProtectionCard`,
+strings `partner_protection_*`). Wire/logic contract: `functions/test/protection-heartbeat-logic.test.js`
+(9 cases) + `ProtectionHeartbeatWireTest`.
 
 ## Privacy invariants (AR-07 and the plan's §10.3)
 
@@ -191,7 +220,11 @@ matters (first query after policy load in a live process) is what is measured. R
 5. **Partner digest/inbox render on a real partner handset** was not reachable before the next
    UTC day close (2026-12-12 00:00Z) and requires a partner device; the handler output, the
    two-AVD rig (new partnership → ≥3 blocks → partner notified), and the emulator E2E cover
-   the path. Tracked as BLOCKED-with-reason in the evidence doc, not claimed as device-tested.
+   the path. On 2026-12-11 the full partner scenario matrix ran on the two-AVD LOCAL RIG with
+   server-truth dumps (consent gate, accepted heartbeat, protection card, digest numbers 4 and
+   3, revocation scrub, AR-09 both directions, no-partner leg). Physical-partner-handset FCM
+   and the pub/sub sweep stay BLOCKED-with-reason, tracked in the evidence doc, never claimed
+   as device-tested on hardware.
 6. **Rollout:** release ships DOMAIN_USAGE_MODE=OFF (usage metering); category blocking ships
    available with every category default-off, matching the plan's §13.4 step 3.
 

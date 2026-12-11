@@ -38,8 +38,13 @@ internal object CategorySync {
      * a flag cleared after the send would swallow a toggle made during the network call, and
      * a lost update here means a revocation never reaches the server.
      */
-    fun consentState(ageVerified: Boolean, categories: List<Pair<Int, Boolean>>): String =
-        (if (ageVerified) "1" else "0") + "|" + categories.sortedBy { it.first }
+    fun consentState(
+        ageVerified: Boolean,
+        protectionSharing: Boolean,
+        categories: List<Pair<Int, Boolean>>,
+    ): String = (if (ageVerified) "1" else "0") + "|" +
+        (if (protectionSharing) "1" else "0") + "|" +
+        categories.sortedBy { it.first }
             .joinToString(";") { (id, share) -> "$id=${if (share) 1 else 0}" }
 
     fun sentConsent(context: Context): String? =

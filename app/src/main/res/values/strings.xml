@@ -1018,6 +1018,14 @@
         <item quantity="one">%1$d blocked request</item>
         <item quantity="other">%1$d blocked requests</item>
     </plurals>
+    <!-- FR-17 partner-visible protection status (plan §4.12). The unknown sentence is the
+         plan's verbatim copy: silence must read as unknown, never as deliberate disabling. -->
+    <string name="partner_protection_title">Protection status</string>
+    <string name="partner_protection_active">The device reports protection is on.</string>
+    <string name="partner_protection_degraded">The device reports protection is limited, so some blocks may not run.</string>
+    <string name="partner_protection_stopped">The device reports protection is off.</string>
+    <string name="partner_protection_disabled">Protection was turned off remotely on the device.</string>
+    <string name="partner_protection_unknown">No recent device check-in; protection status is unknown.</string>
     <string name="partner_tile_pairing">Pairing</string>
     <string name="partner_group_progress">Their progress</string>
     <string name="partner_group_setup">Rules and plans</string>

@@ -25,6 +25,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.myexodus.R
 import com.example.myexodus.domainintel.CategoryDigestReport
+import com.example.myexodus.domainintel.PartnerInbox
+import com.example.myexodus.domainintel.PartnerProtectionStatus
 import com.example.myexodus.ui.settings.categoryNameRes
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -44,17 +46,17 @@ import java.time.format.FormatStyle
  * people, so the list is time-ordered, not mis-attributed to whichever partner is selected.
  */
 @Composable
-internal fun CategoryReportsView(onLoad: suspend () -> List<CategoryDigestReport>?) {
+internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
     var attempt by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
-    var reports by remember { mutableStateOf<List<CategoryDigestReport>>(emptyList()) }
+    var inbox by remember { mutableStateOf(PartnerInbox(emptyList(), emptyList())) }
 
     LaunchedEffect(attempt) {
         loading = true
         failed = false
         val loaded = runCatching { onLoad() }.getOrNull()
-        reports = loaded.orEmpty()
+        inbox = loaded ?: PartnerInbox(emptyList(), emptyList())
         failed = loaded == null
         loading = false
     }
@@ -87,13 +89,33 @@ internal fun CategoryReportsView(onLoad: suspend () -> List<CategoryDigestReport
                     Text(stringResource(R.string.partner_reports_retry))
                 }
             }
-            reports.isEmpty() -> ReportCard(
-                title = stringResource(R.string.partner_reports_empty_title),
-                body = stringResource(R.string.partner_reports_empty_body),
-            )
-            else -> reports.forEach { digest -> DigestCard(digest) }
+            else -> {
+                inbox.protectionStatus.forEach { status -> ProtectionCard(status) }
+                if (inbox.digests.isEmpty()) {
+                    ReportCard(
+                        title = stringResource(R.string.partner_reports_empty_title),
+                        body = stringResource(R.string.partner_reports_empty_body),
+                    )
+                } else {
+                    inbox.digests.forEach { digest -> DigestCard(digest) }
+                }
+            }
         }
     }
+}
+
+/** §4.12: the consented protection reading as the server computed it on read. The unknown
+ *  sentence is fixed by the plan — silence must never read as deliberate disabling. */
+@Composable
+private fun ProtectionCard(status: PartnerProtectionStatus) {
+    val body = when (status.state) {
+        "ACTIVE" -> stringResource(R.string.partner_protection_active)
+        "DEGRADED" -> stringResource(R.string.partner_protection_degraded)
+        "STOPPED" -> stringResource(R.string.partner_protection_stopped)
+        "DISABLED" -> stringResource(R.string.partner_protection_disabled)
+        else -> stringResource(R.string.partner_protection_unknown)
+    }
+    ReportCard(title = stringResource(R.string.partner_protection_title), body = body)
 }
 
 @Composable

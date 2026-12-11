@@ -119,7 +119,7 @@ import com.example.myexodus.accountability.state.UnpairState
 import com.example.myexodus.accountability.sync.MessageSendOutcome
 import com.example.myexodus.accountability.sync.PartnerAlertHealth
 import com.example.myexodus.accountability.sync.PartnerSyncSignals
-import com.example.myexodus.domainintel.CategoryDigestReport
+import com.example.myexodus.domainintel.PartnerInbox
 import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.ui.AppMark
 import com.example.myexodus.ui.BackRow
@@ -361,7 +361,7 @@ fun PartnerScreen(
     /** Plan §8.14: the category digests fetched on open over the authenticated callable —
      *  the server revalidates relationship and live consent, so nothing cached locally can
      *  outlive a revocation. Null = the fetch failed; the page offers a retry. */
-    onLoadCategoryReports: suspend () -> List<CategoryDigestReport>? = { null },
+    onLoadCategoryReports: suspend () -> PartnerInbox? = { null },
     /** ADR #193 deep link: the plan a notification named — the Plans subpage opens it. */
     requestedPlanId: String? = null,
     onPlanConsumed: () -> Unit = {},

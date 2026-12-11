@@ -72,13 +72,16 @@ class CategorySyncWorker @AssistedInject constructor(
         val dao = storeFactory.open()?.domainIntelDao() ?: return Result.retry()
 
         val categories = dao.preferences().map { it.categoryId to it.shareWithPartner }
-        val ageVerified = dao.protectionSharing()?.ageVerified == true
-        val consentState = CategorySync.consentState(ageVerified, categories)
+        val sharing = dao.protectionSharing()
+        val ageVerified = sharing?.ageVerified == true
+        val protectionSharing = sharing?.enabled == true
+        val consentState = CategorySync.consentState(ageVerified, protectionSharing, categories)
         if (consentState != CategorySync.sentConsent(applicationContext)) {
             CategoryInboxClient.setConsent(
                 functions,
                 categories = categories,
                 ageVerified = ageVerified,
+                protectionSharing = protectionSharing,
                 consentVersion = DomainIntelRuntime.CONSENT_VERSION,
             )
             // Recorded only after the server acknowledges. A toggle made during the call

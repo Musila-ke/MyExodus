@@ -512,3 +512,13 @@ exports._createGetCategoryInboxHandler = createGetCategoryInboxHandler;
 exports._createDeleteMyCategoryDataHandler = createDeleteMyCategoryDataHandler;
 exports._runCategoryNotifySweep = runCategoryNotifySweep;
 exports._runCategoryRetentionSweep = runCategoryRetentionSweep;
+
+// Domain-intel plan FR-17 / §4.12 / §6.5 / §8.15: the consented protection-status heartbeat.
+// State-only payload (no category activity); server-stamped receipt time; the partner-visible
+// NO_RECENT_CHECK_IN state is computed on read by getCategoryInbox above.
+const {
+  createSubmitProtectionHeartbeat,
+  createSubmitProtectionHeartbeatHandler,
+} = require('./protection-heartbeat');
+exports.submitProtectionHeartbeat = createSubmitProtectionHeartbeat({ db });
+exports._createSubmitProtectionHeartbeatHandler = createSubmitProtectionHeartbeatHandler;

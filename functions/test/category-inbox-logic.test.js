@@ -121,7 +121,10 @@ test('consent sync: explicit booleans, no duplicates, sorted shared set', () => 
     ageVerified: true,
     consentVersion: 1,
   });
-  assert.deepStrictEqual(ok, { ok: true, shared: [2, 4], ageVerified: true, consentVersion: 1 });
+  assert.deepStrictEqual(ok, {
+    ok: true, shared: [2, 4], ageVerified: true, consentVersion: 1,
+    protectionSharing: false, protectionSharingProvided: false,
+  });
 
   assert.strictEqual(validateConsentInput({
     categories: [{ categoryId: 1, shareWithPartner: 'yes' }], ageVerified: true, consentVersion: 1,
@@ -151,6 +154,26 @@ test('18+ gate: sharing ADULT or BETTING requires the age attestation (FR-01)', 
   assert.strictEqual(validateConsentInput({
     categories: [{ categoryId: 4, shareWithPartner: true }], ageVerified: false, consentVersion: 1,
   }).ok, true);
+});
+
+test('FR-17: optional protectionSharing flag; omitted means "not provided", not false', () => {
+  const base = { categories: [], ageVerified: false, consentVersion: 1 };
+  const omitted = validateConsentInput({ ...base });
+  assert.strictEqual(omitted.ok, true);
+  assert.strictEqual(omitted.protectionSharing, false);
+  assert.strictEqual(omitted.protectionSharingProvided, false);
+
+  const enabled = validateConsentInput({ ...base, protectionSharing: true });
+  assert.strictEqual(enabled.protectionSharing, true);
+  assert.strictEqual(enabled.protectionSharingProvided, true);
+
+  const revoked = validateConsentInput({ ...base, protectionSharing: false });
+  assert.strictEqual(revoked.protectionSharing, false);
+  assert.strictEqual(revoked.protectionSharingProvided, true);
+
+  assert.strictEqual(validateConsentInput({
+    ...base, protectionSharing: 'yes',
+  }).reason, 'INVALID_PROTECTION_FLAG');
 });
 
 test('sharedCategoriesOf drops non-shareable values from stored consent', () => {

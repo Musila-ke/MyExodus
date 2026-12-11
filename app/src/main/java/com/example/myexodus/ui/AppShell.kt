@@ -93,7 +93,7 @@ import com.example.myexodus.accountability.sync.PartnerAlertHealth
 import com.example.myexodus.accountability.sync.PartnerSyncSignals
 import com.example.myexodus.data.db.AppRulesStore
 import com.example.myexodus.data.db.entity.RecoverySession
-import com.example.myexodus.domainintel.CategoryDigestReport
+import com.example.myexodus.domainintel.PartnerInbox
 import com.example.myexodus.domainusage.DomainUsageEngine
 import com.example.myexodus.domainusage.PublicSuffixList
 import com.example.myexodus.recovery.RecoveryPlanRepository
@@ -207,7 +207,7 @@ fun AppShell(
     onLoadPartnerStatus: suspend (pairId: String) -> PartnerStatus? = { null },
     /** Plan §8.14: the Partner tab's server-authoritative category digests; fetched on
      *  open, null = the fetch failed and the page offers a retry. */
-    onLoadCategoryReports: suspend () -> List<CategoryDigestReport>? = { null },
+    onLoadCategoryReports: suspend () -> PartnerInbox? = { null },
     /** §19.4 item 4: the production ceremony's seams; §19.5: the persisted user pick. */
     partnerSelection: PartnerSelection,
     ceremonyDeps: PairingCeremonyDeps,

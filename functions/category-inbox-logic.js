@@ -175,6 +175,11 @@ function validateConsentInput(data) {
   if (!Number.isInteger(data.consentVersion) || data.consentVersion < 1) {
     return { ok: false, reason: 'INVALID_CONSENT_VERSION' };
   }
+  // FR-17: optional so clients released before the protection heartbeat are still valid;
+  // when omitted the handler preserves the previously stored flag instead of revoking it.
+  if (data.protectionSharing !== undefined && typeof data.protectionSharing !== 'boolean') {
+    return { ok: false, reason: 'INVALID_PROTECTION_FLAG' };
+  }
   const shared = [...share.entries()]
     .filter(([, enabled]) => enabled)
     .map(([categoryId]) => categoryId)
@@ -182,7 +187,14 @@ function validateConsentInput(data) {
   if (shared.some((categoryId) => AGE_GATED_CATEGORIES.includes(categoryId)) && data.ageVerified !== true) {
     return { ok: false, reason: 'AGE_VERIFICATION_REQUIRED' };
   }
-  return { ok: true, shared, ageVerified: data.ageVerified, consentVersion: data.consentVersion };
+  return {
+    ok: true,
+    shared,
+    ageVerified: data.ageVerified,
+    consentVersion: data.consentVersion,
+    protectionSharing: data.protectionSharing === true,
+    protectionSharingProvided: data.protectionSharing !== undefined,
+  };
 }
 
 /** Categories a partner may see right now: still shared and above the daily threshold. */

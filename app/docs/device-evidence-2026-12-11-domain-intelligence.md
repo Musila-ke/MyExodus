@@ -190,3 +190,82 @@ Debug build (`assembleDebug -Pmyexodus.updateRepository=Musila-ke/MyExodus-Relea
    every live install until a higher sequence ships — deliberately not fired on the live
    channel; dispatcher logic is unit-covered and the kill-switch device leg is
    BLOCKED-by-design.
+
+## 2026-12-11 night — partner scenario matrix on the LOCAL RIG (two AVDs, emulators)
+
+Physical phone unavailable (owner away). Vehicle: the sanctioned LOCAL RIG — Firebase
+emulators (auth 9099 / Firestore 8080 / functions 5001) with `ATTESTATION_STUB=1` on the
+server and the debug client redirecting via `SET_BACKEND` (`DebugBackend.isLocalRig`).
+**This is LOCAL-RIG evidence, not production.** Both devices run rig debug builds
+(1.1.59 / versionCode 61) — release-build-only applies to physical phones, not AVDs.
+
+Pairing ceremony (fresh, on the rig): typed Crockford code, SAS `12539` matched on both
+screens, pair doc `2cGl5H2X…_q9cLrHzzTeMm27bkwpkIE8TjaLfp` active, both FIDs registered
+via `registerDeviceChallenge`. Subject device uid `q9cLrHzz…` (A, 1080x2400), partner
+device uid `2cGl5H2X…` (B, 1080x1920).
+
+### Scenario matrix results (server truth + on-screen)
+
+1. **Consent gate is enforced server-side (FR-17).** Before the local consent row existed,
+   every `submitProtectionHeartbeat` was rejected `CONSENT_REQUIRED` (functions log). After
+   the worker mirrored consent (shared=[3], protectionSharing=true), the next heartbeat was
+   accepted: logcat `heartbeat state=ACTIVE accepted=true`; Firestore
+   `protectionStatus/q9cLrHzz…` created (ACTIVE / FRESH / appVersion 1.1.59, challenge
+   issued). B's Partner → Category reports rendered "Protection status — The device reports
+   protection is on." (`2026-12-11-rig-partner-reports-dec8-3blocks.png`). A heartbeat
+   rejected mid-race just before the consent write proves the gate; the worker's retry
+   healed it (~30 s), and the toggle-off path deleted the status doc (revocation), showing
+   as "No recent device check-in; protection status is unknown." until the next beat.
+2. **Closed-day upload → daily aggregate → digest → outbox → push → dashboard, numbers
+   accurate.** Generated NXDOMAIN blocks with Categories ON and sharing ON, closed the UTC
+   day via a device-day advance, triggered `CategorySyncWorker` (toggle → sync-now).
+   Firestore emulator truth:
+   - `categoryDeviceEvents/…_3_2026-12-10` `blockedDnsRequestCount=4`, first/last
+     observed 12:30:15Z — exactly the 4 `category nxdomain … cats=1` logcat lines;
+     `…_3_2026-12-08` count=3 for 3 lines. Per-day idempotent event ids.
+   - `categoryDailyAggregates/…_3_2026-12-10` count=4.
+   - `partnerCategoryDigests/q9cL…_2cGl…_2026-12-10` `categories {"3":4}` with a
+     same-transaction `categoryNotifyOutbox` row, which `categoryNotifyTrigger` set to
+     `status=SENT attempts=1`. B received the generic heads-up ("Category report — Your
+     partner shared a new category summary…" — no category, count, site, or uid;
+     `2026-12-11-rig-partner-push-generic.png`).
+   - B's Category reports then showed "Dec 10, 2026 / Betting / 4 blocked requests" and
+     after the repeat on another day "Dec 8, 2026 / Betting / 3 blocked requests"
+     (`…-dec10-4blocks.png`, `…-dec8-3blocks.png`). No site names anywhere (AR-07).
+3. **AR-09 (never transfer queued history) holds in both directions.** An event dated the
+   day BEFORE the pair start (Dec 9, pair startedOn Dec 10) was ACCEPTED and aggregated
+   server-side but produced **no digest** — `utcDate < startedOn` skip. An event dated the
+   pair's start day itself (Dec 8 vs backdated startedOn Dec 8) delivered normally —
+   `utcDate < startedOn` is strictly less-than. (The earlier mobile-note claim that a
+   Dec-11 event was "accepted" was re-verified against server truth: it had been rejected
+   `DAY_NOT_CLOSED`, not withheld; corrected here.)
+4. **Revocation is immediate and scrubs, not just hides.** Toggle Betting sharing OFF →
+   `setCategoryConsent` → server consent `shared=[]`; `scrubRevokedCategories` deleted the
+   single-category digest AND its outbox row (both collections empty afterwards). B's
+   Category reports immediately showed "No reports yet" while the protection-status card
+   remained (only category sharing was revoked). Re-enabling sharing did not resurrect the
+   scrubbed digest — deletion is the design.
+5. **No-partner leg.** Pair terminated from B (device-key confirm; `terminatePair` executed;
+   pair doc `status=terminated`); B shows the local erase + "waiting to confirm your
+   partner's device" state (`…-rig-partner-unpaired.png`). With consent still shared=[3]
+   and no active pairing, a fresh day's event (Dec 7, 3 blocks) was ACCEPTED and
+   aggregated — and produced **zero** digests and no outbox row. Recording continues with
+   no partner; nothing is shared.
+6. **News category has 0 domains by design** in the shipped dataset
+   (`SELECT category_id, COUNT(*) ... GROUP BY`: news absent; social 880, adult 479,032,
+   betting 132,834, video 2,791, shopping 30,236) — DR-01 gap (no approved news source),
+   stated as PARTIAL coverage, not a defect.
+
+### Fixture caveats (what the rig cannot do)
+
+- The functions emulator's "server today" is the host's real date; days cannot pass. Event
+  days were produced by temporally shifting the AVD clock, and the pair doc's
+  `activatedAt`/`createdAt` were backdated (Dec 10, then Dec 8) so real event days could
+  legitimately pass DAY_NOT_CLOSED and AR-09 together. All other state — consent,
+  heartbeat, events, aggregates, digests, outbox, dispatch, fetch, render — flowed through
+  production code paths unmodified.
+- `categoryNotifySweep` is not runnable (needs the pubsub emulator); the Firestore-trigger
+  path (`categoryNotifyTrigger`) is proven end-to-end. Retention sweep and live FCM on
+  physical partner handsets remain BLOCKED (stated, not claimed).
+- AVD-only alterations (wipe-data on B at boot, `hide_error_dialogs=1`, `auto_time=0` +
+  clock moves, adb root, disabled animations). No physical-device state touched.

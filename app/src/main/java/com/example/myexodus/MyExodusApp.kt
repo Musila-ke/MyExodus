@@ -63,7 +63,10 @@ import com.example.myexodus.data.db.DatabaseHealth
 import com.example.myexodus.data.db.DatabaseHealthStore
 import com.example.myexodus.data.db.DatabaseMigration
 import com.example.myexodus.data.db.LocalDatabaseMigration
+import com.example.myexodus.domainintel.DomainIntelRuntime
 import com.example.myexodus.domainintel.enqueueCategorySync
+import com.example.myexodus.domainintel.enqueueProtectionHeartbeat
+import com.example.myexodus.domainintel.observeProtectionHeartbeat
 import com.example.myexodus.domainusage.AndroidDomainUsageHost
 import com.example.myexodus.recovery.RecoverySessionRepository
 import com.example.myexodus.streaks.MilestoneScheduler
@@ -145,6 +148,7 @@ class MyExodusApp : Application(), Configuration.Provider {
     // Lazy: the outbox's prefs are CE and throw when constructed pre-unlock (§8.9).
     @Inject lateinit var attemptRecorder: dagger.Lazy<AttemptRecorder>
     @Inject lateinit var milestoneScheduler: MilestoneScheduler
+    @Inject lateinit var domainIntel: DomainIntelRuntime
     // Partner delivery plan §4.1/§6.1 step 4: foreground drains and startup reconciliation.
     // Lazy: the chain reaches FirebaseAuth and the accountability stores (§8.9 Direct Boot).
     @Inject lateinit var partnerDelivery: dagger.Lazy<PartnerDeliveryCoordinator>
@@ -344,6 +348,11 @@ class MyExodusApp : Application(), Configuration.Provider {
             enqueueAutomaticBackup(this)
             UpdateCheckWorker.enqueue(this)
             UpdateCheckWorker.enqueueForegroundIfDue(this)
+            // FR-17: the 30-minute consented heartbeat, plus an immediate beat on every
+            // protection-state transition (the collector filters STARTING and the worker is
+            // consent-gated, so a non-consenting device sends nothing).
+            enqueueProtectionHeartbeat(this)
+            observeProtectionHeartbeat(this, domainIntel, applicationScope)
             // Off the main thread: the sweep, the installer query, and the cached-envelope
             // signature check are all disk or crypto work (plan §11).
             applicationScope.launch { updateCoordinator.get().onMainProcessStart() }
