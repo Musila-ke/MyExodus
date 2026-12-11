@@ -1,13 +1,17 @@
 # Domain Intelligence and Accountability — implementation record
 
-*Status: PARTIAL per plan. Enforcement engine, consent path and partner backend implemented,
-deployed (us-central1) and device-verified; published as v59/1.1.57 (artifact-v59,
-policy-000031, 2026-12-11). NOT built from the plan: approved production feeds and ETL (DR-01,
-§8.3), the TUF dataset updater (DR-07, §8.9), and the kill switch/freshness (§8.11, step 15).
-Category dataset coverage is the 8-row fixture only; other blocking comes from the older
-preset/free-form local rules, not from this feature. An unlisted site in the same category
-loads unblocked (device-proven 2026-12-11: porntrex.com). Plan: `app/plans/MyExodus Domain
-Intelligence and Accountability -implementation-plan.md`. Device proof:
+*Status: PARTIAL per plan. Enforcement engine, consent path, partner backend, production
+source adapters/ETL and the compiled dataset are implemented; the backend is deployed
+(us-central1) and device-verified; v59/1.1.57 published (artifact-v59, policy-000031,
+2026-12-11). Since v59 the app bundles the compiled production dataset (`domain_dataset_2.db`,
+645,773 rows, sequence 2, CC-BY-SA-4.0) and upgrades an existing activation on a higher
+sequence. NOT built from the plan: the TUF dataset updater (DR-07, §8.9), the kill
+switch/freshness (§8.11, step 15), and the FR-17 protection-status heartbeat (§8.15) — the
+"Share protection status" toggle stores local consent but nothing is transmitted yet. Dataset
+coverage is the compiled feeds (IPFire + Bon-Appetit, critical-infrastructure allowlisted),
+not every commercial category: matching is exact-list, so a site absent from the feeds loads
+unblocked (device-proven 2026-12-11: porntrex.com, betway120.com). Plan: `app/plans/MyExodus
+Domain Intelligence and Accountability -implementation-plan.md`. Device proof:
 `device-evidence-2026-12-11-domain-intelligence.md`. Decisions: ADR #331.*
 
 ## What ships
@@ -36,12 +40,24 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   based so a rebuild cannot close a handle mid-query. No native code.
 - `domainintel/DomainPolicySnapshot.kt` — UTS #46 normalization → reversed suffix candidates →
   one indexed query → opt-in intersection.
-- `domainintel/FixtureDatasetInstaller.kt` — installs the bundled seed dataset once (SHA-256
-  verified, atomic rename, activation committed in one transaction).
+- `domainintel/FixtureDatasetInstaller.kt` — installs the bundled dataset (SHA-256 verified,
+  atomic rename, activation committed in one transaction). A bundle with a strictly higher
+  sequence upgrades an existing activation; a bundle at or below the activated sequence and
+  the anti-rollback high-water are no-ops.
 - `domainintel/CategorySync*.kt` / `CategoryInboxClient.kt` — consent mirror + closed-day
   uploads (batches ≤ 50, per-event verdicts, 30-day retention sweep) and the inbox client.
 - UI: `ui/settings/CategorySettingsScreen.kt` (+ `DomainIntelViewModel`), status row in
   Settings, partner inbox in `ui/partner/CategoryReportsView.kt`.
+- **Category block card:** a blocked DNS answer calls
+  `BlockerAccessibilityService.showCategoryBlock(qname, categoryIds)`; while a discovered
+  browser is foreground, the a11y host shows `OverlayContent.CategoryBlocked` — the host
+  named, the category label, "Go to a different site" and the in-place Close (the card is
+  persistent like the walls; Close lifts it without eviction). A null-package window event
+  (cold-start Chrome) must not hide it — only a real foreground transition does
+  (device-caught 2026-12-11: the card vanished 445 ms after appearing). The view pre-applies
+  its type scale at construction because the process's first font-variation instantiation
+  costs ~770 ms of native font work — paid at the service prewarm, not the first block
+  (device-measured: first card 925 ms → 71 ms).
 
 ## Data model (Room v35, additive)
 
@@ -135,14 +151,15 @@ matters (first query after policy load in a live process) is what is measured. R
    u have permission to deploy what needs deploying"). Seven category functions deployed and
    currency-proven 2026-12-11 (all seven deployed zips re-downloaded and byte-diffed identical
    to the repo sources, whole file set).
-3. **Fixture dataset only; no remote signed updater in V1.** The activation pointer, hash
-   verification, anti-rollback high-water and one-transaction commit ship; signed TUF-style
-   metadata publication, TIME_UNTRUSTED handling and the remote kill switch belong to the
-   updater work and are not in this build. Expiry uses the device wall clock and only degrades
-   status visibility; a stale dataset stays enforced. **Correction (owner, 2026-12-11): this
-   was not an approved deviation.** DR-01/§8.3, DR-07/§8.9, §8.11 and step 15 require the
-   production feeds, ETL, updater and kill switch; the fixture proves plumbing only. Building
-   the dataset pipeline is the next work item (resume 2026-12-11 13:01 EAT).
+3. **No remote signed updater / kill switch yet (production feeds + ETL are built).** The
+   production feeds, ETL and compiler now run in `tools/domain-dataset/` (IPFire + Bon-Appetit
+   adapters with licence pinning, PSL/shared-hosting/critical-infrastructure controls, the
+   §8.4 fail conditions) and the compiled `domain_dataset_2.db` ships as the bundled snapshot.
+   The activation pointer, hash verification, anti-rollback high-water and one-transaction
+   commit ship. Still missing: signed TUF-style metadata publication and fetch from the
+   release channel (DR-07, §8.9), TIME_UNTRUSTED handling, and the remote kill switch (§8.11).
+   Expiry uses the device wall clock and only degrades status visibility; a stale dataset
+   stays enforced. This remains PARTIAL per plan until the updater and kill switch exist.
 4. **Clock edge:** a device clock set backwards across a UTC boundary can leave a day's row
    open (DAY_NOT_CLOSED) or produce an INVALID verdict at the server for a row whose times
    disagree; INVALID is terminal client-side (no retry can change it) — recorded, accepted.

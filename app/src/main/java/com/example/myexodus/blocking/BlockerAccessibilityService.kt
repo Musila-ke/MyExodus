@@ -20,7 +20,11 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.net.toUri
 import com.example.myexodus.BuildConfig
 import com.example.myexodus.MainActivity
+import com.example.myexodus.R
 import com.example.myexodus.registerSystemReceiver
+import com.example.myexodus.domainintel.CategoryTaxonomy
+import com.example.myexodus.ui.settings.categoryNameRes
+import java.net.IDN
 import com.example.myexodus.blocking.recovery.RecoveryStateStore
 import com.example.myexodus.blocking.usage.EnforcementAction
 import com.example.myexodus.blocking.usage.UsageAccountingEngine
@@ -257,9 +261,14 @@ class BlockerAccessibilityService : AccessibilityService() {
             }
             return
         }
-        // Step 4: unknown package → immediate hide, no retain window.
+        // Step 4: unknown package → immediate hide, no retain window. Except a standing
+        // category card: an unknown package is no evidence the browser left (cold-start
+        // Chrome emits null-package WSCs) — device-caught 2026-12-11, this hide dropped
+        // the card 445 ms after it appeared.
         if (packageName.isNullOrEmpty()) {
-            overlay.hide(stateMachine.currentGeneration, displayId)
+            if (overlay.currentContent(displayId) !is OverlayContent.CategoryBlocked) {
+                overlay.hide(stateMachine.currentGeneration, displayId)
+            }
             return
         }
 
@@ -388,6 +397,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         dialerReceiver?.let { runCatching { unregisterReceiver(it) } }
         dialerReceiver = null
         screenOffReceiver?.let { runCatching { unregisterReceiver(it) } }
+        Log.i(TAG, "service destroy")
         screenOffReceiver = null
         scanner.cancelPending()
         overlay.detachAll()
@@ -510,6 +520,12 @@ class BlockerAccessibilityService : AccessibilityService() {
                 // and this branch hid the card. A foreign foreground (launcher, other apps)
                 // must never lift it now.
                 val appBlockScene = current as? OverlayContent.AppBlocked
+                // The category card is a wall too (owner-directed 2026-12-11). The card
+                // covers the browser's own NXDOMAIN page, so that page's window-state and
+                // content changes keep emitting Allow — each one hid the card ~400 ms after
+                // it appeared (device-caught on the X6532, same day: shown→hidden per query).
+                // Only the card's own Close, or our own UI coming forward, lifts it.
+                val categoryScene = current as? OverlayContent.CategoryBlocked
                 // A live warning banner owns its 5s window: the banner's own appearance
                 // makes the app below re-emit window-state changes, and deciding Allow on
                 // them hid the banner ~5ms after attach — the user saw a flash, yet
@@ -535,6 +551,11 @@ class BlockerAccessibilityService : AccessibilityService() {
                         // path re-evicted pre-decide).
                         closeBlockedApp(packageName)
                     }
+                } else if (categoryScene != null) {
+                    // Never evict the browser — nothing is running behind the card except
+                    // its own error page. Our own UI in front means the card's job is done;
+                    // any other Allow leaves it standing until its Close.
+                    if (packageName == this.packageName) overlay.hide(generation, displayId)
                 } else if (warningHere) {
                     Unit
                 } else if (!overlay.isShown(displayId) || !restrictedPaneBeside(displayId, window)) {
@@ -1124,10 +1145,73 @@ class BlockerAccessibilityService : AccessibilityService() {
                 // decideApp when the foreground changes.
                 val current = overlay.currentContent(displayId)
                 if (current is OverlayContent.DailyLimitBlocked) return
+                // The scanned address bar is the NXDOMAIN'd host — it matches no rule, so
+                // the scan Allowed and hid the category card moments after the sinkhole
+                // showed it (device-caught 2026-12-11). Only the card's Close lifts it.
+                if (current is OverlayContent.CategoryBlocked) return
                 if ((current as? OverlayContent.Warning)?.packageName == browserPackage) return
                 overlay.hide(generation, displayId)
             }
         }
+    }
+
+    /** Owner-directed 2026-12-11: a category DNS block used to surface as nothing but the
+     *  browser's own synthetic NXDOMAIN page. Called from the sinkhole (any thread) for a
+     *  QNAME that matched an enabled category; shows the block card only over a discovered
+     *  browser in the foreground, and never over a standing card. An unbound service (Basic
+     *  mode) or a non-browser foreground stays silent — a background app's blocked lookup
+     *  must not wall whatever happens to be in front. The synthetic NXDOMAIN is unchanged
+     *  (FR-14); this card only explains it. */
+    fun showCategoryBlock(host: String, categoryIds: IntArray) {
+        mainHandler.post {
+            val root = runCatching { rootInActiveWindow }.getOrNull()
+            if (root == null) {
+                Log.i(TAG, "category card skip host=$host reason=no-root")
+                return@post
+            }
+            val packageName = runCatching { root.packageName?.toString() }.getOrNull()
+            if (packageName.isNullOrEmpty()) {
+                Log.i(TAG, "category card skip host=$host reason=no-root-package")
+                return@post
+            }
+            if (packageName == this.packageName) {
+                Log.i(TAG, "category card skip host=$host reason=own-window")
+                return@post
+            }
+            if (scanner.viewIdFor(packageName) { root } == null) {
+                Log.i(TAG, "category card skip host=$host fg=$packageName reason=not-browser")
+                return@post
+            }
+            val displayId = windowFor(root.windowId)?.displayIdOrDefault() ?: Display.DEFAULT_DISPLAY
+            if (overlay.currentContent(displayId) != null) {
+                Log.i(TAG, "category card skip host=$host reason=scene-up")
+                return@post
+            }
+            Log.i(TAG, "category card show host=$host fg=$packageName cats=${categoryIds.joinToString()}")
+            overlay.show(
+                stateMachine.currentGeneration,
+                displayId,
+                overlay.displayBounds(displayId),
+                OverlayContent.CategoryBlocked(
+                    host = displayHost(host),
+                    categoryLabel = categoryLabel(categoryIds),
+                    browserPackage = packageName,
+                ),
+            )
+        }
+    }
+
+    /** The QNAME as the user recognizes it: no trailing dot, IDN decoded when possible. */
+    private fun displayHost(raw: String): String {
+        val trimmed = raw.trimEnd('.')
+        return runCatching { IDN.toUnicode(trimmed) }.getOrDefault(trimmed)
+    }
+
+    private fun categoryLabel(ids: IntArray): String {
+        val names = ids.map { id ->
+            CategoryTaxonomy.definition(id)?.let { getString(categoryNameRes(id)) }
+        }.filterNotNull().distinct()
+        return names.joinToString(", ").ifEmpty { getString(R.string.category_name_restricted) }
     }
 
     /** Interception Escape Hatch (V1 State 2 Path A): start the same dual-clock friction

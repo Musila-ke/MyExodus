@@ -2,6 +2,7 @@
     <string name="app_name">MyExodus</string>
     <string name="enhanced_mode_block_overlay">Blocked by your MyExodus rules</string>
     <string name="blocked_target_title">%1$s is blocked</string>
+    <string name="category_blocked_message">You tried to open a site in a category you have chosen to block with MyExodus (%1$s). For your safety, access to it is not allowed on this device.</string>
     <string name="overlay_open_recovery">Open MyExodus Recovery</string>
     <string name="overlay_different_site">Go to a different site</string>
     <string name="overlay_hint">Home and back always work. Blocking resumes when you come back.</string>
@@ -2199,4 +2200,5 @@
     <string name="category_name_video">Video streaming</string>
     <string name="category_name_news">News</string>
     <string name="category_name_shopping">Shopping</string>
+    <string name="category_name_restricted">Restricted content</string>
 </resources>

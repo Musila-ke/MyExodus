@@ -1,8 +1,10 @@
 {
-  "file": "fixture_dataset_1.db",
-  "sequence": 1,
-  "sha256": "95fa550684bc61976978d4df31af2a99cfe3136fc3c4d211cfe205e5264bc3ed",
+  "file": "domain_dataset_2.db",
+  "sequence": 2,
+  "sha256": "f426ebbf8e690df103028899323dd232bfef3605248fbc28e390c478d2e9e647",
   "taxonomyVersion": 1,
-  "rows": 8,
-  "builtBy": "tools/domain-dataset/compile.mjs"
+  "rows": 645773,
+  "builtBy": "tools/domain-dataset/compile.mjs",
+  "licence": "CC-BY-SA-4.0",
+  "attribution": "ATTRIBUTION.txt"
 }

@@ -258,11 +258,15 @@ class OverlayController(
      *  accessibility token), so an in-place dismiss there would hand the blocked app straight
      *  back — its wall still follows the foreground instead. Both wall kinds must be accepted
      *  here: the app-block card renders the same Close, and a DailyLimitBlocked-only gate left
-     *  that button dead on the X6532 (device-caught 2026-10-03 — tap produced no dismissal). */
+     *  that button dead on the X6532 (device-caught 2026-10-03 — tap produced no dismissal).
+     *  The category card's Close also hides here, but without an eviction: the browser was
+     *  never evicted (only its synthetic NXDOMAIN page is covered), so nothing sits behind
+     *  the wall to close (owner-directed 2026-12-11). */
     private fun dismissWall(displayId: Int) {
         val content = contents[displayId]
         if (shown[displayId] == true &&
-            (content is OverlayContent.DailyLimitBlocked || content is OverlayContent.AppBlocked)
+            (content is OverlayContent.DailyLimitBlocked || content is OverlayContent.AppBlocked ||
+                content is OverlayContent.CategoryBlocked)
         ) {
             // Evict before revealing (ADR #93 decision 2). Hiding alone handed the app back —
             // device-caught 2026-11-19: the FGS's launch in flight suppressed the automatic
@@ -283,7 +287,9 @@ class OverlayController(
     internal fun debugClickDismiss(displayId: Int): Boolean {
         val content = contents[displayId]
         if (shown[displayId] != true) return false
-        if (content !is OverlayContent.DailyLimitBlocked && content !is OverlayContent.AppBlocked) return false
+        if (content !is OverlayContent.DailyLimitBlocked && content !is OverlayContent.AppBlocked &&
+            content !is OverlayContent.CategoryBlocked
+        ) return false
         // The wall lives in `views` only on the addView host; stock Android's accessibility
         // host uses the Dialog path and keeps it in `dialogViews`. Reading `views` alone made
         // every dismissal on that host a false "no standing wall" (AVD, 2026-10-22), and the
@@ -294,6 +300,7 @@ class OverlayController(
     /** Called from the service's onDestroy; overlay windows are system-owned once the
      *  accessibility service unbinds, this just releases our references promptly. */
     fun detachAll() {
+        Log.i(TAG, "detachAll displays=${views.keys}")
         main.removeCallbacksAndMessages(null)
         dialogs.values.forEach { runCatching { it.hide() } }
         dialogs.clear()
@@ -363,7 +370,13 @@ class OverlayController(
             displayContext,
             { },
             onOpenRecovery,
-            onDifferentSite,
+            { browserPackage ->
+                onDifferentSite(browserPackage)
+                // The category card persists through URL scans (only its Close lifts it), so
+                // leaving for another site must dismiss it here or it covers the blank page
+                // the user just asked for. URL cards are lifted by the scan of the new bar.
+                if (contents[displayId] is OverlayContent.CategoryBlocked) dismissWall(displayId)
+            },
             onWallDismiss = if (canEvict) ({ dismissWall(displayId) }) else null,
             onWarningDismiss = { dismissWarning(displayId) },
         )
@@ -431,16 +444,25 @@ class OverlayController(
     ) {
         val view = viewFor(displayId) ?: return
         try {
+            val t0 = SystemClock.elapsedRealtimeNanos()
             view.bind(content, onAttached)
+            val t1 = SystemClock.elapsedRealtimeNanos()
             applyBounds(view, bounds)
             applyContentFlags(view.layoutParams as WindowManager.LayoutParams, content)
+            val t2 = SystemClock.elapsedRealtimeNanos()
             val wm = windowManagerFor(displayId)
             if (view.isAttachedToWindow) wm.updateViewLayout(view, view.layoutParams)
             else wm.addView(view, view.layoutParams)
+            val t3 = SystemClock.elapsedRealtimeNanos()
             shown[displayId] = true
-            profiler.recordSubmission(generation, displayId, SystemClock.elapsedRealtimeNanos())
+            profiler.recordSubmission(generation, displayId, t3)
             if (content is OverlayContent.Warning) scheduleWarningDismiss(displayId)
-            Log.i(TAG, "shown display=$displayId gen=$generation curGen=${stateMachine.currentGeneration}")
+            Log.i(
+                TAG,
+                "shown display=$displayId gen=$generation content=${content::class.simpleName}" +
+                    " bind=${(t1 - t0) / 1_000_000}ms attrs=${(t2 - t1) / 1_000_000}ms" +
+                    " window=${(t3 - t2) / 1_000_000}ms",
+            )
         } catch (t: Throwable) {
             Log.e(TAG, "overlay show failed category=${categorizeShowFailure(t)} display=$displayId gen=$generation", t)
             diagnostics?.record(
@@ -460,7 +482,10 @@ class OverlayController(
             Log.w(TAG, "overlay hide failed display=$displayId gen=$generation", t)
         } finally {
             shown[displayId] = false
-            Log.i(TAG, "hidden display=$displayId gen=$generation curGen=${stateMachine.currentGeneration}")
+            Log.i(
+                TAG,
+                "hidden display=$displayId gen=$generation content=${contents[displayId]?.let { it::class.simpleName }}",
+            )
         }
     }
 
@@ -472,7 +497,12 @@ class OverlayController(
             displayContext,
             { profiler.presented(displayId) },
             onOpenRecovery,
-            onDifferentSite,
+            { browserPackage ->
+                onDifferentSite(browserPackage)
+                // Same contract as the Dialog host: leaving the page dismisses the category
+                // card (a URL card is lifted by the scan of the new address bar instead).
+                if (contents[displayId] is OverlayContent.CategoryBlocked) dismissWall(displayId)
+            },
             onWallDismiss = if (canEvict) ({ dismissWall(displayId) }) else null,
             onWarningDismiss = { dismissWarning(displayId) },
         )

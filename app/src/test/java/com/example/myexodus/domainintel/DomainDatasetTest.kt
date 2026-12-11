@@ -26,11 +26,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Plan §4.3/§8.10: the compiler-produced fixture asset is structurally valid, the covering
- * lookups classify reversed keys correctly (and never a name that merely starts with a listed
- * domain), the fixture installer commits pointer + high-water once, and a lower sequence is
- * refused afterwards. The production signed-metadata updater is release-pipeline work; this
- * covers the local half that ships tonight.
+ * Plan §4.3/§8.10: the compiler-produced bundled seed is structurally valid and matches its
+ * manifest, the covering lookups classify reversed keys correctly (and never a name that
+ * merely starts with a listed domain) using a fixed 8-row test vector, and the seed installer
+ * commits pointer + high-water, upgrades an older activation, and refuses a lower sequence.
+ * The production signed-metadata updater is release-pipeline work; this covers the local half.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -68,13 +68,13 @@ class DomainDatasetTest {
         val bytes = context.assets.open("${FixtureDatasetInstaller.ASSETS_DIR}/${manifest.getString("file")}")
             .use { it.readBytes() }
         assertEquals(manifest.getString("sha256").lowercase(), sha256(bytes))
-        assertEquals(1L, manifest.getLong("sequence"))
+        assertTrue(manifest.getLong("sequence") > 0)
     }
 
     @Test
-    fun bundledDataset_classifiesReversedKeysAndStaysExact() = runBlocking {
-        val copy = File(context.cacheDir, "fixture_dataset_1.db")
-        context.assets.open("${FixtureDatasetInstaller.ASSETS_DIR}/fixture_dataset_1.db").use { input ->
+    fun testVector_classifiesReversedKeysAndStaysExact() = runBlocking {
+        val copy = File(context.cacheDir, "test_vector_8rows.db")
+        context.assets.open("${FixtureDatasetInstaller.ASSETS_DIR}/test_vector_8rows.db").use { input ->
             copy.outputStream().use { input.copyTo(it) }
         }
         val dataset = DomainDataset.open(copy, sequence = 1)!!
@@ -107,8 +107,8 @@ class DomainDatasetTest {
 
     @Test
     fun lookups_stayWithinTheRequestPathBudget() = runBlocking {
-        val copy = File(context.cacheDir, "fixture_dataset_perf.db")
-        context.assets.open("${FixtureDatasetInstaller.ASSETS_DIR}/fixture_dataset_1.db").use { input ->
+        val copy = File(context.cacheDir, "test_vector_perf.db")
+        context.assets.open("${FixtureDatasetInstaller.ASSETS_DIR}/test_vector_8rows.db").use { input ->
             copy.outputStream().use { input.copyTo(it) }
         }
         val dataset = DomainDataset.open(copy, sequence = 1)!!
@@ -135,23 +135,33 @@ class DomainDatasetTest {
     }
 
     @Test
-    fun installer_commitsOnce_andRefusesLowerSequence() = runBlocking {
-        val installer = FixtureDatasetInstaller(context, factory)
-        assertTrue(installer.installIfNeeded())
-
-        val dir = File(context.filesDir, DomainIntelRuntime.DATASET_DIR)
-        val active = File(dir, "fixture_dataset_1.db")
-        assertTrue(active.isFile)
+    fun installer_upgradesOlderActivation_andRefusesLowerSequence() = runBlocking {
         val manifest = JSONObject(
             context.assets.open(FixtureDatasetInstaller.MANIFEST_ASSET).bufferedReader().use { it.readText() },
         )
+        val seedFile = manifest.getString("file")
+        val seedSequence = manifest.getLong("sequence")
+        val dir = File(context.filesDir, DomainIntelRuntime.DATASET_DIR)
+        val dao = factory.open()!!.domainIntelDao()
+
+        // An activation from an older app version is upgraded in place, no data cleared.
+        assertTrue(
+            dao.commitActivation(
+                fileName = "test_vector_8rows.db", sequence = seedSequence - 1, hash = "x",
+                schemaVersion = 1, taxonomyVersion = 1, metadataExpiresAtUtc = 0, now = 0,
+            ),
+        )
+        val installer = FixtureDatasetInstaller(context, factory)
+        assertTrue(installer.installIfNeeded())
+
+        val active = File(dir, seedFile)
+        assertTrue(active.isFile)
         assertEquals(manifest.getString("sha256").lowercase(), sha256(active.readBytes()))
 
-        val dao = factory.open()!!.domainIntelDao()
         val row = dao.activation()!!
-        assertEquals("fixture_dataset_1.db", row.activeFileName)
-        assertEquals(1L, row.activeSequence)
-        assertEquals(1L, row.highestAcceptedSequence)
+        assertEquals(seedFile, row.activeFileName)
+        assertEquals(seedSequence, row.activeSequence)
+        assertEquals(seedSequence, row.highestAcceptedSequence)
         assertEquals(CategoryTaxonomy.VERSION, row.taxonomyVersion)
         assertTrue(File(dir, "staging").listFiles().isNullOrEmpty())
 
@@ -161,17 +171,17 @@ class DomainDatasetTest {
         // §8.10 anti-rollback: strict-lower refused, pointer untouched.
         assertFalse(
             dao.commitActivation(
-                fileName = "evil.db", sequence = 0, hash = "x",
+                fileName = "evil.db", sequence = seedSequence - 1, hash = "x",
                 schemaVersion = 1, taxonomyVersion = 1, metadataExpiresAtUtc = 0, now = 0,
             ),
         )
-        assertEquals("fixture_dataset_1.db", dao.activation()!!.activeFileName)
-        assertEquals(1L, dao.activation()!!.highestAcceptedSequence)
+        assertEquals(seedFile, dao.activation()!!.activeFileName)
+        assertEquals(seedSequence, dao.activation()!!.highestAcceptedSequence)
 
         // Equal sequence is a re-publish of the same sequence: accepted, still no rollback.
         assertTrue(
             dao.commitActivation(
-                fileName = "fixture_dataset_1.db", sequence = 1, hash = "x",
+                fileName = seedFile, sequence = seedSequence, hash = "x",
                 schemaVersion = 1, taxonomyVersion = 1, metadataExpiresAtUtc = 0, now = 0,
             ),
         )

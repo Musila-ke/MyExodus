@@ -95,6 +95,41 @@ class BlockOverlayViewTest {
         assertTrue(texts(v).contains(context.getString(R.string.blocked_target_title, "AnkiDroid")))
     }
 
+    @Test
+    fun categoryBlock_namesTheHostAndCategory_dismissesWithoutRecoveryOrEviction() {
+        // Owner-directed 2026-12-11: a dataset-category block must explain itself on screen.
+        var dismissed = 0
+        val host = BlockOverlayView(
+            context, {}, recovered::add, differentSite::add, onWallDismiss = { dismissed++ },
+        )
+        host.bind(OverlayContent.CategoryBlocked("www.example.test", "Adult content", "com.android.chrome"))
+
+        assertTrue(texts(host).contains(context.getString(R.string.blocked_target_title, "www.example.test")))
+        assertTrue(
+            texts(host).contains(
+                context.getString(R.string.category_blocked_message, "Adult content"),
+            ),
+        )
+        // No recovery action (no rule to start a session for): different site + in-place Close.
+        val visible = buttons(host).filter { it.visibility == View.VISIBLE }
+        assertEquals(2, visible.size)
+        assertEquals(context.getString(R.string.overlay_different_site), visible[0].text)
+        assertEquals(context.getString(R.string.overlay_wall_dismiss), visible[1].text)
+        visible[0].performClick()
+        assertEquals(listOf("com.android.chrome"), differentSite)
+        visible[1].performClick()
+        assertEquals(1, dismissed)
+        assertTrue("a category block carries no recovery action", recovered.isEmpty())
+    }
+
+    @Test
+    fun categoryBlock_onANonEvictingHost_offersNoClose() {
+        val v = view()
+        v.bind(OverlayContent.CategoryBlocked("www.example.test", "Adult content", "com.android.chrome"))
+        val visible = buttons(v).filter { it.visibility == View.VISIBLE }
+        assertEquals(listOf(context.getString(R.string.overlay_different_site)), visible.map { it.text })
+    }
+
     // --- daily-limit content (enforcement plan v2 §8 Step 10) ---
 
     @Test

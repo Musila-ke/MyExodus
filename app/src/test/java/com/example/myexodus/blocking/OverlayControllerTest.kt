@@ -33,6 +33,7 @@ class OverlayControllerTest {
     private lateinit var stateMachine: ForegroundStateMachine
     private val closedPackages = mutableListOf<String>()
     private val shownDuringClose = mutableListOf<Boolean>()
+    private val differentSites = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -42,7 +43,7 @@ class OverlayControllerTest {
             stateMachine = stateMachine,
             profiler = LatencyProfiler(Application(), sampleDenominator = 1),
             onOpenRecovery = {},
-            onDifferentSite = {},
+            onDifferentSite = { differentSites += it },
             onWallClose = { pkg ->
                 closedPackages += pkg
                 shownDuringClose += controller.isShown(0)
@@ -75,6 +76,48 @@ class OverlayControllerTest {
         controller.hide(g2, displayId = 0)
         assertFalse(controller.isShown(0))
     }
+
+    @Test
+    fun categoryCard_closeHidesWithoutEviction() {
+        val gen = advance()
+        controller.show(
+            gen,
+            displayId = 0,
+            bounds = fullScreen(),
+            content = OverlayContent.CategoryBlocked("www.example.test", "Adult content", "com.android.chrome"),
+        )
+        assertTrue(controller.isShown(0))
+        assertTrue(controller.debugClickDismiss(0))
+        assertFalse(controller.isShown(0))
+        // The browser was never evicted (only its NXDOMAIN page was covered): no close-behind.
+        assertTrue(closedPackages.isEmpty())
+    }
+
+    @Test
+    fun categoryCard_differentSiteLoadsTheBrowser_butDoesNotLeaveTheCardOverIt() {
+        // The card persists through URL scans (only its Close lifts it), so the exit action
+        // must dismiss it itself — otherwise the user lands on about:blank still covered
+        // (owner-directed 2026-12-11: all card buttons must work on screen).
+        val gen = advance()
+        controller.show(
+            gen,
+            displayId = 0,
+            bounds = fullScreen(),
+            content = OverlayContent.CategoryBlocked("www.example.test", "Adult content", "com.android.chrome"),
+        )
+        differentSiteButton().performClick()
+        assertEquals(listOf("com.android.chrome"), differentSites)
+        assertFalse(controller.isShown(0))
+        assertTrue(closedPackages.isEmpty())
+    }
+
+    private fun differentSiteButton(): android.widget.Button =
+        view(0).let { v ->
+            (0 until v.childCount).flatMap { i ->
+                val row = v.getChildAt(i) as android.view.ViewGroup
+                (0 until row.childCount).mapNotNull { row.getChildAt(it) as? android.widget.Button }
+            }.first { it.text == ApplicationProvider.getApplicationContext<android.content.Context>().getString(R.string.overlay_different_site) }
+        }
 
     // --- show/hide lifecycle ---
 

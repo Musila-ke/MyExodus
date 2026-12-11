@@ -20,6 +20,7 @@ import androidx.core.app.NotificationCompat
 import com.example.myexodus.BuildConfig
 import com.example.myexodus.MainActivity
 import com.example.myexodus.R
+import com.example.myexodus.blocking.BlockerAccessibilityService
 import com.example.myexodus.blocking.RulesSnapshotPublisher
 import com.example.myexodus.blocking.SnapshotState
 import com.example.myexodus.data.db.AppRulesStoreFactory
@@ -531,6 +532,7 @@ class DnsSinkholeVpnService : VpnService() {
             val out = VpnPacket.buildUdpPacket(ip.dst, ip.src, udp.dstPort, udp.srcPort, reply)
             val written = writeTun(out)
             domainIntel.noteCategoryBlock(matched) // §4.10 daily aggregate
+            showCategoryBlockCard(query.qname, matched)
             // A-04/INV-7: qname is user DNS data — debug diagnostics only.
             if (BuildConfig.DEBUG) {
                 Log.i(TAG, "category nxdomain ${query.qname} cats=${matched.size} v${ip.version} written=$written")
@@ -538,6 +540,13 @@ class DnsSinkholeVpnService : VpnService() {
             return
         }
         startPending(ip, udp, packet, query)
+    }
+
+    /** Owner-directed 2026-12-11: the browser's bare NXDOMAIN page explained nothing. The
+     *  accessibility host shows the category block card when a discovered browser is the
+     *  foreground app; unbound (Basic mode) or a non-browser foreground stays silent. */
+    private fun showCategoryBlockCard(qname: String, categoryIds: IntArray) {
+        BlockerAccessibilityService.instance?.showCategoryBlock(qname, categoryIds)
     }
 
     /** Pre-feature forward tail (ADR #318): hold the query for retries, then send it. */
@@ -705,6 +714,7 @@ class DnsSinkholeVpnService : VpnService() {
                                 ),
                             )
                             domainIntel.noteCategoryBlock(verdict.categoryIds)
+                            showCategoryBlockCard(query.qname, verdict.categoryIds)
                             // A-04/INV-7: qname is user DNS data — debug diagnostics only.
                             if (BuildConfig.DEBUG) Log.i(TAG, "category cname block ${query.qname} cats=${verdict.categoryIds.size}")
                             continue

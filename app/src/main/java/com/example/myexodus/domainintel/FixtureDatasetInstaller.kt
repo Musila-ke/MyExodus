@@ -21,7 +21,9 @@ import org.json.JSONObject
  * produced immutable snapshot and this installer performs: orphan staging cleanup → unique
  * staging path → SHA-256 verify against the manifest → atomic rename to an immutable
  * versioned filename → structural validate/open → pointer + anti-rollback high-water in one
- * Room transaction. A stale manifest (recompiled file, old hash) refuses to activate.
+ * Room transaction. A stale manifest (recompiled file, old hash) refuses to activate. A
+ * bundle with a strictly higher sequence upgrades an existing activation; a bundle at or
+ * below the activated sequence is a no-op (commitActivation still refuses lower sequences).
  */
 @Singleton
 class FixtureDatasetInstaller @Inject constructor(
@@ -37,10 +39,7 @@ class FixtureDatasetInstaller @Inject constructor(
     suspend fun installIfNeeded(): Boolean {
         val store = runCatching { storeFactory.open() }.getOrNull() ?: return false
         val dao = store.domainIntelDao()
-        if (runCatching { dao.activation() }.getOrNull() != null) return false
-
-        val dir = File(context.filesDir, DomainIntelRuntime.DATASET_DIR).apply { mkdirs() }
-        cleanStaging(dir)
+        val current = runCatching { dao.activation() }.getOrNull()
 
         val manifest = runCatching {
             val text = context.assets.open(MANIFEST_ASSET).bufferedReader().use { it.readText() }
@@ -51,6 +50,11 @@ class FixtureDatasetInstaller @Inject constructor(
         }
         val fileName = manifest.getString("file")
         val sequence = manifest.getLong("sequence")
+        if (current != null && sequence <= current.activeSequence) return false
+
+        val dir = File(context.filesDir, DomainIntelRuntime.DATASET_DIR).apply { mkdirs() }
+        cleanStaging(dir)
+
         val expectedHash = manifest.getString("sha256").lowercase()
         val taxonomyVersion = manifest.optInt("taxonomyVersion", CategoryTaxonomy.VERSION)
         if (!fileName.matches(Regex("[a-z0-9._-]+"))) return false // never write outside dir
@@ -114,8 +118,8 @@ class FixtureDatasetInstaller @Inject constructor(
         }.getOrDefault(false)
         if (!committed) return false
         Log.i(TAG, "fixture dataset installed: $fileName seq=$sequence")
-        // shortcut: stale active-file deletion waits for the updater's lease-aware swap;
-        // only the first install exists locally today (no previous active file to retain).
+        // shortcut: deletion of the previous active file waits for the updater's lease-aware
+        // swap; after a bundled upgrade the superseded file stays on disk unreferenced.
         return true
     }
 

@@ -98,6 +98,33 @@ feature behavior, carries the wrap's lint-clean source).
 - `functions/test/category-inbox-logic.test.js` 14/14; full handler-level flows exercised in
   the emulator suite and the two-AVD rig.
 
+## 2026-12-11 afternoon — category block card, production dataset, first-card latency
+
+Build: versionCode 61 / 1.1.59 (unreleased; carries the compiled `domain_dataset_2.db`,
+sequence 2, 645,773 rows). Installed `install -r` over v59 on the X6532.
+
+1. **The card no longer vanishes on a cold browser start.** Pre-fix the card showed then hid
+   445 ms later: Chrome's cold-start sequence emits TYPE_WINDOW_STATE_CHANGED events with a
+   null package, and the null-package branch hid any overlay. Fix: that branch never hides a
+   `CategoryBlocked` card (a real foreground transition does). Proven live — the card stayed
+   up through repeated scan/block calls (`reason=scene-up` skips) and the owner confirmed the
+   behavior on the device ("oh card stayed i closed it oops").
+2. **The card appears in 71 ms instead of ~925 ms.** Instrumented release build split the
+   first show: `bind=769ms (typeScale=766ms) attrs=0ms window=34ms` at 14:46, then after
+   moving the content-independent type-scale/font-variation application to view construction
+   (the service prewarm): `bind=10ms attrs=0ms window=53ms` — "category card show" 14:54:21.570
+   → "shown" 14:54:21.641 (Google Chrome, `am start` cold, fresh process 13623). The ~770 ms
+   is Android's first font-variation Typeface instantiation for Work Sans; warm cards stay
+   ~70 ms end-to-end.
+3. **The production dataset is active on-device.** Settings → Category blocking shows
+   "Site list version 2". Device proof of live classification beyond the old 8-row fixture:
+   `betway119.com` NXDOMAINed with cats=3 and the card read "betway119.com is blocked … (Betting)";
+   `betway120.com` (not in the feeds) returned the real resolver's NXDOMAIN with no sinkhole
+   answer and no card — exact-list matching, not wildcard.
+4. **Restoration:** Betting toggle returned to off (owner's baseline is Adult-only on), all
+   other category and sharing toggles unchanged; rotation guard verified
+   `accelerometer_rotation=0 user_rotation=0` after the input session.
+
 ## Publication and live channel (2026-12-11 05:00 EAT)
 
 - Signed envelope `policy-000031` (OFFER, rollout 100%, v59/1.1.57, sha256 `2ea2a22b…`); repo

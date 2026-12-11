@@ -1,0 +1,11 @@
+MyExodus domain-category dataset: attribution and licence notice
+
+Generated at 2026-12-11T10:07:24.000Z from:
+- IPFire DBL (https://www.ipfire.org/dbl), categories social, porn, gambling, streaming, shopping.
+  Licensed CC-BY-SA-4.0 (https://www.ipfire.org/dbl/faq).
+- Bon-Appetit/porn-domains (https://github.com/Bon-Appetit/porn-domains),
+  commit 5e75126c812f1666bbe0a74c4f1908026adc6aa9. "Bon-Appetit/porn-domains is licensed under CC BY-SA 4.0"
+  (https://creativecommons.org/licenses/by-sa/4.0/).
+
+The compiled dataset is a derivative work of these sources and is distributed under
+CC BY-SA 4.0. The MyExodus application code is licensed separately.

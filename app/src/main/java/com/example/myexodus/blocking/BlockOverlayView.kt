@@ -91,6 +91,18 @@ sealed interface OverlayContent {
         val ruleId: String? = null,
     ) : OverlayContent
 
+    /** Category DNS block (owner-directed 2026-12-11): a host in a category the user chose to
+     *  block was answered NXDOMAIN by the sinkhole, and the browser's own error page explains
+     *  nothing. Shown over the browser that issued the query: names the host and the category,
+     *  offers leaving the page and an in-place Close. There is no rule, so no recovery action;
+     *  the browser itself is never evicted — only its synthetic error page is covered.
+     *  [categoryLabel] is the already-localized display name(s) (e.g. "Adult content"). */
+    data class CategoryBlocked(
+        val host: String,
+        val categoryLabel: String,
+        val browserPackage: String,
+    ) : OverlayContent
+
     /** Usage warning (plan §8 Step 10 `WarningOverlayContent(level, remainingMs)`) — a
      *  top-banner countdown of the remaining budget. Non-focusable, touches outside the
      *  banner pass through; the host auto-dismisses it after 5 seconds or on tap. [packageName]
@@ -145,11 +157,12 @@ internal class BlockOverlayView(
 
     /** The Compose world's font (SansFamily = Work Sans, Type.kt). Absent this, every TextView
      *  here rendered Roboto from the window theme while the durable BlockerActivity rendered
-     *  Work Sans — the same card swapping typeface mid-hand-off (task #4 audit). Loaded once
-     *  per view; a load failure degrades to the themed font, never to invisible text. */
-    private val brandTypeface: Typeface? by lazy {
+     *  Work Sans — the same card swapping typeface mid-hand-off (task #4 audit). Loaded at
+     *  construction, not lazily: the service prewarm builds this view on connect, and the old
+     *  lazy load put ~850 ms on the first card of a session (device-measured 2026-12-11). A
+     *  load failure degrades to the themed font, never to invisible text. */
+    private val brandTypeface: Typeface? =
         runCatching { ResourcesCompat.getFont(context, R.font.work_sans) }.getOrNull()
-    }
 
     /** One Compose text role on a TextView: size, family, weight, tracking, and no font
      *  padding — Compose has none, so leaving the View default on would pad every text block
@@ -279,13 +292,21 @@ internal class BlockOverlayView(
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER),
         )
         addView(warningCard)
+        // The process's first font-variation instantiation costs ~770ms of native font work
+        // (device-measured 2026-12-11: it landed on the first card's bind, typeScale=766ms).
+        // applyTypeScale is content-independent, so pay it at construction — the service
+        // prewarm builds this view on connect — instead of on the first block.
+        applyTypeScale()
     }
 
     fun bind(content: OverlayContent, onAttached: (() -> Unit)? = null) {
+        val t0 = android.os.SystemClock.elapsedRealtimeNanos()
         bound = content
         pendingAttached = onAttached
         applyTypeScale()
+        val t1 = android.os.SystemClock.elapsedRealtimeNanos()
         applyPalette()
+        val t2 = android.os.SystemClock.elapsedRealtimeNanos()
         val warning = content is OverlayContent.Warning
         column.visibility = if (warning) GONE else VISIBLE
         warningCard.visibility = if (warning) VISIBLE else GONE
@@ -338,6 +359,19 @@ internal class BlockOverlayView(
                 recoveryButton.setOnClickListener { onOpenRecovery(content.ruleId) }
                 differentSiteButton.setOnClickListener { onDifferentSite(content.browserPackage) }
             }
+            is OverlayContent.CategoryBlocked -> {
+                showTarget(packageName = null, fallbackRes = R.drawable.ic_block)
+                title.text = context.getString(R.string.blocked_target_title, content.host)
+                message.text = context.getString(R.string.category_blocked_message, content.categoryLabel)
+                message.visibility = VISIBLE
+                recoveryButton.visibility = GONE
+                differentSiteButton.visibility = VISIBLE
+                differentSiteButton.setOnClickListener { onDifferentSite(content.browserPackage) }
+                val dismiss = onWallDismiss
+                wallDismissButton.visibility = if (dismiss != null) VISIBLE else GONE
+                if (dismiss != null) wallDismissButton.setOnClickListener { dismiss() }
+                hint.visibility = VISIBLE
+            }
             is OverlayContent.DailyLimitBlocked -> {
                 showTarget(content.packageName, fallbackRes = R.drawable.ic_block)
                 title.text = context.getString(
@@ -372,6 +406,7 @@ internal class BlockOverlayView(
                 // is the honest default.
             }
         }
+        val t3 = android.os.SystemClock.elapsedRealtimeNanos()
         // Block walls = the v1 block screen's rhythm with their in-place Close (user-directed
         // 2026-09-15 rhythm; the escape became a wall control on 2026-09-27 — the app is
         // already evicted behind it, so a tap must not be the only way out). The app-block
@@ -379,7 +414,8 @@ internal class BlockOverlayView(
         // This is the SHARED rhythm (task #4): BlockerActivity.BlockScreen renders the same
         // composition — disc 24 title 8 message 32 recovery 8 Close 24 hint — so the a11y
         // cover cannot restyle when the durable screen takes over.
-        val blocked = content is OverlayContent.DailyLimitBlocked || content is OverlayContent.AppBlocked
+        val blocked = content is OverlayContent.DailyLimitBlocked || content is OverlayContent.AppBlocked ||
+            content is OverlayContent.CategoryBlocked
         message.layoutParams =
             if (blocked) marginParams(top = 8, bottom = 32) else marginParams(bottom = 32)
         wallDismissButton.layoutParams =
@@ -389,6 +425,15 @@ internal class BlockOverlayView(
         // Rebind of an already-attached window (warning → block upgrade in place, §8 Step 10):
         // no attach event will fire again, so arm the confirm callback for the next frame.
         if (onAttached != null && isAttachedToWindow) scheduleAttachCallback()
+        val t4 = android.os.SystemClock.elapsedRealtimeNanos()
+        if ((t4 - t0) / 1_000_000 > 50) {
+            Log.i(
+                "MyExodusOverlay",
+                "bind slow content=${content::class.simpleName}" +
+                    " typeScale=${(t1 - t0) / 1_000_000}ms palette=${(t2 - t1) / 1_000_000}ms" +
+                    " branch=${(t3 - t2) / 1_000_000}ms rhythm=${(t4 - t3) / 1_000_000}ms",
+            )
+        }
     }
 
     /** Disc + icon for a block wall: the target package's real launcher icon (the app block

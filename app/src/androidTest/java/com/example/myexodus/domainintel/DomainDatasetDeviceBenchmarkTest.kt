@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,18 +101,23 @@ class DomainDatasetDeviceBenchmarkTest {
         assertTrue("cold first query ${coldUs}us exceeds the 200 ms plan budget", coldUs < 200_000)
     }
 
-    /** Alternating hit (adult) and miss (reserved verification names) full-path lookups. */
+    /** Alternating hit (adult) and miss (reserved .invalid names) full-path lookups. */
     private fun lookup(snapshot: DomainPolicySnapshot, iteration: Int): Boolean {
-        val host = if (iteration % 2 == 0) "www.pornhub.com" else "host$iteration.example.org"
+        val host = if (iteration % 2 == 0) "www.pornhub.com" else "h$iteration.invalid"
         return snapshot.lookupEnabledCategories(host).isNotEmpty()
     }
 
     private fun openCopy(name: String): DomainDataset {
         val copy = File(context.cacheDir, name)
-        context.assets.open("${FixtureDatasetInstaller.ASSETS_DIR}/fixture_dataset_1.db").use { input ->
+        val manifest = JSONObject(
+            context.assets.open(FixtureDatasetInstaller.MANIFEST_ASSET).bufferedReader().use { it.readText() },
+        )
+        context.assets.open("${FixtureDatasetInstaller.ASSETS_DIR}/${manifest.getString("file")}").use { input ->
             copy.outputStream().use { input.copyTo(it) }
         }
-        return checkNotNull(DomainDataset.open(copy, sequence = 1)) { "fixture dataset did not open" }
+        return checkNotNull(DomainDataset.open(copy, sequence = manifest.getLong("sequence"))) {
+            "bundled dataset did not open"
+        }
     }
 
     // After close() the DomainDataset is retired; rowCount stays readable for the record.
