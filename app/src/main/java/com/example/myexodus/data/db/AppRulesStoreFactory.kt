@@ -2467,6 +2467,49 @@ class AppRulesStoreFactory(
             }
         }
 
+        /**
+         * Plan §4.8 local state protection: the activation row gains the Keystore MAC column.
+         * Additive with a blank default so rows committed before the signed updater existed
+         * stay readable (they are re-sealed by the first successful signed check).
+         */
+        val MIGRATION_35_36 = object : Migration(35, 36) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "ALTER TABLE `domain_dataset_activation` ADD COLUMN `state_mac` TEXT NOT NULL DEFAULT ''",
+                ).use { it.step() }
+            }
+        }
+
+        /** Reverse of 35→36; table recreate because API 26 SQLite has no DROP COLUMN. */
+        val MIGRATION_36_35 = object : Migration(36, 35) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `domain_dataset_activation_new` (" +
+                        "`id` INTEGER NOT NULL, `active_file_name` TEXT NOT NULL, " +
+                        "`active_sequence` INTEGER NOT NULL, `active_hash` TEXT NOT NULL, " +
+                        "`schema_version` INTEGER NOT NULL, " +
+                        "`highest_accepted_sequence` INTEGER NOT NULL, " +
+                        "`activated_at_utc` INTEGER NOT NULL, " +
+                        "`metadata_expires_at_utc` INTEGER NOT NULL, " +
+                        "`taxonomy_version` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                ).use { it.step() }
+                connection.prepare(
+                    "INSERT INTO `domain_dataset_activation_new` " +
+                        "(`id`, `active_file_name`, `active_sequence`, `active_hash`, " +
+                        "`schema_version`, `highest_accepted_sequence`, `activated_at_utc`, " +
+                        "`metadata_expires_at_utc`, `taxonomy_version`) " +
+                        "SELECT `id`, `active_file_name`, `active_sequence`, `active_hash`, " +
+                        "`schema_version`, `highest_accepted_sequence`, `activated_at_utc`, " +
+                        "`metadata_expires_at_utc`, `taxonomy_version` " +
+                        "FROM `domain_dataset_activation`",
+                ).use { it.step() }
+                connection.prepare("DROP TABLE `domain_dataset_activation`").use { it.step() }
+                connection.prepare(
+                    "ALTER TABLE `domain_dataset_activation_new` RENAME TO `domain_dataset_activation`",
+                ).use { it.step() }
+            }
+        }
+
         /** D-33 rollback path: drops only this feature's tables; everything else survives. */
         val MIGRATION_35_34 = object : Migration(35, 34) {
             override suspend fun migrate(connection: SQLiteConnection) {
@@ -2510,6 +2553,7 @@ class AppRulesStoreFactory(
             MIGRATION_31_32, MIGRATION_32_31,
             MIGRATION_32_33, MIGRATION_33_32, MIGRATION_33_34, MIGRATION_34_33,
             MIGRATION_34_35, MIGRATION_35_34,
+            MIGRATION_35_36, MIGRATION_36_35,
         )
     }
 }

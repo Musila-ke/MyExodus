@@ -122,7 +122,7 @@ import com.example.myexodus.domainusage.RuleUsageDao
         DeviceDailyCategoryEvent::class,
         DomainDatasetActivation::class,
     ],
-    version = 35,
+    version = 36,
     exportSchema = true,
 )
 abstract class AppRulesStore : RoomDatabase() {

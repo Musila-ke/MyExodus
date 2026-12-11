@@ -138,3 +138,55 @@ sequence 2, 645,773 rows). Installed `install -r` over v59 on the X6532.
   ago", "You're on version 1.1.57, the latest version" (client fetched the newly published
   policy 31). Protection resumed afterwards (tun0 VPN network up); rotation guard verified
   `accelerometer_rotation=0`, `user_rotation=0`.
+
+## 2026-12-11 evening — signed dataset updater device leg (emulator)
+
+Physical device unavailable; sanctioned MyExodus_API37 emulator (userdebug AOSP, API 37).
+Debug build (`assembleDebug -Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`),
+`install -r` over existing data. The emulator runs network against the real published channel.
+
+1. **Failure found and fixed on first live run.** The scheduled `UpdateCheckWorker` path ran
+   `DatasetUpdater.checkIfDue()` and failed `metadata_unreachable`: GitHub redirects release
+   assets to `release-assets.githubusercontent.com/...?sp=r&sv=...&sig=...` (signed,
+   short-lived query), and `DatasetDownloader`'s hop guard rejected any URI with a query —
+   the app-update channel already allowed it, the dataset channel did not. Fix:
+   `hopAllowed(uri, hops)` pins the initial github.com URL with no query, then allows only
+   allowlisted githubusercontent hosts on redirect hops with the signed query permitted,
+   user-info and fragments still banned. `DatasetRedirectTest` added (3 cases). The failure
+   row itself is proof the live path ran: ledger `domain_intel metadata_unreachable` at
+   16:03:44, 6 h backoff armed.
+2. **Live signed chain passes on-device after the fix.** Ledger (same session, after
+   `install -r` of the fix, force-stop, fresh 24 h slot): `domain_intel
+   dataset_metadata_ok seq_2` at 16:14:52 → `domain_intel dataset_activated seq_2` at
+   16:15:04. Log: `MyExodusDatasetUpdater: dataset activated: seq=2 rows=645773`.
+   `shared_prefs/domain_intel_update.xml`: failures=0; highest root/timestamp/snapshot/targets
+   versions 1/2/2/2; `last_check_utc=1796994885849`, `next_check_utc=1797081285849`
+   (exactly +86,400,000 ms); `server_date_utc=1796994893000` (GitHub Date header);
+   remote_disabled=false; revoked_sequences empty; time_untrusted=false.
+   The downloaded artifact is `dataset-v2/domain_dataset_2.db.gz` from the live channel —
+   13,560,502 compressed bytes, sha256 `17ed970c…`, uncompressed sha256 `f426ebbf…` — fetched
+   through the same allowlisted redirect path production uses. `sign-metadata.mjs check`
+   verified the exact live bytes of all four envelopes (root v1 2-of-2; t/s/g v2; expiry
+   1799583697682 ≈ 2027-01-10) from `/tmp/dataset-live-proof`.
+3. **App-update channel unaffected:** the same worker run recorded `update check_ok
+   seq:31_OFFER_ver:59` — emulator build versionCode 61 is correctly UP_TO_DATE against
+   policy-000032 (manifest byte-identical to policy-000031).
+4. **Process-death recovery (§8.10) — exercised, one gap found and fixed.** Deleted the
+   committed `domain_dataset_2.db`, re-armed the slot, and killed the process (`kill -9`,
+   same uid) mid-repair while a partial `.tmp.gz` sat in staging. The first kill exposed a
+   real recovery gap: `recordSuccess` runs before the download, so a death mid-repair left
+   the 24 h slot armed with no dataset and only an orphan staging file — the device would
+   have waited a day. Fix: a persisted `repair_pending` flag (set when the committed file is
+   missing/corrupt, cleared on commit or a verified re-seal) overrides the slot. Re-proven:
+   killed run A left `repair_pending=true` + `next_check` +86,400,000 ms + partial tmp.gz;
+   relaunch run B fired immediately through the armed slot, staging cleaned, fresh
+   34,566,144-byte artifact activated, flag cleared. Ledger arc: `dataset_metadata_ok
+   seq_2` → `dataset_repair_needed` → (kill) → `dataset_metadata_ok seq_2` →
+   `dataset_repair_needed` → `dataset_activated seq_2`. `DatasetUpdateStateTest` pins the
+   slot override.
+5. **Not exercised in this leg (unit-covered, device-pending):** same-sequence expiry
+   refresh with a healthy file (needs a second real 24 h check), tamper latch, kill-switch
+   dispatch, TIME_UNTRUSTED. An active remote kill would disable category blocking for
+   every live install until a higher sequence ships — deliberately not fired on the live
+   channel; dispatcher logic is unit-covered and the kill-switch device leg is
+   BLOCKED-by-design.

@@ -65,6 +65,40 @@ class DomainDataset private constructor(
         }
     }
 
+    /**
+     * Plan §4.8 step 5 content checks beyond the structural open: the declared row count,
+     * category ids bounded to the taxonomy domain, and the indexed lookup present. Returns a
+     * closed problem code, or null when the artifact is acceptable.
+     */
+    fun contentProblem(expectedRows: Long): String? = try {
+        if (rowCount != expectedRows) {
+            "rows_mismatch"
+        } else {
+            val bounds = db.rawQuery(
+                "SELECT MIN(category_id), MAX(category_id), COUNT(DISTINCT category_id) " +
+                    "FROM domain_category",
+                null,
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) return "categories_unreadable"
+                intArrayOf(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2))
+            }
+            when {
+                bounds[0] < 1 || bounds[1] > DatasetUpdateConfig.MAX_CATEGORIES ||
+                    bounds[2] < 1 -> "categories_invalid"
+                else -> {
+                    val indexes = db.rawQuery(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type='index' " +
+                            "AND name='idx_domain_category_lookup'",
+                        null,
+                    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+                    if (indexes == 1) null else "index_missing"
+                }
+            }
+        }
+    } catch (e: Exception) {
+        "content_check_failed"
+    }
+
     private fun closeQuietly() {
         runCatching { db.close() }
     }

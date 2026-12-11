@@ -47,9 +47,8 @@ import kotlinx.coroutines.withContext
  * enforceable; `classify` and [noteCategoryBlock] may be called from its threads or from the
  * sinkhole's DNS receive threads, both of which are off the TUN pump thread.
  *
- * Remote operation (manifest checks, uploads, heartbeats) is deliberately absent: the plan
- * requires a Kenya-resident backend and no such endpoint exists yet (deviation recorded in
- * the overnight build note). Everything here is local-only.
+ * The signed dataset channel's transport lives in [DatasetUpdater]; this class only consumes
+ * its persisted results (kill switch, clock trust, metadata expiry) when building the policy.
  */
 @Singleton
 class DomainIntelRuntime @Inject constructor(
@@ -58,6 +57,8 @@ class DomainIntelRuntime @Inject constructor(
     private val rulesPublisher: RulesSnapshotPublisher,
     private val fixtureInstaller: FixtureDatasetInstaller,
     private val diagnostics: DiagnosticsRecorder,
+    private val updateState: DatasetUpdateState,
+    private val activationMac: DatasetStateMac,
 ) {
 
     companion object {
@@ -178,11 +179,16 @@ class DomainIntelRuntime @Inject constructor(
                          else DomainIntelStatus.DEGRADED_DATASET_MISSING
             return Built(snap, status)
         }
-        // §8.10: the committed file's hash is validated before use (once per file per process;
-        // files are immutable and uniquely named).
+        // §8.10: the committed row's Keystore MAC (when present) and the file hash are checked
+        // before use (hash once per file per process; files are immutable and uniquely named).
+        val macTampered = activation.stateMac.isNotBlank() &&
+            activationMac.verify(activation) == DatasetStateMac.Check.MISMATCH
+        // §8.11: a signed revocation/kill covers the active snapshot; local rules still run.
+        val remoteBlocked = updateState.remoteBlocked(activation.activeSequence)
         val file = datasetFile(activation.activeFileName)
-        // Opened even with zero opt-ins: FR-03 suggestions need the index regardless.
-        val dataset = if (hashVerified(file, activation.activeHash)) {
+        // Opened even with zero opt-ins — FR-03 suggestions need the index — except when a
+        // remote kill disables the global feature entirely or the row failed its MAC.
+        val dataset = if (!macTampered && !remoteBlocked && hashVerified(file, activation.activeHash)) {
             DomainDataset.open(file, activation.activeSequence)
         } else {
             null
@@ -196,14 +202,17 @@ class DomainIntelRuntime @Inject constructor(
             dataset = dataset,
             builtAtUtc = now,
         )
+        // §4.9: signed expiry is checked against the trusted clock (wall clock + last trusted
+        // server date); a backward clock move marks TIME_UNTRUSTED. Both only degrade
+        // visibility — last-known-good stays enforced.
+        val effectiveNow = maxOf(now, updateState.serverDateUtc)
+        val stale = activation.metadataExpiresAtUtc > 0 &&
+            (effectiveNow >= activation.metadataExpiresAtUtc || updateState.timeUntrusted)
         val status = when {
             enabledIds.isEmpty() -> DomainIntelStatus.STOPPED
-            dataset == null -> DomainIntelStatus.DEGRADED_DATASET_INVALID
-            // §4.9: expiry only degrades visibility; last-known-good stays enforced. The clock
-            // is the device wall clock until the signed-metadata updater exists (deviation
-            // recorded; TIME_UNTRUSTED handling belongs to that updater).
-            activation.metadataExpiresAtUtc > 0 && now >= activation.metadataExpiresAtUtc ->
-                DomainIntelStatus.DEGRADED_STALE_DATASET
+            remoteBlocked -> DomainIntelStatus.REMOTE_DISABLED
+            macTampered || dataset == null -> DomainIntelStatus.DEGRADED_DATASET_INVALID
+            stale -> DomainIntelStatus.DEGRADED_STALE_DATASET
             // §8.8: strict Private DNS (DoT) bypasses UDP-53 inspection; port 853 is never
             // blocked, so the state is surfaced instead of blocking anything.
             strictPrivateDnsActive() -> DomainIntelStatus.DEGRADED_PRIVATE_DNS
@@ -412,7 +421,8 @@ class DomainIntelRuntime @Inject constructor(
 
     /**
      * §4.8 step 8: pointer + anti-rollback high-water in one transaction, then in-memory
-     * publication. The installer (fixture path tonight) verifies the file itself before this.
+     * publication. Callers (the signed updater, the bundled installer) verify the file and
+     * compute the §4.8 state MAC before this; a blank MAC is the bundled installer's path.
      */
     suspend fun commitActivation(
         fileName: String,
@@ -420,6 +430,7 @@ class DomainIntelRuntime @Inject constructor(
         hash: String,
         metadataExpiresAtUtc: Long,
         taxonomyVersion: Int,
+        stateMac: String = "",
     ): Boolean {
         datasetGeneration.incrementAndGet()
         policyGeneration.incrementAndGet()
@@ -432,6 +443,7 @@ class DomainIntelRuntime @Inject constructor(
                 taxonomyVersion = taxonomyVersion,
                 metadataExpiresAtUtc = metadataExpiresAtUtc,
                 now = System.currentTimeMillis(),
+                stateMac = stateMac,
             )
         } ?: false
         if (committed) withContext(Dispatchers.IO) { rebuildOnce() }

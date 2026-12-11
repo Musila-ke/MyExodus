@@ -9,6 +9,7 @@ import com.example.myexodus.domainintel.CategoryTaxonomy
 import com.example.myexodus.domainintel.DomainIntelRuntime
 import com.example.myexodus.domainintel.DomainIntelStatus
 import com.example.myexodus.domainintel.DomainIntelSuggestions
+import com.example.myexodus.domainintel.DatasetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 class DomainIntelViewModel @Inject constructor(
     private val runtime: DomainIntelRuntime,
     private val storeFactory: AppRulesStoreFactory,
+    private val datasetUpdater: DatasetUpdater,
 ) : ViewModel() {
 
     data class CategoryUi(
@@ -60,6 +62,9 @@ class DomainIntelViewModel @Inject constructor(
 
     fun refresh() {
         runtime.ensureLoaded()
+        // Plan §8.9: a screen open counts as a manifest trigger only through the shared 24-hour
+        // slot; the updater no-ops when the slot is not due.
+        datasetUpdater.requestCheckIfDue()
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { read() } ?: return@launch
             // Classification reads the published snapshot; independent of local rules, so it

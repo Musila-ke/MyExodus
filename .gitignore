@@ -58,5 +58,8 @@ service-account*.json
 *.aab
 *.pfx
 
+# Dataset signer outputs (generated install assets; rebuild with sign-metadata.mjs)
+tools/domain-dataset/out/
+
 # Owner-supplied research documents are local input, not published artifacts
 app/plans/*.docx

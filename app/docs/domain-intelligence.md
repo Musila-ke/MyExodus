@@ -1,13 +1,18 @@
 # Domain Intelligence and Accountability — implementation record
 
-*Status: PARTIAL per plan. Enforcement engine, consent path, partner backend, production
-source adapters/ETL and the compiled dataset are implemented; the backend is deployed
-(us-central1) and device-verified; v59/1.1.57 published (artifact-v59, policy-000031,
-2026-12-11). Since v59 the app bundles the compiled production dataset (`domain_dataset_2.db`,
-645,773 rows, sequence 2, CC-BY-SA-4.0) and upgrades an existing activation on a higher
-sequence. NOT built from the plan: the TUF dataset updater (DR-07, §8.9), the kill
-switch/freshness (§8.11, step 15), and the FR-17 protection-status heartbeat (§8.15) — the
-"Share protection status" toggle stores local consent but nothing is transmitted yet. Dataset
+*Status: PARTIAL per plan, one gap left. Enforcement engine, consent path, partner backend,
+production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
+with the remote kill switch are implemented; the backend is deployed (us-central1) and
+device-verified; v59/1.1.57 published (artifact-v59, policy-000031, 2026-12-11). Since v59 the
+app bundles the compiled production dataset (`domain_dataset_2.db`, 645,773 rows, sequence 2,
+CC-BY-SA-4.0) and upgrades an existing activation on a higher sequence. The signed dataset
+channel is live: release `dataset-v2` (prerelease) plus `policy-000032` (latest) carrying
+`dataset-root/timestamp/snapshot/targets.json`; device-proven 2026-12-11 on the
+MyExodus_API37 emulator (`domain_intel` ledger `dataset_metadata_ok seq=2` →
+`dataset_activated seq=2`, floors root 1/timestamp 2/snapshot 2/targets 2, next check +24 h,
+server Date recorded). Plan step 15 is closed pending #18: the FR-17 protection-status
+heartbeat (§8.15) is NOT built — the "Share protection status" toggle stores local consent
+but nothing is transmitted yet. Dataset
 coverage is the compiled feeds (IPFire + Bon-Appetit, critical-infrastructure allowlisted),
 not every commercial category: matching is exact-list, so a site absent from the feeds loads
 unblocked (device-proven 2026-12-11: porntrex.com, betway120.com). Plan: `app/plans/MyExodus
@@ -46,6 +51,24 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   the anti-rollback high-water are no-ops.
 - `domainintel/CategorySync*.kt` / `CategoryInboxClient.kt` — consent mirror + closed-day
   uploads (batches ≤ 50, per-event verdicts, 30-day retention sweep) and the inbox client.
+- `domainintel/DatasetUpdater.kt` + `DatasetChain.kt` + `DatasetMetadata.kt` +
+  `DatasetDownloader.kt` + `DatasetUpdateState.kt` — the signed dataset channel (§8.9/§8.10/
+  §8.11/DR-07): one shared 24-hour slot (app start, screen open, and `UpdateCheckWorker` all
+  funnel through `checkIfDue()`), pinned 2-of-2 root (network copy may delegate role keys but
+  never rolls back), exact timestamp→snapshot→targets payload-hash binding, expiry and
+  anti-rollback floors, kill switch (`disabled` / `revokedSequences`), full artifact download
+  with double SHA-256 + DR-06 caps, atomic immutable-name activation with the §4.8 Keystore
+  MAC (`updateActivationMetadata` re-seal on same-sequence refresh), repair of a missing/
+  corrupt committed file at the same sequence with a persisted `repair_pending` flag that
+  overrides the 24 h slot (a process death mid-repair must not strand the device
+  datasetless for a day; device-proven 2026-12-11), superseded-file cleanup, and exponential
+  backoff 6→12→24→48→72 h + jitter with TIME_UNTRUSTED clock observation. `nowUtc =
+  max(wall, server Date)` makes expiry checks never less conservative than the server's own
+  clock. **Scar (2026-12-11, emulator-caught): every live fetch died `metadata_unreachable`
+  because the hop guard rejected the signed query on GitHub's redirect to
+  `release-assets.githubusercontent.com`; redirect hops now allow the short-lived signed
+  query while still pinning the initial github.com URL and banning user-info/fragments.**
+  `DatasetRedirectTest` pins the hop policy.
 - UI: `ui/settings/CategorySettingsScreen.kt` (+ `DomainIntelViewModel`), status row in
   Settings, partner inbox in `ui/partner/CategoryReportsView.kt`.
 - **Category block card:** a blocked DNS answer calls
@@ -151,15 +174,17 @@ matters (first query after policy load in a live process) is what is measured. R
    u have permission to deploy what needs deploying"). Seven category functions deployed and
    currency-proven 2026-12-11 (all seven deployed zips re-downloaded and byte-diffed identical
    to the repo sources, whole file set).
-3. **No remote signed updater / kill switch yet (production feeds + ETL are built).** The
-   production feeds, ETL and compiler now run in `tools/domain-dataset/` (IPFire + Bon-Appetit
-   adapters with licence pinning, PSL/shared-hosting/critical-infrastructure controls, the
-   §8.4 fail conditions) and the compiled `domain_dataset_2.db` ships as the bundled snapshot.
-   The activation pointer, hash verification, anti-rollback high-water and one-transaction
-   commit ship. Still missing: signed TUF-style metadata publication and fetch from the
-   release channel (DR-07, §8.9), TIME_UNTRUSTED handling, and the remote kill switch (§8.11).
-   Expiry uses the device wall clock and only degrades status visibility; a stale dataset
-   stays enforced. This remains PARTIAL per plan until the updater and kill switch exist.
+3. **Signed updater / kill switch: SHIPPED (was the deviation).** Production feeds, ETL and
+   compiler run in `tools/domain-dataset/` (IPFire + Bon-Appetit adapters with licence
+   pinning, PSL/shared-hosting/critical-infrastructure controls, the §8.4 fail conditions);
+   the compiled `domain_dataset_2.db` ships as the bundled snapshot AND as release asset
+   `dataset-v2`. `sign-metadata.mjs` signs and publishes the four metadata envelopes into the
+   latest policy release; its `check` mode verifies the exact live bytes end-to-end. Client
+   fetch/verify/activate/kill-switch/backoff/TIME_UNTRUSTED ship as described above, with
+   `DatasetChainTest`/`DatasetMetadataTest`/`DatasetRedirectTest` covering binding, rollback,
+   expiry, schema/app gates, threshold and hop-policy rules. Live device proof on the
+   emulator 2026-12-11 (see status header). A stale/expired dataset degrades status
+   visibility only; enforcement of the already-activated data continues, per plan.
 4. **Clock edge:** a device clock set backwards across a UTC boundary can leave a day's row
    open (DAY_NOT_CLOSED) or produce an INVALID verdict at the server for a row whose times
    disagree; INVALID is terminal client-side (no retry can change it) — recorded, accepted.

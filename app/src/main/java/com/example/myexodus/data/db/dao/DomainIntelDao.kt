@@ -249,6 +249,8 @@ abstract class DomainIntelDao {
     /**
      * Plan §8.10: pointer and high-water in one transaction, and a lower sequence than the
      * stored high-water is refused. Re-publishing known-good content requires a higher sequence.
+     * [stateMac] is the §4.8 Keystore MAC the caller computed over the committed values
+     * (blank only for the bundled installer, which has no signed chain to protect yet).
      */
     @Transaction
     open suspend fun commitActivation(
@@ -259,6 +261,7 @@ abstract class DomainIntelDao {
         taxonomyVersion: Int,
         metadataExpiresAtUtc: Long,
         now: Long,
+        stateMac: String = "",
     ): Boolean {
         val current = activation()
         val highWater = current?.highestAcceptedSequence ?: -1L
@@ -273,10 +276,18 @@ abstract class DomainIntelDao {
                 activatedAtUtc = now,
                 metadataExpiresAtUtc = metadataExpiresAtUtc,
                 taxonomyVersion = taxonomyVersion,
+                stateMac = stateMac,
             ),
         )
         return true
     }
+
+    /** Refresh a successful signed check on the already-active sequence (§8.9 chain expiry). */
+    @Query(
+        "UPDATE domain_dataset_activation SET metadata_expires_at_utc = :expiresAtUtc, " +
+            "state_mac = :stateMac WHERE id = 0",
+    )
+    abstract suspend fun updateActivationMetadata(expiresAtUtc: Long, stateMac: String): Int
 
     companion object {
         const val ACTION_CATEGORY_BLOCK_ON = "category_block_on"
