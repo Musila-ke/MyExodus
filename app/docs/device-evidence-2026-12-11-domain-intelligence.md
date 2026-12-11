@@ -1,9 +1,9 @@
 # Device evidence — Domain Intelligence V1 on the X6532 (2026-12-11)
 
-Device: Infinix X6532, Android 14 (API 34), armeabi-v7a, over wireless ADB
-(`192.168.0.106:5555`). Release builds only, always `adb install -r` (data preserved;
-`firstInstallTime` unchanged). Every input session ended with
-`scripts/rotation-guard.sh 192.168.0.106:5555` (`accelerometer_rotation=0`).
+Device: Infinix X6532, Android 14 (API 34), armeabi-v7a, over wireless ADB. Release
+builds only, always `adb install -r` (data preserved; `firstInstallTime` unchanged).
+Every input session ended with `scripts/rotation-guard.sh <wireless-serial>`
+(`accelerometer_rotation=0`).
 
 Builds: v57/1.1.55 → v58/1.1.56 (Private DNS live-observer fix) → v59/1.1.57 (final; identical
 feature behavior, carries the wrap's lint-clean source).
