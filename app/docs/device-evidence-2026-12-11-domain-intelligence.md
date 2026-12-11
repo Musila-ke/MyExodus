@@ -97,3 +97,17 @@ feature behavior, carries the wrap's lint-clean source).
   functions and will close by itself once those rows deliver.
 - `functions/test/category-inbox-logic.test.js` 14/14; full handler-level flows exercised in
   the emulator suite and the two-AVD rig.
+
+## Publication and live channel (2026-12-11 05:00 EAT)
+
+- Signed envelope `policy-000031` (OFFER, rollout 100%, v59/1.1.57, sha256 `2ea2a22b…`); repo
+  `Musila-ke/MyExodus-Releases`: `artifact-v59` (prerelease, asset `app-release.apk`) and
+  `policy-000031` (latest, asset exactly `update-manifest.json`).
+- `/releases/latest/download/update-manifest.json` redirects to `policy-000031` and serves the
+  envelope whose decoded payload carries policySequence 31, OFFER, 100%, versionCode 59.
+- Anonymous download of `artifact-v59/app-release.apk` is byte-exact: SHA-256
+  `2ea2a22b9d22866cbda666938c80c73d7d2befd1766cf623338adc28ab24b7fe`, 39,982,791 bytes.
+- X6532 live check: Settings → Updates → Check again → "Last verified update check: 0 minutes
+  ago", "You're on version 1.1.57, the latest version" (client fetched the newly published
+  policy 31). Protection resumed afterwards (tun0 VPN network up); rotation guard verified
+  `accelerometer_rotation=0`, `user_rotation=0`.

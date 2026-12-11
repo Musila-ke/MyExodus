@@ -1,9 +1,9 @@
 # Domain Intelligence and Accountability — implementation record
 
-*Status: implemented, backend deployed (us-central1), device-verified on the X6532, shipping in
-v59/1.1.57 (2026-12-11). Plan: `app/plans/MyExodus Domain Intelligence and Accountability
--implementation-plan.md`. Device proof: `device-evidence-2026-12-11-domain-intelligence.md`.
-Decisions: ADR #331.*
+*Status: implemented, backend deployed (us-central1), device-verified on the X6532, published
+as v59/1.1.57 (artifact-v59, policy-000031, 2026-12-11). Plan: `app/plans/MyExodus Domain
+Intelligence and Accountability -implementation-plan.md`. Device proof:
+`device-evidence-2026-12-11-domain-intelligence.md`. Decisions: ADR #331.*
 
 ## What ships
 
