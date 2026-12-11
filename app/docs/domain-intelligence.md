@@ -3,7 +3,9 @@
 *Status: PARTIAL per plan, one gap left. Enforcement engine, consent path, partner backend,
 production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
 with the remote kill switch are implemented; the backend is deployed (us-central1) and
-device-verified; v59/1.1.57 published (artifact-v59, policy-000031, 2026-12-11). Since v59 the
+device-verified; v62/1.1.60 published (artifact-v62, policy-000034 latest, 2026-12-11: anonymous
+download byte-exact, envelope byte-identical to the signed local copy, dataset metadata assets
+resolvable via latest; v59/1.1.57 and policy-000031 were the earlier publication). Since v59 the
 app bundles the compiled production dataset (`domain_dataset_2.db`, 645,773 rows, sequence 2,
 CC-BY-SA-4.0) and upgrades an existing activation on a higher sequence. The signed dataset
 channel is live: release `dataset-v2` (prerelease) plus `policy-000032` (latest) carrying
@@ -200,9 +202,14 @@ matters (first query after policy load in a live process) is what is measured. R
    persistence layer; Kenya residency) for V1. The privacy properties above still hold.
 2. **New functions in us-central1** despite §13.2's "do not add a new function solely for this
    feature" — the owner authorized deployment of what the feature needs ("at the end of it all
-   u have permission to deploy what needs deploying"). Seven category functions deployed and
-   currency-proven 2026-12-11 (all seven deployed zips re-downloaded and byte-diffed identical
-   to the repo sources, whole file set).
+   u have permission to deploy what needs deploying"). Eight functions deployed and
+   currency-proven 2026-12-11 (every deployed zip re-downloaded and byte-diffed identical to
+   the repo sources, whole file set; `submitProtectionHeartbeat` deployed 2026-12-11T13:51:47Z;
+   `submitCategoryEvents` redeployed after the FR-17 handler changes). The v62 policy sequence
+   is 34: `policy-000033` was created first with a misnamed manifest asset (``update-manifest-v62.json``)
+   and immutable releases prevented an asset fix; `policy-000034` carries the correctly named
+   envelope and all four dataset metadata assets and is latest. Sequence 33 was never served as
+   ``update-manifest.json`` to any client.
 3. **Signed updater / kill switch: SHIPPED (was the deviation).** Production feeds, ETL and
    compiler run in `tools/domain-dataset/` (IPFire + Bon-Appetit adapters with licence
    pinning, PSL/shared-hosting/critical-infrastructure controls, the §8.4 fail conditions);
