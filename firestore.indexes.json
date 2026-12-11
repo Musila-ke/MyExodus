@@ -17,6 +17,14 @@
       ]
     },
     {
+      "collectionGroup": "partnerSharingEvents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "partnerUid", "order": "ASCENDING" },
+        { "fieldPath": "atMs", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "categoryNotifyOutbox",
       "queryScope": "COLLECTION",
       "fields": [

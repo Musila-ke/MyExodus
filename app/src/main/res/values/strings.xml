@@ -1007,6 +1007,21 @@
     <string name="partner_tile_reports_body">Device-reported blocked requests by category</string>
     <string name="partner_category_report_title">Category report</string>
     <string name="partner_category_report_text">Your partner shared a new category summary. Open MyExodus to view it.</string>
+    <!-- Owner directive 2026-12-11: the share-toggle change wakes the partner. Push copy is
+         category-free (AR-07) and short by owner request; detail lives in the reports page. -->
+    <string name="partner_sharing_update_title">Sharing update</string>
+    <string name="partner_sharing_update_text_on">Your partner started sharing with you. Tap to review.</string>
+    <string name="partner_sharing_update_text_off">Your partner stopped sharing something. Tap to review.</string>
+    <string name="partner_reports_sharing_title">What is shared with you</string>
+    <string name="partner_reports_sharing_categories">Categories: %1$s</string>
+    <string name="partner_reports_sharing_categories_none">No category reports are shared with you right now.</string>
+    <string name="partner_reports_sharing_protection_on">Protection status is shared with you.</string>
+    <string name="partner_reports_sharing_protection_off">Protection status is not shared with you.</string>
+    <string name="partner_reports_updates_title">Recent sharing changes</string>
+    <string name="partner_reports_event_category_on">%1$s sharing turned on</string>
+    <string name="partner_reports_event_category_off">%1$s sharing turned off</string>
+    <string name="partner_reports_event_protection_on">Protection status sharing turned on</string>
+    <string name="partner_reports_event_protection_off">Protection status sharing turned off</string>
     <string name="partner_reports_loading">Loading category reports…</string>
     <string name="partner_reports_empty_title">No reports yet</string>
     <string name="partner_reports_empty_body">When your partner shares a category and their device blocks enough requests in it, the day’s summary shows up here. Background requests may count, and a report never shows what was intentionally opened.</string>

@@ -4,14 +4,15 @@
 // category accountability inbox.
 //
 // Callables (all auth + App Check, server-resolved consent and recipients):
-//   setCategoryConsent      — mirrors the per-category share consent; writes an audit row and
-//                             scrubs revoked categories out of existing partner digests.
+//   setCategoryConsent      — mirrors the per-category share consent; writes an audit row,
+//                             scrubs revoked categories out of existing partner digests and
+//                             emits a consent-change event + wake to every active partner.
 //   submitCategoryEvents    — idempotent closed-day device events; aggregates per
 //                             uid+category+UTC date; creates the pair digest and outbox row.
 //   getCategoryInbox        — partner-side read; revalidates the pairing and live consent on
 //                             every fetch and filters categories again.
 //   deleteMyCategoryData    — FR-18 safe exit: deletes the caller's events, aggregates,
-//                             consent, audit, digests and pending wakes.
+//                             consent, audit, digests, sharing events and pending wakes.
 // Triggers/sweeps: generic-wake dispatch (outbox onDocumentCreated + 5-minute retry sweep)
 // and the daily 30-day retention sweep (AR-09).
 //
@@ -37,6 +38,7 @@ const {
   MAX_ATTEMPTS,
   SWEEP_BATCH,
   INBOX_MAX_DIGESTS,
+  INBOX_MAX_SHARING_EVENTS,
   RESULT,
   eventDocId,
   aggregateDocId,
@@ -48,6 +50,7 @@ const {
   validateConsentInput,
   visibleDigestCategories,
   buildCategoryWakeData,
+  buildSharingWakeData,
 } = require('./category-inbox-logic');
 const { visibleProtectionStatus } = require('./protection-heartbeat-logic');
 
@@ -63,6 +66,7 @@ const RETENTION_COLLECTIONS = [
   'partnerCategoryDigests',
   'categoryNotifyOutbox',
   'categoryConsentAudit',
+  'partnerSharingEvents',
 ];
 
 async function assertNotDeleting(db, uid) {
@@ -111,6 +115,71 @@ async function scrubRevokedCategories({ db, uid, revoked, nowMs }) {
   }
 }
 
+/** Every active pairing the subject belongs to; the other member is the partner. */
+async function activePartnersOf(db, uid) {
+  const pairsSnap = await db.collection('pairings')
+    .where('members', 'array-contains', uid)
+    .limit(MAX_PAIRINGS_PER_USER)
+    .get();
+  const partners = [];
+  for (const pairDoc of pairsSnap.docs) {
+    const data = pairDoc.data();
+    if (data.status !== 'active') continue;
+    const members = Array.isArray(data.members) ? data.members : [];
+    const partnerUid = members.find((member) => member !== uid);
+    if (partnerUid) partners.push({ pairId: pairDoc.id, partnerUid });
+  }
+  return partners;
+}
+
+/**
+ * Owner directive 2026-12-11: the partner hears the toggle flip. One event per changed
+ * direction per active partner — consent is subject-global, so every active partner gains or
+ * loses visibility at once and every one of them is told; an inactive pairing never is. The
+ * event feeds the partner inbox; the outbox row reuses the generic wake dispatch, and the
+ * push itself stays category-free (AR-07).
+ */
+async function emitSharingEvents({ db, subjectUid, partners, added, revoked, protectionChanged, protectionSharing, at }) {
+  if (!partners.length) return 0;
+  const changes = [];
+  if (added.length) changes.push({ kind: 'CATEGORY_ON', categoryIds: added });
+  if (revoked.length) changes.push({ kind: 'CATEGORY_OFF', categoryIds: revoked });
+  if (protectionChanged) {
+    changes.push({ kind: protectionSharing ? 'PROTECTION_ON' : 'PROTECTION_OFF', categoryIds: [] });
+  }
+  if (!changes.length) return 0;
+  const batch = db.batch();
+  let created = 0;
+  for (const partner of partners) {
+    for (const change of changes) {
+      const id = randomUUID();
+      batch.set(db.doc(`partnerSharingEvents/${id}`), {
+        subjectUid,
+        partnerUid: partner.partnerUid,
+        pairId: partner.pairId,
+        kind: change.kind,
+        categoryIds: change.categoryIds,
+        atMs: at,
+        expireAt: expiryFrom(at),
+      });
+      batch.set(db.doc(`categoryNotifyOutbox/${id}`), {
+        kind: 'sharing',
+        subjectUid,
+        partnerUid: partner.partnerUid,
+        notificationId: id,
+        change: change.kind.endsWith('_ON') ? 'ON' : 'OFF',
+        status: 'PENDING',
+        attempts: 0,
+        createdAtMs: at,
+        expireAt: expiryFrom(at),
+      });
+      created += 1;
+    }
+  }
+  await batch.commit();
+  return created;
+}
+
 function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
   return async function setCategoryConsentHandler(request) {
     const auth = request.auth;
@@ -122,8 +191,12 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
     }
     await assertNotDeleting(db, auth.uid);
     const nowMs = now();
+    const partners = await activePartnersOf(db, auth.uid);
     const consentRef = db.doc(`categorySharingConsent/${auth.uid}`);
     let revoked = [];
+    let added = [];
+    let protectionChanged = false;
+    let protectionSharing = false;
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(consentRef);
       const previous = snap.exists ? [...sharedCategoriesOf(snap.data())] : [];
@@ -132,9 +205,10 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
       // revocation and kills the protection-status row in the same transaction so a revoked
       // status can never render from a cached app state, let alone be refreshed later.
       const previousProtection = snap.exists && snap.get('protectionSharing') === true;
-      const protectionSharing = validation.protectionSharingProvided
+      protectionSharing = validation.protectionSharingProvided
         ? validation.protectionSharing
         : previousProtection;
+      protectionChanged = previousProtection !== protectionSharing;
       tx.set(consentRef, {
         uid: auth.uid,
         shared: validation.shared,
@@ -147,7 +221,7 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
       if (previousProtection && !protectionSharing) {
         tx.delete(db.doc(`protectionStatus/${auth.uid}`));
       }
-      const added = validation.shared.filter((categoryId) => !previous.includes(categoryId));
+      added = validation.shared.filter((categoryId) => !previous.includes(categoryId));
       if (added.length || revoked.length || !snap.exists ||
           previousProtection !== protectionSharing) {
         tx.set(db.collection('categoryConsentAudit').doc(), {
@@ -164,6 +238,16 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
       }
     });
     await scrubRevokedCategories({ db, uid: auth.uid, revoked, nowMs });
+    await emitSharingEvents({
+      db,
+      subjectUid: auth.uid,
+      partners,
+      added,
+      revoked,
+      protectionChanged,
+      protectionSharing,
+      at: nowMs,
+    });
     return { ok: true, shared: validation.shared };
   };
 }
@@ -377,7 +461,7 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
     const limit = Number.isInteger(requested)
       ? Math.min(Math.max(requested, 1), INBOX_MAX_DIGESTS)
       : 14;
-    const [snap, pairsSnap] = await Promise.all([
+    const [snap, pairsSnap, sharingSnap] = await Promise.all([
       db.collection('partnerCategoryDigests')
         .where('partnerUid', '==', auth.uid)
         .orderBy('utcDate', 'desc')
@@ -388,6 +472,12 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
       db.collection('pairings')
         .where('members', 'array-contains', auth.uid)
         .limit(MAX_PAIRINGS_PER_USER)
+        .get(),
+      // Owner directive 2026-12-11: recent toggle changes, filtered to live pairs below.
+      db.collection('partnerSharingEvents')
+        .where('partnerUid', '==', auth.uid)
+        .orderBy('atMs', 'desc')
+        .limit(INBOX_MAX_SHARING_EVENTS)
         .get(),
     ]);
 
@@ -461,7 +551,35 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
       );
       if (entry) protectionStatus.push({ subjectUid: relationship.subjectUid, ...entry });
     }
-    return { digests, protectionStatus };
+
+    // Owner directive 2026-12-11: the partner sees what is shared right now and every recent
+    // toggle change. Both readings are server-authoritative and filtered to live pairs.
+    const seenSharingSubjects = new Set();
+    const sharing = [];
+    for (const relationship of relationships) {
+      if (seenSharingSubjects.has(relationship.subjectUid)) continue;
+      seenSharingSubjects.add(relationship.subjectUid);
+      const consent = consentBySubject.get(relationship.subjectUid);
+      sharing.push({
+        subjectUid: relationship.subjectUid,
+        categories: [...(sharedBySubject.get(relationship.subjectUid) || new Set())]
+          .sort((a, b) => a - b),
+        protectionSharing: !!(consent && consent.protectionSharing === true),
+      });
+    }
+    const sharingEvents = [];
+    for (const doc of sharingSnap.docs) {
+      const event = doc.data();
+      const relationship = relationshipByPairId.get(event.pairId);
+      if (!relationship || relationship.subjectUid !== event.subjectUid) continue;
+      sharingEvents.push({
+        subjectUid: event.subjectUid,
+        kind: event.kind,
+        categoryIds: Array.isArray(event.categoryIds) ? event.categoryIds : [],
+        atMs: event.atMs,
+      });
+    }
+    return { digests, protectionStatus, sharing, sharingEvents };
   };
 }
 
@@ -506,6 +624,22 @@ function createDeleteMyCategoryDataHandler({ db }) {
       await batch.commit();
       counter.deleted += 1;
     }
+    // Owner directive 2026-12-11 sharing events, with their pending wake rows (same id).
+    for (;;) {
+      const events = await db.collection('partnerSharingEvents')
+        .where('subjectUid', '==', auth.uid)
+        .limit(CLEANUP_BATCH)
+        .get();
+      if (events.empty) break;
+      const batch = db.batch();
+      events.docs.forEach((doc) => {
+        batch.delete(doc.ref);
+        batch.delete(db.doc(`categoryNotifyOutbox/${doc.id}`));
+      });
+      await batch.commit();
+      counter.deleted += events.size;
+      if (events.size < CLEANUP_BATCH) break;
+    }
     const consentRef = db.doc(`categorySharingConsent/${auth.uid}`);
     if ((await consentRef.get()).exists) {
       await consentRef.delete();
@@ -536,8 +670,10 @@ function defaultSend() {
 }
 
 /**
- * Revalidates pairing + live consent immediately before dispatch (§4.11/§8.13), then sends
- * the generic wake to each usable partner installation. Never logs or transmits category ids.
+ * Digest rows revalidate pairing + live consent immediately before dispatch (§4.11/§8.13);
+ * sharing rows (owner directive 2026-12-11) check the pairing only — the event IS the consent
+ * change. Either way the generic wake goes to each usable partner installation, and nothing
+ * here logs or transmits category ids.
  */
 async function dispatchOutboxEntry({ db, digestId, send, at }) {
   const outboxRef = db.doc(`categoryNotifyOutbox/${digestId}`);
@@ -545,6 +681,10 @@ async function dispatchOutboxEntry({ db, digestId, send, at }) {
   if (!outboxSnap.exists) return { status: 'MISSING' };
   const outbox = outboxSnap.data();
   if (outbox.status !== 'PENDING') return { status: outbox.status };
+  // Rows written before the sharing events existed carry no kind and are digests.
+  if (outbox.kind === 'sharing') {
+    return dispatchSharingEntry({ db, outboxRef, outbox, send, at });
+  }
 
   const digestSnap = await db.doc(`partnerCategoryDigests/${digestId}`).get();
   let relationActive = false;
@@ -569,12 +709,55 @@ async function dispatchOutboxEntry({ db, digestId, send, at }) {
     return { status: 'CANCELLED' };
   }
 
-  const partnerUid = digestSnap.get('partnerUid');
-  const notificationId = digestSnap.get('notificationId');
+  return sendWakeToPartner({
+    db,
+    partnerUid: digestSnap.get('partnerUid'),
+    wakeData: buildCategoryWakeData(digestSnap.get('notificationId')),
+    send,
+    at,
+    outboxRef,
+    outbox,
+  });
+}
+
+/**
+ * The consent-change wake: the event IS the consent change, so live consent is not re-asked
+ * here (a reversal emits its own event); the pairing must still be active so a removed
+ * partner never hears about a change made after the split.
+ */
+async function dispatchSharingEntry({ db, outboxRef, outbox, send, at }) {
+  const eventSnap = await db.doc(`partnerSharingEvents/${outboxRef.id}`).get();
+  let relationActive = false;
+  if (eventSnap.exists) {
+    const event = eventSnap.data();
+    const pairSnap = await db.doc(`pairings/${event.pairId}`).get();
+    relationActive = pairSnap.exists && pairSnap.get('status') === 'active' &&
+      Array.isArray(pairSnap.get('members')) &&
+      pairSnap.get('members').includes(event.subjectUid) &&
+      pairSnap.get('members').includes(event.partnerUid);
+  }
+  if (!eventSnap.exists || !relationActive) {
+    const cancelReason = !eventSnap.exists ? 'EVENT_GONE' : 'RELATION_REVOKED';
+    await outboxRef.set({ status: 'CANCELLED', cancelReason, updatedAtMs: at }, { merge: true });
+    return { status: 'CANCELLED' };
+  }
+  return sendWakeToPartner({
+    db,
+    partnerUid: eventSnap.get('partnerUid'),
+    wakeData: buildSharingWakeData(outbox.notificationId, outbox.change === 'ON'),
+    send,
+    at,
+    outboxRef,
+    outbox,
+  });
+}
+
+/** Sends one generic wake to each usable partner installation, then records the outbox
+ *  verdict: SENT on the first accepted send, else PENDING for the sweep until MAX_ATTEMPTS. */
+async function sendWakeToPartner({ db, partnerUid, wakeData, send, at, outboxRef, outbox }) {
   const installsSnap = await db.collection(`users/${partnerUid}/push_installations`)
     .limit(MAX_INSTALLATIONS)
     .get();
-  const wakeData = buildCategoryWakeData(notificationId);
   let sent = 0;
   for (const doc of installsSnap.docs) {
     const installation = { id: doc.id, ...doc.data() };
@@ -584,7 +767,7 @@ async function dispatchOutboxEntry({ db, digestId, send, at }) {
       await send(installation, wakeData);
       sent += 1;
     } catch (e) {
-      logger.warn('category digest wake failed', { reason: e && e.code ? e.code : 'SEND_FAILED' });
+      logger.warn('partner wake failed', { reason: e && e.code ? e.code : 'SEND_FAILED' });
     }
   }
   const attempts = (Number(outbox.attempts) || 0) + 1;

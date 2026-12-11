@@ -27,10 +27,14 @@ import com.example.myexodus.R
 import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.domainintel.PartnerInbox
 import com.example.myexodus.domainintel.PartnerProtectionStatus
+import com.example.myexodus.domainintel.PartnerSharingEvent
+import com.example.myexodus.domainintel.PartnerSharingState
 import com.example.myexodus.ui.settings.categoryNameRes
+import java.text.DateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Date
 
 /**
  * Plan §8.14/AR-08: the partner's view of the server-authoritative category digests. Fetched
@@ -44,6 +48,9 @@ import java.time.format.FormatStyle
  *
  * Digests carry the subject uid but not a local name: one partner account can support several
  * people, so the list is time-ordered, not mis-attributed to whichever partner is selected.
+ *
+ * Owner directive 2026-12-11: the reply also carries the live sharing state and the recent
+ * toggle changes, so flipping a toggle off is visible feedback to the partner, not silence.
  */
 @Composable
 internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
@@ -90,7 +97,9 @@ internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
                 }
             }
             else -> {
+                inbox.sharing.forEach { state -> SharingCard(state) }
                 inbox.protectionStatus.forEach { status -> ProtectionCard(status) }
+                if (inbox.sharingEvents.isNotEmpty()) SharingUpdatesCard(inbox.sharingEvents)
                 if (inbox.digests.isEmpty()) {
                     ReportCard(
                         title = stringResource(R.string.partner_reports_empty_title),
@@ -103,6 +112,80 @@ internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
         }
     }
 }
+
+/** Owner directive 2026-12-11: what is shared right now, so a toggle-off is never inferred
+ *  from missing reports alone. Category names are allowed here — this is the authenticated
+ *  inbox, never a notification. */
+@Composable
+private fun SharingCard(state: PartnerSharingState) {
+    val categories = if (state.categories.isEmpty()) {
+        stringResource(R.string.partner_reports_sharing_categories_none)
+    } else {
+        stringResource(
+            R.string.partner_reports_sharing_categories,
+            state.categories.map { stringResource(categoryNameRes(it)) }.joinToString(", "),
+        )
+    }
+    val protection = stringResource(
+        if (state.protectionSharing) R.string.partner_reports_sharing_protection_on
+        else R.string.partner_reports_sharing_protection_off,
+    )
+    ReportCard(
+        title = stringResource(R.string.partner_reports_sharing_title),
+        body = "$categories\n$protection",
+    )
+}
+
+/** Owner directive 2026-12-11: the recorded toggle changes the wakes alerted. An unknown
+ *  kind renders nothing — the server vocabulary is closed and this build never guesses. */
+@Composable
+private fun SharingUpdatesCard(events: List<PartnerSharingEvent>) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                stringResource(R.string.partner_reports_updates_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            events.forEach { event ->
+                shareEventLabel(event)?.let { label ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            eventTime(event.atMs),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun shareEventLabel(event: PartnerSharingEvent): String? {
+    val names = event.categoryIds.map { stringResource(categoryNameRes(it)) }.joinToString(", ")
+    return when (event.kind) {
+        "CATEGORY_ON" -> stringResource(R.string.partner_reports_event_category_on, names)
+        "CATEGORY_OFF" -> stringResource(R.string.partner_reports_event_category_off, names)
+        "PROTECTION_ON" -> stringResource(R.string.partner_reports_event_protection_on)
+        "PROTECTION_OFF" -> stringResource(R.string.partner_reports_event_protection_off)
+        else -> null
+    }
+}
+
+private fun eventTime(atMs: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(atMs))
 
 /** §4.12: the consented protection reading as the server computed it on read. The unknown
  *  sentence is fixed by the plan — silence must never read as deliberate disabling. */

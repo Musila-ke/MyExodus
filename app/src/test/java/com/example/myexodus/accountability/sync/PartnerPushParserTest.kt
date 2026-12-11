@@ -218,6 +218,53 @@ class PartnerPushParserTest {
     }
 
     @Test
+    fun sharingUpdateWake_carriesOnlyTheDirection_andTheOpaqueId() {
+        // Owner directive 2026-12-11: functions/category-inbox-logic.js buildSharingWakeData
+        // emits exactly { v, type, id, change } — no category, count, or uid (AR-07).
+        assertEquals(
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, true),
+            PartnerPushParser.parse(
+                mapOf("v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID, "change" to "ON"),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, false),
+            PartnerPushParser.parse(
+                mapOf("v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID, "change" to "OFF"),
+            ),
+        )
+    }
+
+    @Test
+    fun sharingUpdateWake_withAnUnknownDirectionOrBadId_isIgnored() {
+        for (change in listOf("on", "TOGGLED", "", "1")) {
+            assertEquals(
+                "change=$change",
+                PartnerPushWake.Ignored,
+                PartnerPushParser.parse(
+                    mapOf(
+                        "v" to "1", "type" to "PARTNER_SHARING_UPDATE",
+                        "id" to MESSAGE_ID, "change" to change,
+                    ),
+                ),
+            )
+        }
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(mapOf("v" to "1", "type" to "PARTNER_SHARING_UPDATE", "change" to "ON")),
+        )
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_SHARING_UPDATE",
+                    "id" to "has space", "change" to "ON",
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun unknownOrAbsentType_isIgnored() {
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(emptyMap()))
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(mapOf("v" to "1")))

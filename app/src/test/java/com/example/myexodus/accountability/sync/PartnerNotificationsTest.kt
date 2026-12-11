@@ -20,6 +20,7 @@ import com.example.myexodus.accountability.serialization.RuleIdentity
 import com.example.myexodus.accountability.serialization.RuleTargetType
 import com.example.myexodus.ui.partner.VIEW_ACTIVITY
 import com.example.myexodus.ui.partner.VIEW_CHECKINS
+import com.example.myexodus.ui.partner.VIEW_REPORTS
 import com.example.myexodus.ui.partner.VIEW_REQUESTS
 import com.example.myexodus.ui.partner.VIEW_RULES
 import java.text.DateFormat
@@ -574,6 +575,50 @@ class PartnerNotificationsTest {
         assertNull(
             "the partner-event tap must never inherit nudge routing",
             eventTap.getStringExtra(PartnerNudgePush.TYPE_KEY),
+        )
+    }
+
+    /** Owner directive 2026-12-11: a partner flipped a share toggle. The copy is generic and
+     *  short (no category, count or person — AR-07), the tap opens the reports page that
+     *  fetches the detail, and a wake redelivery replaces instead of stacking. */
+    @Test
+    fun sharingUpdate_postsGenericTappableCopy_andRedeliveryReplaces() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifySharingUpdate(context, NOTIFICATION_ID, active = true)
+        val onPosted = manager.activeNotifications.single()
+        assertEquals(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS, onPosted.notification.channelId)
+        assertEquals(PartnerNotifications.NOTIF_SHARING_UPDATE, onPosted.id)
+        assertEquals(PartnerNotifications.partnerTag("sharing-update", NOTIFICATION_ID), onPosted.tag)
+        assertEquals(
+            context.getString(R.string.partner_sharing_update_title),
+            onPosted.notification.extras.getString(Notification.EXTRA_TITLE),
+        )
+        assertEquals(
+            context.getString(R.string.partner_sharing_update_text_on),
+            onPosted.notification.extras.getString(Notification.EXTRA_TEXT),
+        )
+        val tap = shadowOf(onPosted.notification.contentIntent).savedIntent
+        assertEquals(MainActivity.TAB_PARTNER, tap.getStringExtra(MainActivity.EXTRA_START_TAB))
+        assertEquals(VIEW_REPORTS, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
+        assertEquals(Notification.VISIBILITY_PRIVATE, onPosted.notification.visibility)
+        assertEquals(
+            "the lockscreen keeps the same generic copy (FR-13 by construction)",
+            context.getString(R.string.partner_sharing_update_text_on),
+            onPosted.notification.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        PartnerNotifications.notifySharingUpdate(context, NOTIFICATION_ID, active = true)
+        assertEquals("a redelivery replaces, never stacks", 1, manager.activeNotifications.size)
+
+        PartnerNotifications.notifySharingUpdate(context, "second-event-id", active = false)
+        assertEquals("a different change keeps its own entry", 2, manager.activeNotifications.size)
+        val off = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("sharing-update", "second-event-id")
+        }.notification
+        assertEquals(
+            context.getString(R.string.partner_sharing_update_text_off),
+            off.extras.getString(Notification.EXTRA_TEXT),
         )
     }
 
@@ -1250,5 +1295,6 @@ class PartnerNotificationsTest {
         const val PAIR_ID = "pair-alpha"
         const val PARTNER_NAME = "Mama"
         const val OCCURRED_AT = 1_758_000_000_000L
+        const val NOTIFICATION_ID = "3f0a2f0e-9a51-4f4d-8c3e-2c9b0a6d1e77"
     }
 }

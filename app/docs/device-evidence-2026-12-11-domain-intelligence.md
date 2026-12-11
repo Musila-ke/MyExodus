@@ -256,6 +256,33 @@ device uid `2cGl5H2X…` (B, 1080x1920).
    betting 132,834, video 2,791, shopping 30,236) — DR-01 gap (no approved news source),
    stated as PARTIAL coverage, not a defect.
 
+### Share-toggle notifications — LIVE-PROVEN on the rig (owner directive 2026-12-11)
+
+Follow-up rig session on the same LOCAL RIG (fresh A identity; A uid `xwm2eCkhpsy9s5Va2VkVkd…`,
+B uid `3mDg5ooFUatcrBwOdfNn6…`; pairing doc `3mDg5oo…_xwm2eCk…` active after the device-key
+ceremony, safety code 87921 matched both screens). Subject A flipped the toggles; every
+transition produced one event and one wake, targeted to the active partner only:
+
+| Toggle (A) | `partnerSharingEvents` | `categoryNotifyOutbox` | B tray | B Category reports |
+|---|---|---|---|---|
+| Adult share ON (18+ confirmed) | CATEGORY_ON `[2]` | change=ON, SENT, attempts=1 | "Sharing update / Your partner started sharing with you. Tap to review." | "Categories: Adult content", "Adult content sharing turned on" |
+| Protection share ON | PROTECTION_ON `[]` | change=ON, SENT | (same generic copy) | "Protection status is shared with you" + protection card ("No recent device check-in; protection status is unknown.") |
+| Adult share OFF | CATEGORY_OFF `[2]` | change=OFF, SENT | "Sharing update / Your partner stopped sharing something. Tap to review." | "No category reports are shared with you right now", "Adult content sharing turned off" |
+| Protection share OFF | PROTECTION_OFF `[]` | change=OFF, SENT | (same generic copy) | categories + protection rows both off |
+
+- **Relevant partner only.** Every event/outbox row carried `partnerUid=3mDg5…`; the same
+  phone's stale, inactive prior pairing received nothing (`dispatchSharingEntry` cancels
+  unless the pair is active with both members).
+- **Tap opens the reports page.** Both tray entries deep-linked to B's Category reports
+  (`VIEW_REPORTS`); the page fetch is per-composition, so a page already in front needs a
+  re-entry to reload (noted, not a defect — the fresh load showed the server-authoritative
+  state and the change list).
+- **AR-07.** Wake data was exactly `{v, type: PARTNER_SHARING_UPDATE, id, change}`; the tray
+  and lock-screen copy is category-free and short; category names appear only in the
+  authenticated inbox rendering.
+- Consent sync behind each toggle went through the normal worker path: emulator consent doc
+  matched the switch state after each flip (`shared=[2]`→`[]`, `protectionSharing` true→false).
+
 ### Fixture caveats (what the rig cannot do)
 
 - The functions emulator's "server today" is the host's real date; days cannot pass. Event

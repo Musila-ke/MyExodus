@@ -32,6 +32,11 @@ internal sealed interface PartnerPushWake {
      *  same tray entry — duplicate pushes never create duplicate visible reports. */
     data class CategoryReport(val notificationId: String) : PartnerPushWake
 
+    /** Owner directive 2026-12-11: a partner flipped a share toggle. Opaque id + on/off
+     *  direction only — the reports page fetches what changed over the authenticated
+     *  callable (AR-07: no category names on the lock screen). */
+    data class SharingUpdate(val notificationId: String, val active: Boolean) : PartnerPushWake
+
     /** Not ours, an unknown schema version, or a malformed id. */
     object Ignored : PartnerPushWake
 }
@@ -63,6 +68,13 @@ internal object PartnerPushParser {
     /** Plan §8.14: functions/category-inbox-logic.js buildCategoryWakeData — `{v, type, id}`,
      *  nothing else. */
     const val TYPE_PARTNER_CATEGORY_DIGEST = "PARTNER_CATEGORY_DIGEST"
+
+    /** Owner directive 2026-12-11: functions/category-inbox-logic.js buildSharingWakeData —
+     *  `{v, type, id, change}` with change ON/OFF and nothing else. */
+    const val TYPE_PARTNER_SHARING_UPDATE = "PARTNER_SHARING_UPDATE"
+    const val KEY_CHANGE = "change"
+    private const val CHANGE_ON = "ON"
+    private const val CHANGE_OFF = "OFF"
 
     /** The notice types `functions/dms-processor.js` dispatches — the app picks the copy. */
     const val NOTICE_AVAILABILITY_6H = "AVAILABILITY_6H"
@@ -120,6 +132,19 @@ internal object PartnerPushParser {
                 val id = data[KEY_ID]
                 if (id != null && MESSAGE_ID.matches(id)) PartnerPushWake.CategoryReport(id)
                 else PartnerPushWake.Ignored
+            }
+            TYPE_PARTNER_SHARING_UPDATE -> {
+                val id = data[KEY_ID]
+                val active = when (data[KEY_CHANGE]) {
+                    CHANGE_ON -> true
+                    CHANGE_OFF -> false
+                    else -> return PartnerPushWake.Ignored
+                }
+                if (id != null && MESSAGE_ID.matches(id)) {
+                    PartnerPushWake.SharingUpdate(id, active)
+                } else {
+                    PartnerPushWake.Ignored
+                }
             }
             TYPE_PARTNER_AVAILABILITY -> {
                 val noticeType = data[KEY_NOTICE_TYPE]

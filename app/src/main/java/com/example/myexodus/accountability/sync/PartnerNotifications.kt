@@ -106,6 +106,10 @@ object PartnerNotifications {
 
     /** Plan §8.14: one tray entry per digest, keyed by the digest's opaque notification id. */
     const val NOTIF_CATEGORY_REPORT = 2009
+
+    /** Owner directive 2026-12-11: one tray entry per share-toggle change, keyed by the
+     *  event's opaque id (an FCM retry replaces instead of stacking). */
+    const val NOTIF_SHARING_UPDATE = 2010
     private const val REGISTRATION_PAUSED_TAG = "partner-registration-paused"
 
     /** Retired 2026-10-28 (owner ruling): the server no longer asks the user to check in.
@@ -685,6 +689,25 @@ object PartnerNotifications {
             R.string.partner_category_report_title,
             R.string.partner_category_report_text,
             tag = partnerTag("category-report", notificationId),
+            openPartnerView = VIEW_REPORTS,
+        )
+
+    /** Owner directive 2026-12-11: a partner flipped a share toggle and the wake is the event
+     *  itself (not a mailbox item), so it renders here. The copy is short by owner request,
+     *  generic and category-free (AR-07), and identical on the lockscreen by construction. The
+     *  tap opens the reports page, which fetches the server-authoritative detail — current
+     *  sharing state and the recent changes list. */
+    fun notifySharingUpdate(context: Context, notificationId: String, active: Boolean) =
+        post(
+            context,
+            CHANNEL_ACCOUNTABILITY_EVENTS,
+            context.getString(R.string.partner_channel_activity_name),
+            NotificationManager.IMPORTANCE_HIGH,
+            NOTIF_SHARING_UPDATE,
+            R.string.partner_sharing_update_title,
+            if (active) R.string.partner_sharing_update_text_on
+            else R.string.partner_sharing_update_text_off,
+            tag = partnerTag("sharing-update", notificationId),
             openPartnerView = VIEW_REPORTS,
         )
 

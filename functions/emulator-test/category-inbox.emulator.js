@@ -5,8 +5,9 @@
 //
 // Covers: consent mirror + audit + 18+ gate, idempotent device events, account aggregation,
 // the ≥3 threshold, one digest per user/partner pair/day, live-consent and pairing
-// revalidation at read and dispatch, the revocation scrub, safe-exit deletion, retention,
-// and the generic-wake payload (no category data).
+// revalidation at read and dispatch, the revocation scrub, consent-change sharing events and
+// their partner wakes (owner directive 2026-12-11), safe-exit deletion, retention, and the
+// generic-wake payload (no category data).
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert');
@@ -54,7 +55,7 @@ beforeEach(async () => {
   for (const collection of [
     'categoryDeviceEvents', 'categoryDailyAggregates', 'categorySharingConsent',
     'categoryConsentAudit', 'partnerCategoryDigests', 'categoryNotifyOutbox',
-    'pairings', 'users', 'rate-limits', 'deletionJobs',
+    'partnerSharingEvents', 'pairings', 'users', 'rate-limits', 'deletionJobs',
   ]) {
     await db.recursiveDelete(db.collection(collection));
   }
@@ -73,10 +74,15 @@ beforeEach(async () => {
   await db.doc(`pairings/${PAIR_ID}`).set({ members: [ALICE, BOB], status: 'active' });
 });
 
-const setConsent = (categories, { uid = ALICE, ageVerified = true } = {}) =>
+const setConsent = (categories, { uid = ALICE, ageVerified = true, protectionSharing } = {}) =>
   createSetCategoryConsentHandler({ db, now: () => clockMs })({
     auth: { uid },
-    data: { categories, ageVerified, consentVersion: 1 },
+    data: {
+      categories,
+      ageVerified,
+      consentVersion: 1,
+      ...(protectionSharing === undefined ? {} : { protectionSharing }),
+    },
   });
 
 const share = (categoryId, uid = ALICE) =>
@@ -214,7 +220,9 @@ test('digest: one per pair/day, stable opaque notification id, second category m
   assert.strictEqual(digest.get('categories')['4'], 4);
   assert.strictEqual(digest.get('notificationId'), notificationId);
   assert.strictEqual((await db.collection('partnerCategoryDigests').get()).size, 1);
-  assert.strictEqual((await db.collection('categoryNotifyOutbox').get()).size, 1);
+  const digestWakes = (await db.collection('categoryNotifyOutbox').get()).docs
+    .filter((doc) => doc.get('kind') !== 'sharing');
+  assert.strictEqual(digestWakes.length, 1);
 });
 
 test('AR-09: a partner linked after the event day never receives queued history', async () => {
@@ -229,7 +237,9 @@ test('AR-09: a partner linked after the event day never receives queued history'
   assert.strictEqual(late.results[0].code, 'ACCEPTED');
   assert.strictEqual(late.digestsCreated, 0);
   assert.strictEqual((await db.collection('partnerCategoryDigests').get()).size, 0);
-  assert.strictEqual((await db.collection('categoryNotifyOutbox').get()).size, 0);
+  const digestWakes = (await db.collection('categoryNotifyOutbox').get()).docs
+    .filter((doc) => doc.get('kind') !== 'sharing');
+  assert.strictEqual(digestWakes.length, 0);
 
   // A pair activated ON the event day counts as present for that day.
   await db.doc(`pairings/${PAIR_ID}`).set({
@@ -268,7 +278,10 @@ test('consent revocation scrubs the category out of existing digests immediately
   await setConsent([{ categoryId: 2, shareWithPartner: false }]);
   assert.deepStrictEqual((await inbox(BOB)).digests, []);
   assert.strictEqual((await db.doc(`partnerCategoryDigests/${digestDocId(ALICE, BOB, DAY)}`).get()).exists, false);
-  assert.strictEqual((await db.collection('categoryNotifyOutbox').get()).size, 0);
+  assert.strictEqual(
+    (await db.doc(`categoryNotifyOutbox/${digestDocId(ALICE, BOB, DAY)}`).get()).exists,
+    false,
+  );
 });
 
 test('consent revocation keeps other shared categories, cancels only emptied wakes', async () => {
@@ -347,6 +360,148 @@ test('dispatch: a revoked consent cancels instead of waking', async () => {
   assert.strictEqual(sends.length, 0);
 });
 
+test('consent change notifies the active partner: CATEGORY_ON then CATEGORY_OFF', async () => {
+  await share(2);
+  let events = (await db.collection('partnerSharingEvents').get()).docs;
+  assert.strictEqual(events.length, 1);
+  assert.strictEqual(events[0].get('partnerUid'), BOB);
+  assert.strictEqual(events[0].get('subjectUid'), ALICE);
+  assert.strictEqual(events[0].get('pairId'), PAIR_ID);
+  assert.strictEqual(events[0].get('kind'), 'CATEGORY_ON');
+  assert.deepStrictEqual(events[0].get('categoryIds'), [2]);
+
+  const onSends = [];
+  const onOutcome = await dispatchOutboxEntry({
+    db,
+    digestId: events[0].id,
+    send: async (installation, data) => onSends.push({ installation, data }),
+    at: clockMs,
+  });
+  assert.strictEqual(onOutcome.status, 'SENT');
+  assert.strictEqual(onSends.length, 1);
+  assert.strictEqual(onSends[0].installation.token, 'bob-token');
+  assert.deepStrictEqual(Object.keys(onSends[0].data).sort(), ['change', 'id', 'type', 'v']);
+  assert.strictEqual(onSends[0].data.type, 'PARTNER_SHARING_UPDATE');
+  assert.strictEqual(onSends[0].data.change, 'ON');
+
+  clockMs += 60_000;
+  await setConsent([{ categoryId: 2, shareWithPartner: false }]);
+  const pending = (await db.collection('categoryNotifyOutbox')
+    .where('status', '==', 'PENDING').get()).docs;
+  assert.strictEqual(pending.length, 1);
+  assert.strictEqual(pending[0].get('change'), 'OFF');
+  const offSends = [];
+  const offOutcome = await dispatchOutboxEntry({
+    db,
+    digestId: pending[0].id,
+    send: async (installation, data) => offSends.push({ installation, data }),
+    at: clockMs,
+  });
+  assert.strictEqual(offOutcome.status, 'SENT');
+  assert.strictEqual(offSends[0].data.change, 'OFF');
+  const kinds = (await db.collection('partnerSharingEvents').get()).docs.map((doc) => doc.get('kind'));
+  assert.deepStrictEqual(kinds.sort(), ['CATEGORY_OFF', 'CATEGORY_ON']);
+});
+
+test('protection sharing toggle wakes the partner: PROTECTION_ON then PROTECTION_OFF', async () => {
+  await setConsent([], { protectionSharing: true });
+  let row = (await db.collection('categoryNotifyOutbox').get()).docs[0];
+  assert.strictEqual(row.get('kind'), 'sharing');
+  assert.strictEqual(row.get('change'), 'ON');
+  const onSends = [];
+  await dispatchOutboxEntry({
+    db,
+    digestId: row.id,
+    send: async (installation, data) => onSends.push({ installation, data }),
+    at: clockMs,
+  });
+  assert.strictEqual(onSends[0].data.change, 'ON');
+  assert.strictEqual(
+    (await db.doc(`partnerSharingEvents/${row.id}`).get()).get('kind'),
+    'PROTECTION_ON',
+  );
+
+  clockMs += 60_000;
+  await setConsent([], { protectionSharing: false });
+  row = (await db.collection('categoryNotifyOutbox')
+    .where('status', '==', 'PENDING').get()).docs[0];
+  assert.strictEqual(row.get('change'), 'OFF');
+  const offSends = [];
+  await dispatchOutboxEntry({
+    db,
+    digestId: row.id,
+    send: async (installation, data) => offSends.push({ installation, data }),
+    at: clockMs,
+  });
+  assert.strictEqual(offSends[0].data.change, 'OFF');
+  const eventDoc = await db.doc(`partnerSharingEvents/${row.id}`).get();
+  assert.strictEqual(eventDoc.get('kind'), 'PROTECTION_OFF');
+  assert.deepStrictEqual(eventDoc.get('categoryIds'), []);
+});
+
+test('sharing events target only active pairings and cancel when the pair ends', async () => {
+  await db.doc('pairings/pair-alice-carol').set({ members: [ALICE, CAROL], status: 'terminated' });
+  await share(2);
+  const events = (await db.collection('partnerSharingEvents').get()).docs;
+  assert.deepStrictEqual(events.map((doc) => doc.get('partnerUid')), [BOB]);
+
+  const row = (await db.collection('categoryNotifyOutbox').get()).docs[0];
+  await db.doc(`pairings/${PAIR_ID}`).set({ members: [ALICE, BOB], status: 'terminated' });
+  const sends = [];
+  const outcome = await dispatchOutboxEntry({
+    db,
+    digestId: row.id,
+    send: async (...args) => sends.push(args),
+    at: clockMs,
+  });
+  assert.strictEqual(outcome.status, 'CANCELLED');
+  assert.strictEqual(sends.length, 0);
+  const outbox = await db.doc(`categoryNotifyOutbox/${row.id}`).get();
+  assert.strictEqual(outbox.get('cancelReason'), 'RELATION_REVOKED');
+});
+
+test('a no-op consent sync emits no sharing event', async () => {
+  await share(2);
+  clockMs += 60_000;
+  await share(2);
+  const kinds = (await db.collection('partnerSharingEvents').get()).docs.map((doc) => doc.get('kind'));
+  assert.deepStrictEqual(kinds, ['CATEGORY_ON']);
+});
+
+test('partner inbox: live sharing state plus recent toggle changes, live pairs only', async () => {
+  await setConsent([
+    { categoryId: 4, shareWithPartner: true },
+    { categoryId: 2, shareWithPartner: true },
+  ], { protectionSharing: true });
+  let result = await inbox(BOB);
+  assert.deepStrictEqual(result.sharing, [
+    { subjectUid: ALICE, categories: [2, 4], protectionSharing: true },
+  ]);
+  // First sync changes both the category set and the protection flag: one event per direction.
+  assert.deepStrictEqual(
+    result.sharingEvents.map((e) => e.kind).sort(),
+    ['CATEGORY_ON', 'PROTECTION_ON'],
+  );
+  const categoryOn = result.sharingEvents.find((e) => e.kind === 'CATEGORY_ON');
+  assert.deepStrictEqual(categoryOn.categoryIds, [2, 4]);
+
+  clockMs += 60_000;
+  await setConsent([{ categoryId: 4, shareWithPartner: true }], { protectionSharing: true });
+  result = await inbox(BOB);
+  assert.deepStrictEqual(result.sharing, [
+    { subjectUid: ALICE, categories: [4], protectionSharing: true },
+  ]);
+  const kinds = result.sharingEvents.map((e) => e.kind);
+  assert.strictEqual(kinds[0], 'CATEGORY_OFF');
+  assert.deepStrictEqual(kinds.slice(1).sort(), ['CATEGORY_ON', 'PROTECTION_ON']);
+  assert.deepStrictEqual(result.sharingEvents[0].categoryIds, [2]);
+
+  await db.doc(`pairings/${PAIR_ID}`).set({ members: [ALICE, BOB], status: 'terminated' });
+  result = await inbox(BOB);
+  assert.deepStrictEqual(result.sharing, []);
+  assert.deepStrictEqual(result.sharingEvents, []);
+});
+
 test('safe exit: deleteMyCategoryData removes every server-side trace of the caller', async () => {
   await share(2);
   await upload([event()]);
@@ -360,6 +515,7 @@ test('safe exit: deleteMyCategoryData removes every server-side trace of the cal
   for (const collection of [
     'categoryDeviceEvents', 'categoryDailyAggregates', 'categorySharingConsent',
     'categoryConsentAudit', 'partnerCategoryDigests', 'categoryNotifyOutbox',
+    'partnerSharingEvents',
   ]) {
     assert.strictEqual((await db.collection(collection).get()).size, 0, `${collection} not empty`);
   }
@@ -375,15 +531,16 @@ test('retention: expired rows are swept, fresh rows survive (AR-09)', async () =
     ['partnerCategoryDigests', 'old'],
     ['categoryNotifyOutbox', 'old'],
     ['categoryConsentAudit', 'old'],
+    ['partnerSharingEvents', 'old'],
   ]) {
     await db.doc(`${collection}/old-${id}`).set({ expireAt: expired, uid: ALICE });
     await db.doc(`${collection}/fresh-${id}`).set({ expireAt: fresh, uid: ALICE });
   }
   const result = await runCategoryRetentionSweep({ db, now: () => NOW });
-  assert.strictEqual(result.deleted, 5);
+  assert.strictEqual(result.deleted, 6);
   for (const collection of [
     'categoryDeviceEvents', 'categoryDailyAggregates', 'partnerCategoryDigests',
-    'categoryNotifyOutbox', 'categoryConsentAudit',
+    'categoryNotifyOutbox', 'categoryConsentAudit', 'partnerSharingEvents',
   ]) {
     const snap = await db.collection(collection).get();
     assert.strictEqual(snap.size, 1, collection);

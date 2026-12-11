@@ -104,20 +104,29 @@ tables. Both directions pinned by `AppRulesStoreMigrationTest` and the coverage 
 ## Backend (Firebase us-central1 / Firestore — owner rescission recorded below)
 
 Eight functions (callables all App Check enforced, auth-derived uid, server-side relationship
-+ consent revalidation on ingest AND inbox read): `setCategoryConsent`,
++ consent revalidation on ingest AND inbox read): `setCategoryConsent` (mirrors consent,
+  audits, scrubs revoked categories, and emits a consent-change `partnerSharingEvents` row +
+  wake per active partner — owner directive 2026-12-11: the partner hears every toggle flip),
 `submitCategoryEvents` (validation, aggregates, ≥3 threshold, digest creation),
-`getCategoryInbox` (also returns the per-relationship protection status), `deleteMyCategoryData`
-(account-owner purge of their category rows), `submitProtectionHeartbeat` (FR-17: consent check,
+`getCategoryInbox` (also returns the per-relationship protection status, the live per-subject
+sharing state and the recent sharing changes, filtered to live pairs), `deleteMyCategoryData`
+(account-owner purge of their category rows, including sharing events and their wakes),
+`submitProtectionHeartbeat` (FR-17: consent check,
 registered-installation check, server-stamped receipt time, challenge/echo with a 75-minute
 self-heal and a 5 s minimum accept interval) — callables; `categoryNotifyTrigger`
 (onDocumentCreated) + `categoryNotifySweep` (every 5 min, retry) carry the generic FCM wake
-(`{v,type,id}` only — no category names, counts or subject names on the lock screen);
+(`{v,type,id}` for digests, `{v,type,id,change}` for sharing updates — no category names,
+counts or subject names on the lock screen; the wake only points at the inbox);
 `categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day server retention.
 Collections are Admin-SDK-only per `firestore.rules`: `categoryDeviceEvents`,
 `categoryDailyAggregates`, `categoryConsentAudit`, `categorySharingConsent`,
-`partnerCategoryDigests`, `categoryNotifyOutbox`, `protectionStatus` (indexes in
-`firestore.indexes.json`).
-Logic lives in `functions/category-inbox-logic.js` (15 `node --test` cases),
+`partnerCategoryDigests`, `partnerSharingEvents`, `categoryNotifyOutbox`, `protectionStatus`
+(indexes in `firestore.indexes.json`; sharing events index partnerUid+atMs).
+Sharing wakes revalidate the pairing is still active at dispatch (a removed partner never
+hears a post-split change); wake vocabulary mirrors the client parser:
+`PARTNER_SHARING_UPDATE` carries `change` ON/OFF, and the partner app renders the short
+generic copy and fetches the detail over the authenticated inbox callable.
+Logic lives in `functions/category-inbox-logic.js` (16 `node --test` cases),
 `functions/category-inbox.js`, and for FR-17 `functions/protection-heartbeat-logic.js`
 (9 `node --test` cases) + `functions/protection-heartbeat.js`. Deployed source was proven
 byte-identical to the repo by downloading each function's deployed zip from the GCS source

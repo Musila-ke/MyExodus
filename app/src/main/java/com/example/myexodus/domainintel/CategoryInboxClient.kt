@@ -30,9 +30,29 @@ data class PartnerProtectionStatus(
     val source: String,
 )
 
+/** Owner directive 2026-12-11: what a subject shares with this phone right now, as the
+ *  server computed it on read. */
+data class PartnerSharingState(
+    val subjectUid: String,
+    val categories: List<Int>,
+    val protectionSharing: Boolean,
+)
+
+/** One recorded share-toggle change; [kind] is the server's closed vocabulary:
+ *  CATEGORY_ON, CATEGORY_OFF, PROTECTION_ON, PROTECTION_OFF. */
+data class PartnerSharingEvent(
+    val subjectUid: String,
+    val kind: String,
+    val categoryIds: List<Int>,
+    val atMs: Long,
+)
+
 data class PartnerInbox(
     val digests: List<CategoryDigestReport>,
     val protectionStatus: List<PartnerProtectionStatus>,
+    // Absent from a pre-sharing server reply: the page then simply renders no state card.
+    val sharing: List<PartnerSharingState> = emptyList(),
+    val sharingEvents: List<PartnerSharingEvent> = emptyList(),
 )
 
 /** One per-event upload verdict; [code]/[reason] are the server's closed vocabulary. */
@@ -97,6 +117,8 @@ object CategoryInboxClient {
         val data = reply.data as? Map<*, *> ?: error("malformed getCategoryInbox reply")
         val digests = data["digests"] as? List<*> ?: error("malformed getCategoryInbox digests")
         val protectionStatus = data["protectionStatus"] as? List<*> ?: emptyList<Any?>()
+        val sharing = data["sharing"] as? List<*> ?: emptyList<Any?>()
+        val sharingEvents = data["sharingEvents"] as? List<*> ?: emptyList<Any?>()
         return PartnerInbox(
             digests = digests.mapNotNull { entry ->
                 val map = entry as? Map<*, *> ?: return@mapNotNull null
@@ -123,6 +145,25 @@ object CategoryInboxClient {
                     datasetSequence = (map["datasetSequence"] as? Number)?.toLong() ?: 0L,
                     lastReceivedAtMs = (map["lastReceivedAtMs"] as? Number)?.toLong(),
                     source = map["source"] as? String ?: "device_reported",
+                )
+            },
+            sharing = sharing.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                PartnerSharingState(
+                    subjectUid = map["subjectUid"] as? String ?: return@mapNotNull null,
+                    categories = (map["categories"] as? List<*>).orEmpty()
+                        .mapNotNull { (it as? Number)?.toInt() },
+                    protectionSharing = map["protectionSharing"] as? Boolean ?: false,
+                )
+            },
+            sharingEvents = sharingEvents.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                PartnerSharingEvent(
+                    subjectUid = map["subjectUid"] as? String ?: return@mapNotNull null,
+                    kind = map["kind"] as? String ?: return@mapNotNull null,
+                    categoryIds = (map["categoryIds"] as? List<*>).orEmpty()
+                        .mapNotNull { (it as? Number)?.toInt() },
+                    atMs = (map["atMs"] as? Number)?.toLong() ?: 0L,
                 )
             },
         )

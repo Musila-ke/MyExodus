@@ -27,6 +27,7 @@ const MAX_INSTALLATIONS = 20;
 const MAX_ATTEMPTS = 5;
 const SWEEP_BATCH = 100;
 const INBOX_MAX_DIGESTS = 30;
+const INBOX_MAX_SHARING_EVENTS = 20;
 
 const RESULT = Object.freeze({
   ACCEPTED: 'ACCEPTED',
@@ -214,6 +215,20 @@ function buildCategoryWakeData(notificationId) {
   return { v: '1', type: 'PARTNER_CATEGORY_DIGEST', id: notificationId };
 }
 
+/**
+ * Owner directive 2026-12-11: a consent-change wake. Generic marker, opaque id and the on/off
+ * direction only — never a category name, count or uid (AR-07). The detail lives in the
+ * partner inbox, fetched over the authenticated callable.
+ */
+function buildSharingWakeData(notificationId, active) {
+  return {
+    v: '1',
+    type: 'PARTNER_SHARING_UPDATE',
+    id: notificationId,
+    change: active ? 'ON' : 'OFF',
+  };
+}
+
 module.exports = {
   SCHEMA_VERSION,
   TAXONOMY_VERSION,
@@ -230,6 +245,7 @@ module.exports = {
   MAX_ATTEMPTS,
   SWEEP_BATCH,
   INBOX_MAX_DIGESTS,
+  INBOX_MAX_SHARING_EVENTS,
   RESULT,
   isShareableCategory,
   utcDateOf,
@@ -246,4 +262,5 @@ module.exports = {
   validateConsentInput,
   visibleDigestCategories,
   buildCategoryWakeData,
+  buildSharingWakeData,
 };

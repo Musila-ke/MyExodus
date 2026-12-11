@@ -17,6 +17,7 @@ const {
   sharedCategoriesOf,
   visibleDigestCategories,
   buildCategoryWakeData,
+  buildSharingWakeData,
   isUtcDate,
   daysSinceUtcDate,
 } = require('../category-inbox-logic');
@@ -199,6 +200,16 @@ test('wake payload is only the generic marker plus an opaque id (§8.14/AR-07)',
   assert.strictEqual(data.type, 'PARTNER_CATEGORY_DIGEST');
   assert.strictEqual(data.v, '1');
   assert.ok(!('categoryId' in data) && !('count' in data) && !('subjectUid' in data));
+});
+
+test('sharing wake payload: marker, opaque id and direction only (owner 2026-12-11/AR-07)', () => {
+  const on = buildSharingWakeData('8b1d0a52-4a1c-4d0e-9a3e-12d34f56a789', true);
+  assert.deepStrictEqual(Object.keys(on).sort(), ['change', 'id', 'type', 'v']);
+  assert.strictEqual(on.type, 'PARTNER_SHARING_UPDATE');
+  assert.strictEqual(on.v, '1');
+  assert.strictEqual(on.change, 'ON');
+  assert.strictEqual(buildSharingWakeData('id-19', false).change, 'OFF');
+  assert.ok(!('categoryId' in on) && !('categoryIds' in on) && !('subjectUid' in on));
 });
 
 test('all six shareable categories are exactly the taxonomy non-verification set', () => {
