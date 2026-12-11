@@ -269,3 +269,57 @@ device uid `2cGl5H2X…` (B, 1080x1920).
   physical partner handsets remain BLOCKED (stated, not claimed).
 - AVD-only alterations (wipe-data on B at boot, `hide_error_dialogs=1`, `auto_time=0` +
   clock moves, adb root, disabled animations). No physical-device state touched.
+
+## Night physical leg — v61→v62 in-app update, live check, FR-17 heartbeat (X6532, 2026-12-11)
+
+Physical device (INFINIX X6532, Android 14/API 34, serial redacted). The installed v61 was a
+channel-less build; the same versionCode was rebuilt in a throwaway worktree with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases` (APK 53,381,653 bytes) so the
+publication transfer itself could be exercised, then `adb install -r` (no data loss).
+
+1. **Signed in-app update under the protection VPN — LIVE-PROVEN (ADR #321).** Settings →
+   Updates → "Check again" offered "Version 1.1.60 is available. Download size: 50.9 MB."
+   The APK downloaded through the active VPN, double-hash verified, Play Protect scanned and
+   passed, and the system installer launched by the app
+   (`installerPackageName=com.example.myexodus`, `mPackageSize=53400801` — byte-exact
+   `artifact-v62`). Installed versionCode 62/1.1.60; `firstInstallTime` 2026-11-15 17:13:06
+   preserved. Live channel check against `policy-000034` read back "Up to date, checked 5
+   minutes ago"; Settings → About shows "Version 1.1.60".
+   `shortcut:` the first fetch at process start died `UnknownHostException` (both
+   `UpdateCheckWorker` RETRY and `MyExodusDatasetUpdater: dataset check threw:
+   UnknownHostException` at 22:30:21 local) — a transient DNS failure through the tunnel at
+   cold start; the retry at 22:33 succeeded. Consequence per design: the dataset updater's
+   failed attempt armed its exponential backoff (6 h), so the physical signed-dataset
+   metadata fetch moves to ~04:30; the emulator leg and the active bundled "Site list
+   version 2" remain the dataset evidence for tonight.
+2. **FR-17 heartbeat — LIVE-PROVEN on hardware.** The "Share protection status" flag had
+   been stored locally by a pre-v62 build, so the server consent doc lacked
+   `protectionSharing`; the first beats were rejected `CONSENT_REQUIRED` (19:37:17Z,
+   19:37:49Z — server-side gate proven). Toggling the v62 switch off→on rewrote consent:
+   `setCategoryConsent` landed 19:39:17.9Z (server doc `protectionSharing=true`
+   19:39:18.8Z). **Race observed and self-healed:** the immediate beat fired at 19:39:15.9Z,
+   ~2 s before the consent write landed, and was rejected; the next beat at 19:39:53.4Z was
+   accepted — logcat `MyExodusProtectionHeartbeat: heartbeat state=ACTIVE accepted=true`,
+   Firestore `protectionStatus/<uid>` state ACTIVE at 19:39:53.5Z. The 75-minute
+   `NO_RECENT_CHECK_IN` transition stays rig-proven only (cannot be waited out on demand).
+3. **Accessibility service restored; restricted-settings truth for real users.** After the
+   update the a11y service was not running (Home "Needs attention — The accessibility
+   service isn't running", Re-enable). On this phone the op read `ignore` (the in-app
+   update's MODE_IGNORED path) but the direct enable was still refused with the framework
+   "Restricted setting" dialog; `appops set com.example.myexodus ACCESS_RESTRICTED_SETTINGS
+   allow` (test harness only — not available to real users) then the Settings toggle → Allow
+   dialog → service bound (`dumpsys accessibility`: Bound services + Enabled services list
+   `…BlockerAccessibilityService`); Home attention card cleared. For a real user the AOSP
+   escape path is App Info ⋮ → "Allow restricted settings" — drawn only when the op reads
+   MODE_IGNORED, which the verified 2026-11-18 sweep showed is produced by an in-app
+   self-update but NOT by a fresh Drive/local-file install (MODE_ERRORED, no ⋮). The app
+   already prints that hint on the Protection screen
+   (`enhanced_mode_restricted_settings_hint`); a fresh sideload user may need one in-app
+   update (which works without a11y) before the ⋮ appears.
+4. **State restoration.** Rotation guard run: `accelerometer_rotation=0`, `user_rotation=0`.
+   Worktree and temp APKs removed; device back on the launcher with the app updated and the
+   service bound.
+5. **Alert investigated (owner-reported).** The Google Cloud email was the RESOLUTION notice
+   of the known "callable rejection storm" alert (closed 19:28:02Z), driven by the
+   owner→Arsene `RECIPIENT_KEY_STALE` retry loop (installation `1c0db12d…`, ADR #329
+   decision 4) — not a new fault and unrelated to the category/protection functions.
