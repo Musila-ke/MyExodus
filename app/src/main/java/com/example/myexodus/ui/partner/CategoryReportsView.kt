@@ -10,9 +10,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ToggleOff
+import androidx.compose.material.icons.outlined.ToggleOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,8 +63,10 @@ import java.time.format.FormatStyle
  * visited a site or category. Category names appear only after this authenticated fetch,
  * never in a notification.
  *
- * Digests carry the subject uid but not a local name: one partner account can support several
- * people, so the list is time-ordered, not mis-attributed to whichever partner is selected.
+ * Owner decision 2026-12-12: the read is scoped to the selected pairing ([pairId] is a fetch
+ * key, so switching partners refetches the whole report), so every card on the page describes
+ * the one partner the hub is showing. Rows still carry the subject uid for dedupe and
+ * diagnostics.
  *
  * Owner directive 2026-12-11: the reply also carries the live sharing state and the recent
  * toggle changes, so flipping a toggle off is visible feedback to the partner, not silence.
@@ -72,16 +79,19 @@ import java.time.format.FormatStyle
  * carries its number beside it (never color alone).
  */
 @Composable
-internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
+internal fun CategoryReportsView(pairId: String, onLoad: suspend (String) -> PartnerInbox?) {
     var attempt by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var inbox by remember { mutableStateOf(PartnerInbox(emptyList(), emptyList())) }
 
-    LaunchedEffect(attempt) {
+    // pairId is a key, not just an argument: the subpage deliberately stays open across a
+    // partner switch (#96), so without this the previous partner's report would sit under
+    // the new partner's context line until a manual retry.
+    LaunchedEffect(attempt, pairId) {
         loading = true
         failed = false
-        val loaded = runCatching { onLoad() }.getOrNull()
+        val loaded = runCatching { onLoad(pairId) }.getOrNull()
         inbox = loaded ?: PartnerInbox(emptyList(), emptyList())
         failed = loaded == null
         loading = false
@@ -231,7 +241,12 @@ private fun CategoryChip(id: Int) {
 
 /** Owner directive 2026-12-11: the recorded toggle changes the wakes alerted. An unknown
  *  kind renders nothing — the server vocabulary is closed and this build never guesses.
- *  Four newest by default; the rest sit behind one toggle instead of stretching the page. */
+ *  Four newest by default; the rest sit behind one toggle instead of stretching the page.
+ *
+ *  Owner ask 2026-12-12 ("too squeezed, everything the same shade"): the title now stands
+ *  apart behind a divider, rows breathe at 16dp, and each change leads with an on/off glyph
+ *  in one fixed slot, so direction reads before the sentence — which sits quieter
+ *  (onSurfaceVariant) than the onSurface title. */
 @Composable
 private fun SharingUpdatesCard(events: List<PartnerSharingEvent>) {
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -241,27 +256,10 @@ private fun SharingUpdatesCard(events: List<PartnerSharingEvent>) {
             stringResource(R.string.partner_reports_updates_title),
             style = MaterialTheme.typography.titleMedium,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HorizontalDivider()
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             visible.forEach { event ->
-                shareEventLabel(event)?.let { label ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            relativeTimeText(LocalPartnerNowMillis.current, event.atMs),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End,
-                        )
-                    }
-                }
+                shareEventLabel(event)?.let { label -> SharingUpdateRow(event, label) }
             }
         }
         if (events.size > UPDATE_PREVIEW_COUNT) {
@@ -272,6 +270,41 @@ private fun SharingUpdatesCard(events: List<PartnerSharingEvent>) {
                 )
             }
         }
+    }
+}
+
+/** One recorded change: direction glyph, sentence, time. The glyph is a visual anchor only
+ *  (null content description) — the sentence always states the state, never tint alone. */
+@Composable
+private fun SharingUpdateRow(event: PartnerSharingEvent, label: String) {
+    val active = event.kind == "CATEGORY_ON" || event.kind == "PROTECTION_ON"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = if (active) Icons.Outlined.ToggleOn else Icons.Outlined.ToggleOff,
+            contentDescription = null,
+            tint = if (active) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            relativeTimeText(LocalPartnerNowMillis.current, event.atMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+        )
     }
 }
 

@@ -360,8 +360,9 @@ fun PartnerScreen(
     onLoadPartnerStatus: suspend (pairId: String) -> PartnerStatus? = { null },
     /** Plan §8.14: the category digests fetched on open over the authenticated callable —
      *  the server revalidates relationship and live consent, so nothing cached locally can
-     *  outlive a revocation. Null = the fetch failed; the page offers a retry. */
-    onLoadCategoryReports: suspend () -> PartnerInbox? = { null },
+     *  outlive a revocation. Null = the fetch failed; the page offers a retry. The pairId
+     *  scopes the read to the selected partner (owner decision 2026-12-12). */
+    onLoadCategoryReports: suspend (pairId: String?) -> PartnerInbox? = { null },
     /** ADR #193 deep link: the plan a notification named — the Plans subpage opens it. */
     requestedPlanId: String? = null,
     onPlanConsumed: () -> Unit = {},
@@ -880,7 +881,10 @@ fun PartnerScreen(
                         statusLoading = statusLoading,
                     )
                     VIEW_RULES -> RulesView(current)
-                    VIEW_REPORTS -> CategoryReportsView(onLoad = onLoadCategoryReports)
+                    VIEW_REPORTS -> CategoryReportsView(
+                        pairId = current.pairId,
+                        onLoad = onLoadCategoryReports,
+                    )
                     else -> PairingView(
                         state = current,
                         status = partnerStatus,

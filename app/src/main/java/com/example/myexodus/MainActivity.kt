@@ -813,8 +813,9 @@ class MainActivity : FragmentActivity() {
                         // Plan §8.14: the page's open IS the fetch — the server revalidates
                         // relationship and live consent, so a revoked digest can never render
                         // from an older wake. A failed call means "couldn't load", never "none".
-                        onLoadCategoryReports = {
-                            runCatching { CategoryInboxClient.inbox(functions) }.getOrNull()
+                        // Owner decision 2026-12-12: the read is scoped to the selected pairing.
+                        onLoadCategoryReports = { pairId ->
+                            runCatching { CategoryInboxClient.inbox(functions, pairId) }.getOrNull()
                         },
                         partnerSelection = partnerSelection,
                         ceremonyDeps = ceremonyDeps,

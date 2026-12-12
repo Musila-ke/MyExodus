@@ -402,3 +402,67 @@ so the published v63 build itself shipped without the `-P` property. The v62→v
 still worked while the resulting install could not check again. v64 restores the channel;
 a channel-enabled v63 was rebuilt from HEAD `f8c1cb7` in a throwaway worktree and installed
 with `install -r` so the #37 leg exercises the real in-app updater.
+
+## v65 wrap (2026-12-12) — selected-partner scoping, recent-changes redesign, v65 publication (X6532)
+
+**Shipped (ADR #333).** `getCategoryInbox` accepts an optional `pairId` and scopes every
+section (digests, protection status, live sharing state, sharing events) to that one pairing;
+a scoped pairing that is gone or inactive fails `permission-denied`/`PAIRING_INACTIVE`, so
+the page shows couldn't-load + Retry instead of an empty page that implies nothing is shared.
+The app always sends the hub's resolved pairing, and `CategoryReportsView` treats `pairId`
+as a fetch key, so a roster switch while the reports subpage is open (#96 keeps it open)
+refetches the whole report rather than repainting the old partner's data under the new
+context line. The Recent sharing changes card was redesigned per the owner's clarity ask:
+title behind a divider, 16dp row rhythm, leading on/off glyph (sentence still states the
+direction; never tint alone), sentence in onSurfaceVariant, timestamp in labelSmall. All
+text scales through the theme typography by window width class (no hardcoded sizes).
+
+**Backend.** `getCategoryInbox` deployed to us-central1 and the deployed zip re-downloaded
+from `gcf-v2-sources-913808045052-us-central1` and byte-diffed identical to the repo.
+Functions `npm test` 297/297; `npm run test:category-inbox` on the real Firestore emulator
+24/24 (new test: pair A vs pair B vs legacy all-pairs read vs terminated scoped pair).
+
+**Client verification.** Full JVM unit suite exit 0 on the final sources; Android lint alone
+exit 0; instrumented `CategoryReportsViewTest` 7/7 on MyExodus_API37 (API-37 AVD, BUILD
+SUCCESSFUL, exit 0), including `partnerSwitch_refetchesTheReportForTheNewPair` and the three
+page states, day compression, disclosure caps and sharing-state/change rendering.
+
+**Build.** `versionCode=65`, `versionName=1.1.63`, minSdk 26, targetSdk 36, release-signed
+(certificate SHA-256 `8f881880…854b`), 53,427,353 bytes, SHA-256
+`b543605e599ad1701250b942aa3b58581d7abb3bf6e8730e7946cddd21e88e0e`; the pinned repository
+string is present in the packaged dex. Installed on the X6532 with `install -r` over v64
+(leg data preserved).
+
+**Device legs (X6532 on 65/1.1.63).** Partner hub → Switch: with Ceo Arsene selected the
+reports page showed Social media / Adult content / Betting, "Shared", the Unknown protection
+card and the redesigned Recent sharing changes
+(`app/docs/evidence/2026-12-12-v65-report-arsene-x6532.png`), with the digest empty state
+below (`app/docs/evidence/2026-12-12-v65-report-arsene-empty-x6532.png`). Switching to Alpha
+refetched to "No category reports are shared with you right now", "Not shared" and no changes
+card (`app/docs/evidence/2026-12-12-v65-report-alpha-x6532.png`); switching back to Arsene
+refetched the scoped report
+(`app/docs/evidence/2026-12-12-v65-report-switch-back-arsene-x6532.png`). Settings → Category blocking consent repair: the toggle
+flipped OFF changed nothing server-side (the stored state was already false, so by the ADR
+#332 diff gate no event and no wake were emitted — the partner's page already said "Not
+shared"); flipping it back ON set `categorySharingConsent/WRtLqZ96fTYXmu32qZDMkzwq6MH2`
+`protectionSharing=true` (`updatedAtMs 1797102927228`) and emitted exactly one targeted
+`PROTECTION_ON` event (id `32e233c7-0efd-4b0e-b87d-ff6e76c06fb4`); its wake outbox row read
+`status=SENT, attempts=1, dispatchKind=sharing`. Physical delivery to Arsene's handset
+remains the standing BLOCKED item (no partner handset in this window; SENT covers the
+rig/dispatch path).
+
+**Published v65/1.1.63.** `artifact-v65` prerelease (asset `app-release.apk`, 53,427,353
+bytes, anonymous download SHA-256 byte-exact to the build above) + `policy-000037` latest
+(sequence 37, OFFER 65/1.1.63, rollout 100, cohort salt `5f72dc57fd8afa0ea20f703e0a7adb15`)
+carrying the envelope (SHA-256
+`d21cd29c7fcd8c2f0a5b3535825af031d2529ab9050d91274627d2711a4b3b05`, byte-identical to the
+signed local copy) and the four dataset metadata assets re-attached from policy-000036
+(byte-identical). `latest/download/update-manifest.json` serves the v65 envelope; the latest
+redirect resolves to `policy-000037`. Publisher state {37, 65}. The build was made with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`.
+
+**#37 status.** The phone already ran v65 at publication (installed by `install -r`), so the
+v65 build's in-app installation of the NEXT release is the first live proof that a
+self-update keeps `ACCESS_RESTRICTED_SETTINGS` allowed and the accessibility service bound;
+until that transfer happens the leg is recorded as pending, not passed. `accelerometer_rotation=0`
+was re-verified at the end of the injected-input session (`scripts/rotation-guard.sh`).

@@ -1,5 +1,11 @@
 # **Feature Pitch.**
 
+> **How to read this document.** Requirements, happy paths and acceptance criteria are the
+> product contract. Implementation status notes are **append-only and dated**: the newest dated
+> note in a section is the current state, and earlier notes are history kept on purpose. The
+> current shipping build and release channel are recorded in `README.md` and
+> `app/docs/app-update-channel.md`; the newest ADR Status sections carry the latest detail.
+
 ## Problem:
 
 The problem we are trying to solve is the mindless usage of contents such as social media,  websites and applications that are easily accessed and mis-used via the mobile device. We are specifically targeting people aged 18 and above who end up wasting time on unproductive phone usage and also those who are addicted to certain materials that are accessed via a phone like adult content, betting, social media etc.

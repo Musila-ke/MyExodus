@@ -10,7 +10,8 @@ offline: blocking is decided and enforced on the device, and the partner relay i
 network feature.
 
 - **Package:** `com.example.myexodus`
-- **Current build:** `1.1` (versionCode 2)
+- **Current build:** `1.1.63` (versionCode 65), published as signed update policy
+  `policy-000037` with the immutable artifact `artifact-v65` on the public releases repository
 - **Platform:** Android 8.0+ (`minSdk 26`, `targetSdk 36`, `compileSdk 37`)
 - **Backend:** Firebase project `myexodus-53804` (Firestore, Cloud Functions gen 2, FCM, Storage)
 
@@ -128,7 +129,7 @@ Daily-limit accounting is a ledger over usage events with outage detection and r
 | Backend | Firebase: Firestore, Cloud Functions gen 2 (Node.js), FCM, Storage |
 | Widget | Jetpack Glance |
 
-Current local schemas: app rules store **v23**, accountability store **v14**. Both are additive
+Current local schemas: app rules store **v36**, accountability store **v19**. Both are additive
 or rebuilt migrations with rollback paths; the full dependency matrix is in
 [`app/docs/MyExodus Build & Dependencies.md`](app/docs/MyExodus%20Build%20&%20Dependencies.md).
 
@@ -158,7 +159,8 @@ app/
   docs/                  canonical specs, ADRs, runbooks, audits
   plans/                 implementation plans with status headers
 functions/               Cloud Functions source (pairing, mailbox relay, SOS, heartbeat, DMS,
-                         backup keys/manifests, account deletion)
+                         backup keys/manifests, account deletion, category consent/inbox,
+                         digest notify trigger + sweep, protection heartbeat, retention sweep)
 firestore.rules          server-side authorization boundary
 storage.rules            backup object authorization
 firebase.json            emulator + deploy configuration
@@ -190,11 +192,12 @@ property fails closed (Settings shows "This build has no update channel"):
 Release signing, the signed policy envelope and the publisher runbook are described in
 [`app/docs/app-update-channel.md`](app/docs/app-update-channel.md).
 
-Backend deploys use the Firebase CLI against `myexodus-53804`:
+Backend deploys use the Firebase CLI against `myexodus-53804`. There is no committed
+`.firebaserc`, so pass the project explicitly (or run `firebase use myexodus-53804` once):
 
 ```bash
-firebase deploy --only firestore:rules,storage,functions
-firebase emulators:start          # local Auth/Firestore/Storage/Functions emulators
+firebase deploy --only firestore:rules,storage,functions --project myexodus-53804
+firebase emulators:start --project demo-myexodus   # local Auth/Firestore/Storage/Functions emulators
 ```
 
 ---
@@ -209,11 +212,11 @@ Run tests and lint as **two separate invocations** — combining them is a known
 ./gradlew :app:lintDebug
 ```
 
-- Current unit suite: **265 classes / 2,462 tests / 0 failures / 0 errors / 0 skipped**
-  (2026-11-07).
+- Current unit suite: **314 classes / 3,019 tests / 0 failures / 0 errors / 0 skipped**
+  (2026-12-12, on the sources behind v65).
 - Lint is the platform gate; the bar is **0 errors / 0 warnings**.
-- Coverage (Gate 2.5 / SonarQube): `./gradlew :app:createDebugUnitTestCoverageReport`; the
-  JaCoCo number is a floor, not the true reach.
+- Coverage (Gate 2.5): `./gradlew :app:createDebugUnitTestCoverageReport`; the JaCoCo number
+  is a floor, not the true reach.
 - **Instrumented runs are emulator-only** via `connectedDebugAndroidTest` — UTP uninstalls the
   app when the run ends, which on a real phone would destroy live data and identity. Physical
   devices are verified with `adb install -r` plus `am instrument -w -e class …`, never an
@@ -227,7 +230,7 @@ touches enforcement, pairing, delivery or UI, by a recorded physical-device run.
 ## 9. Documentation
 
 Canonical sources live in [`app/docs/`](app/docs); the ADR log is append-only and currently
-contains 251 decisions.
+contains 333 decisions.
 
 | Document | What it is |
 |---|---|
@@ -251,6 +254,9 @@ hardening, exhaustive two-device verification and release-gate cleanup. The app 
 directly (GitHub Releases) and has never shipped through an app store, so store policy is not a
 design constraint.
 
-Version 1.1 is the current build. Per-feature status is tracked honestly in the V1 document; the
-plan files in `app/plans/` carry status headers, and the progress notes for the current session
-are kept outside the repository.
+The current release is 1.1.63 (versionCode 65), delivered through the signed in-app update
+channel: policy `policy-000037` (latest) and artifact `artifact-v65` on the public
+releases-only repository. Per-feature status is tracked honestly in the V1 document; historic
+plan files in `app/plans/` carry status headers, the most recent plan files and session
+progress notes are kept outside the repository, and the current implementation records live in
+the domain-intelligence, update-channel and device-evidence docs plus the ADR log.

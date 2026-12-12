@@ -3,14 +3,18 @@
 *Status: PARTIAL per plan, one gap left. Enforcement engine, consent path, partner backend,
 production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
 with the remote kill switch are implemented; the backend is deployed (us-central1) and
-device-verified; v64/1.1.62 published (artifact-v64, policy-000036 latest, 2026-12-12: anonymous
+device-verified; v65/1.1.63 published (artifact-v65, policy-000037 latest, 2026-12-12: anonymous
 download byte-exact, envelope byte-identical to the signed local copy, the four dataset metadata
-assets re-attached and byte-identical via latest; v63/1.1.61 and policy-000035 were the prior
-publication — its artifact is channel-less, so v64 is the first install that can self-check
-again). v64 adds the share-toggle partner notifications with named copy: a category or
-protection-status consent change wakes only the active partner, the wake carries scope and
-taxonomy ids (no names, counts or uid), and the reports page shows the live sharing state and
-the recent changes (ADR #332). Since v59 the
+assets re-attached and byte-identical via latest; v64/1.1.62 and policy-000036 were the prior
+publication — v63/1.1.61's artifact is channel-less, so v64 was the first install that could
+self-check again). v65 scopes the category reports page to the partner the hub has selected:
+the inbox read takes the pairing, a switched partner refetches the whole report, and a scoped
+pairing that has ended fails with couldn't-load + Retry rather than an empty page (ADR #333);
+the Recent sharing changes card was redesigned for clarity (title behind a divider, on/off
+glyph, roomier rows; text still scales through the theme). v64 added the share-toggle partner
+notifications with named copy: a category or protection-status consent change wakes only the
+active partner, the wake carries scope and taxonomy ids (no names, counts or uid), and the
+reports page shows the live sharing state and the recent changes (ADR #332). Since v59 the
 app bundles the compiled production dataset (`domain_dataset_2.db`, 645,773 rows, sequence 2,
 CC-BY-SA-4.0) and upgrades an existing activation on a higher sequence. The signed dataset
 channel is live: release `dataset-v2` (prerelease) plus `policy-000032` (latest) carrying
@@ -97,14 +101,16 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   costs ~770 ms of native font work — paid at the service prewarm, not the first block
   (device-measured: first card 925 ms → 71 ms).
 
-## Data model (Room v35, additive)
+## Data model (Room v36, additive)
 
 `global_category_preference`, `protection_sharing_preference`,
 `domain_intel_consent_audit` (local consent audit), `device_daily_category_event`
 (PK device+category+utc_date; only whole, closed UTC days upload; a past day never mutates),
 `domain_dataset_activation` (pointer + anti-rollback high-water in one transaction).
-Migration `MIGRATION_34_35` is create-only; `MIGRATION_35_34` (D-33) drops only these five
-tables. Both directions pinned by `AppRulesStoreMigrationTest` and the coverage guard.
+Migration `MIGRATION_34_35` is create-only; `MIGRATION_35_36` adds the activation row's
+`state_mac` Keystore-MAC column (blank default, re-sealed by the first successful signed
+check); `MIGRATION_35_34` (D-33) drops only these five tables. Both directions pinned by
+`AppRulesStoreMigrationTest` and the coverage guard.
 
 ## Backend (Firebase us-central1 / Firestore — owner rescission recorded below)
 
@@ -114,7 +120,12 @@ Eight functions (callables all App Check enforced, auth-derived uid, server-side
   wake per active partner — owner directive 2026-12-11: the partner hears every toggle flip),
 `submitCategoryEvents` (validation, aggregates, ≥3 threshold, digest creation),
 `getCategoryInbox` (also returns the per-relationship protection status, the live per-subject
-sharing state and the recent sharing changes, filtered to live pairs), `deleteMyCategoryData`
+sharing state and the recent sharing changes, filtered to live pairs; owner decision
+2026-12-12: an optional `pairId` scopes every section to the partner the hub has selected —
+the app always sends it — and a scoped pairing that is gone or inactive fails with
+`permission-denied`/`PAIRING_INACTIVE` so the page says "couldn't load" instead of implying
+"nothing is shared"; an absent `pairId` keeps the legacy all-pairs read for older builds),
+`deleteMyCategoryData`
 (account-owner purge of their category rows, including sharing events and their wakes),
 `submitProtectionHeartbeat` (FR-17: consent check,
 registered-installation check, server-stamped receipt time, challenge/echo with a 75-minute

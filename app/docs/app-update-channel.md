@@ -32,7 +32,17 @@ Two release types exist in that repository:
 | Release | Tag | Contents | Visibility |
 |---|---|---|---|
 | Artifact | `artifact-v<versionCode>` | the exact signed universal APK | immutable **prerelease** |
-| Policy | `policy-<six-digit sequence>` | only `update-manifest.json` | immutable **latest** |
+| Policy | `policy-<six-digit sequence>` | `update-manifest.json` **plus the four `dataset-*.json` metadata assets** re-attached from the previous policy | immutable **latest** |
+
+Omitting the four dataset assets from a new policy release breaks the signed dataset channel —
+the app fetches them through `latest/download/dataset-*.json` (established with policy-000032,
+2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
+releases refuse asset renames after upload (policy-000033 incident).
+
+**Current head (2026-12-12):** `policy-000037` (sequence 37, OFFER 65/1.1.63, rollout 100) is
+latest, `artifact-v65` is the matching APK; publisher state `{highestPolicySequence: 37,
+highestVersionCode: 65}`. Dated publication records appear inline below and in
+`app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
 
 Artifact releases are prereleases so they can never become GitHub's `latest`. Each policy
 release is explicitly designated latest. The app reads one URL:
@@ -502,8 +512,10 @@ keeps the verified artifact and stores `READY_TO_INSTALL` with
    the accessibility service — on every install whose session declares `LOCAL_FILE` or
    `DOWNLOADED_FILE`; the previous `DOWNLOADED_FILE` declaration was that trigger. The platform
    sideload gate still applies to the initial file-manager install. **Proof pending:** the
-   in-app update to v64 on the X6532 must show the appop still `allow` and a11y still enabled
-   afterward; revert to `DOWNLOADED_FILE` if it does not hold.
+   X6532 ran v64 and v65 by `adb install -r` (bypassing the in-app updater), so the first real
+   proof is the NEXT in-app update (a release above v65) installing itself; it must show the
+   appop still `allow` and a11y still enabled afterward. Revert to `DOWNLOADED_FILE` if it does
+   not hold.
 4. API 31+: `USER_ACTION_NOT_REQUIRED` when supported; the OS may still return
    `STATUS_PENDING_USER_ACTION`
 5. persists the returned session ID immediately

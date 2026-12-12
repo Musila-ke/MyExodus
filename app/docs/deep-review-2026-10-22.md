@@ -9,9 +9,11 @@ protocol requires: the review map (#37), the file inventory and delta, every fin
 verification record. A verdict is only written here after the file was actually read in this
 pass; carried verdicts are labelled as carried.
 
-## Resume pointer (live — update at every step boundary)
+## Resume pointer (historical — the review closed 2026-11-05)
 
-**If the session was cut (power loss), read this first, then the task list, then continue.**
+**This ledger is kept as an audit record of the 2026-10-22 review; it is not a live resume
+pointer.** For current state, the ADR log and dated status sections in `app/docs/` are
+authoritative. The pointer below is preserved as it stood at its last update.
 
 - **State at last update (2026-11-01): the two-AVD LOCAL-RIG is permanently fixed and a
   full pairing ceremony completed on it.** Cold-start root cause: the one-time

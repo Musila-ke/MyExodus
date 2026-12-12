@@ -109,8 +109,8 @@ const upload = (events, { uid = ALICE, installationId = ALICE_INSTALL } = {}) =>
     data: { installationId, events },
   });
 
-const inbox = (uid = BOB) =>
-  createGetCategoryInboxHandler({ db })({ auth: { uid }, data: {} });
+const inbox = (uid = BOB, data = {}) =>
+  createGetCategoryInboxHandler({ db })({ auth: { uid }, data });
 
 async function expectRejection(promise, code, message) {
   try {
@@ -380,9 +380,14 @@ test('consent change notifies the active partner: CATEGORY_ON then CATEGORY_OFF'
   assert.strictEqual(onOutcome.status, 'SENT');
   assert.strictEqual(onSends.length, 1);
   assert.strictEqual(onSends[0].installation.token, 'bob-token');
-  assert.deepStrictEqual(Object.keys(onSends[0].data).sort(), ['change', 'id', 'type', 'v']);
+  assert.deepStrictEqual(
+    Object.keys(onSends[0].data).sort(),
+    ['categoryIds', 'change', 'id', 'scope', 'type', 'v'],
+  );
   assert.strictEqual(onSends[0].data.type, 'PARTNER_SHARING_UPDATE');
   assert.strictEqual(onSends[0].data.change, 'ON');
+  assert.strictEqual(onSends[0].data.scope, 'CATEGORY');
+  assert.strictEqual(onSends[0].data.categoryIds, '2');
 
   clockMs += 60_000;
   await setConsent([{ categoryId: 2, shareWithPartner: false }]);
@@ -500,6 +505,38 @@ test('partner inbox: live sharing state plus recent toggle changes, live pairs o
   result = await inbox(BOB);
   assert.deepStrictEqual(result.sharing, []);
   assert.deepStrictEqual(result.sharingEvents, []);
+});
+
+test('partner inbox scoped to the selected pairing reads only that pair', async () => {
+  await db.doc('pairings/pair-carol-bob').set({ members: [CAROL, BOB], status: 'active' });
+  await setConsent([{ categoryId: 2, shareWithPartner: true }], { protectionSharing: true });
+  await setConsent(
+    [{ categoryId: 3, shareWithPartner: true }],
+    { uid: CAROL, protectionSharing: false },
+  );
+
+  let result = await inbox(BOB, { pairId: PAIR_ID });
+  assert.deepStrictEqual(result.sharing, [
+    { subjectUid: ALICE, categories: [2], protectionSharing: true },
+  ]);
+  // Alice's first sync records one event per changed toggle (category + protection).
+  assert.ok(result.sharingEvents.length > 0);
+  assert.deepStrictEqual([...new Set(result.sharingEvents.map((e) => e.subjectUid))], [ALICE]);
+
+  result = await inbox(BOB, { pairId: 'pair-carol-bob' });
+  assert.deepStrictEqual(result.sharing, [
+    { subjectUid: CAROL, categories: [3], protectionSharing: false },
+  ]);
+  assert.deepStrictEqual([...new Set(result.sharingEvents.map((e) => e.subjectUid))], [CAROL]);
+
+  // Legacy callers (no pairId) still read every active pairing.
+  result = await inbox(BOB);
+  assert.deepStrictEqual(result.sharing.map((state) => state.subjectUid).sort(), [ALICE, CAROL]);
+
+  await db.doc('pairings/pair-carol-bob').set({ members: [CAROL, BOB], status: 'terminated' });
+  await expectRejection(
+    inbox(BOB, { pairId: 'pair-carol-bob' }), 'permission-denied', 'PAIRING_INACTIVE',
+  );
 });
 
 test('safe exit: deleteMyCategoryData removes every server-side trace of the caller', async () => {

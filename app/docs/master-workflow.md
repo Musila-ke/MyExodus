@@ -1,7 +1,7 @@
 
 # Master Workflow — Full Pipeline, File-by-File
 
-> **Revision 2026-10-17:** this is the project's original methodology document, retained as design rationale. The pipeline actually in force is defined by `CLAUDE.md` (plan-fidelity protocol): plans live in `app/plans/`, docs in `app/docs/`, and the AI implements against them. `AGENTS.md`, `system-failure-domains.md`, and `operations-and-incident-readiness.md` are not present in this repo — references below describe the original setup design, not current files. Gate 2.5's actual toolset is SonarQube Community, OpenGrep, gitleaks, and Trivy (OWASP Dependency-Check was evaluated and removed 2026-08-24 — see `MyExodus Build & Dependencies.md`).
+> **Revision 2026-10-17 (toolset re-stated 2026-12-12):** this is the project's original methodology document, retained as design rationale. The pipeline actually in force is defined by `CLAUDE.md` (plan-fidelity protocol): plans live in `app/plans/`, docs in `app/docs/`, and the AI implements against them. `AGENTS.md`, `system-failure-domains.md`, and `operations-and-incident-readiness.md` are not present in this repo — references below describe the original setup design, not current files. Gate 2.5's actual toolset is OpenGrep, Gitleaks, Trivy, and the Android lint platform gate (run alone, ADR #208); SonarQube is no longer installed (removed from the owner's stack 2026-10-14), and OWASP Dependency-Check was evaluated and removed 2026-08-24 — see `MyExodus Build & Dependencies.md` and the security-tooling section of `CLAUDE.md`.
 
 ## Your stack
 - **Research + persistent memory:** NotebookLM — holds Deep Research per feature AND a separate "Project Memory" notebook (see below)
@@ -9,7 +9,7 @@
 - **Primary audit:** ChatGPT (5.6, free tier)
 - **Optional independent spot-check:** Gemini Pro — high-stakes features only
 - **Build:** DeepSeek in Antigravity
-- **Deterministic checks:** SonarQube Community Build, OpenGrep, gitleaks, Trivy (Gate 2.5)
+- **Deterministic checks (original stack; current tools in the revision note above):** SonarQube Community Build, OpenGrep, gitleaks, Trivy (Gate 2.5)
 
 ## The "Project Memory" notebook — solves the fresh-session problem
 Claude sessions don't persist across features, and pasting full docs into every session burns tokens fast. Fix: create ONE separate NotebookLM notebook (not per-feature) and upload as sources: `engineering-decision-system.md`, `engineering-patterns-reference.md`, `system-failure-domains.md`, `operations-and-incident-readiness.md`, PRD, architecture doc. Before each Phase 3 Claude session, query this notebook: *"summarize what's relevant to building [feature name] from these documents — relevant patterns, current failure-domain entries, applicable operational requirements."* Paste that synthesis into Claude's fresh session instead of the full documents. Update the source files in this notebook (re-upload) whenever `system-failure-domains.md` or the patterns reference gets a new entry.

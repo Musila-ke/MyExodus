@@ -6,13 +6,20 @@ use the "Trace it yourself" exercises when you touch a subsystem. When this tour
 disagree, **the code wins** and this file gets fixed.
 
 Canonical sources:
-- **Why decisions were made:** `app/docs/MyExodus Architecture Decisions.md` (ADRs #1–#211,
+- **Why decisions were made:** `app/docs/MyExodus Architecture Decisions.md` (ADRs #1–#333,
   continuous, append-only; later ADRs amend earlier ones in place with dated notes).
 - **What the product promises:** `app/docs/MyExodus V1.md` (features + honest per-feature status).
-- **What is built / what is archival:** status header at the top of every `app/plans/*.md`.
-- **Live work state:** `app/docs/deep-review-2026-10-22.md` (Resume pointer), the task list, and
-  `Obsidian/MyExodus/MyExodus Progress.md`.
-- **Agent memory:** `~/.claude/projects/-Users-musila-AndroidStudioProjects-MyExodus/memory/`.
+- **What is built / what is archival:** status header at the top of the historic
+  `app/plans/*.md` files tracked in this repository. The newest plan files (Reliable Partner
+  Event Delivery, App Lock v2, Domain Intelligence) are kept on the owner's machine, not in this
+  repository; their implementation records live in `app/docs/`.
+- **Current implementation state:** the Status sections of the newest ADRs plus
+  `app/docs/domain-intelligence.md` (category/protection feature),
+  `app/docs/app-update-channel.md` (release channel), and the dated
+  `app/docs/device-evidence-*.md` records. `app/docs/deep-review-2026-10-22.md` is a historical
+  audit ledger, not a live pointer.
+- **Agent memory:** `~/.claude/projects/-Users-musila-AndroidStudioProjects-MyExodus/memory/`
+  (owner's machine only).
 
 ---
 
@@ -26,9 +33,14 @@ just the test device; and each flavor would be a product decision (there are non
 
 Two properties explain most of the architecture:
 1. **Enforcement must work offline and without trust in the UI.** The decision engine, usage
-   ledger and wall are local. The partner relay is the only network feature.
+   ledger and wall are local. Every network feature (the partner relay, the signed release
+   update channel, the signed dataset updater, category digest/heartbeat uploads) degrades
+   without breaking local enforcement.
 2. **The partner must never receive plaintext activity.** Events are encrypted client-side; the
-   server routes sealed blobs and tracks dispatch/idempotency, not content.
+   server routes sealed blobs and tracks dispatch/idempotency, not content. The one deliberate
+   exception is Domain Intelligence: its category counts, protection status and consent
+   changes are server-authoritative by owner decision and never include domains or site names
+   (ADR #331–#333; taxonomy ids only in wakes).
 
 ---
 
@@ -44,10 +56,15 @@ Root (`app/src/main/java/com/example/myexodus/`):
 | `domainusage/` | Website metering: DNS/TLS observation, per-rule daily usage, engine state machine | `DomainUsageEngine.kt`, `DnsObservationStore.kt` |
 | `vpn/` | Local DNS sinkhole VPN, packet pump, domain blocklist, VPN lifecycle | `DnsSinkholeVpnService.kt` |
 | `accountability/` | Partner pillar: identity/attestation, pairing, crypto envelope, chain, outbox, mailbox sync, notifications, approvals, unpair, DMS/heartbeat, SOS | `accountability/sync/PartnerSyncCoordinator.kt`, `serialization/EventPayload.kt` |
-| `accountability/state/` | Second encrypted DB (schema v14): enrollments, chain, outbox, processed events, epochs, unpair state | `AccountabilityDatabase.kt` |
+| `accountability/state/` | Second encrypted DB (schema v19): enrollments, chain, outbox, processed events, epochs, unpair state | `AccountabilityDatabase.kt` |
+| `account/` | Identity: anonymous → Google/email sign-in, account deletion callables and local-data teardown | `AuthCoordinator.kt`, `DeletionCoordinator.kt` |
+| `applock/` | App Lock: gate, authenticator, authorizer, status store (plan kept outside the repo) | `AppLockRootGate.kt`, `AppLockController.kt` |
+| `backup/` | Encrypted logical backup/restore, automatic backup worker, import guards | `AutomaticBackup.kt`, `BackupCrypto.kt` |
 | `streaks/` | Habits, dual-clock streak evaluation, milestones (alarms + catch-up), anomaly log | `HabitRepository.kt`, `StreakTimer.kt`, `MilestoneAlerter.kt` |
 | `recovery/` | Recovery sessions, techniques, crisis resources, risk windows, mirror events | `RecoverySessionRepository.kt` |
-| `data/db/` | Main encrypted DB (schema v21): entities, DAOs, store factory, migrations | `AppRulesStore.kt`, `AppRulesStoreFactory.kt` |
+| `data/db/` | Main encrypted DB (schema v36): entities, DAOs, store factory, migrations | `AppRulesStore.kt`, `AppRulesStoreFactory.kt` |
+| `domainintel/` | Category blocking (exact-list dataset after local rules), consent sync, partner inbox client, signed dataset updater | `CategorySync.kt`, `DatasetChain.kt` |
+| `update/` | Signed in-app update channel: check, verify, download, installer session, policy floor | `UpdateChecker.kt`, `UpdateInstaller.kt` |
 | `settings/` | Protection checks, Strict/Enhanced mode, setup state, widget settings | `ProtectionChecks.kt`, `StrictModeManager.kt` |
 | `widget/` | Glance widget, snapshot writer, action activities | `DesertDawnWidget.kt`, `ProtectionSnapshotWriter.kt` |
 | `insights/` | Seven-day local read model over the journals | `InsightsRepository.kt` |
@@ -56,7 +73,10 @@ Root (`app/src/main/java/com/example/myexodus/`):
 
 Server (`functions/`): Cloud Functions (gen 2) — pairing registration + attestation,
 mailbox relay + dispatch/retry/cleanup, SOS send/push/resume, heartbeat, DMS callables + deadline
-worker. Rules in `firestore.rules`, indexes in `firestore.indexes.json`.
+worker, and the Domain Intelligence callables (consent, category events, inbox, heartbeat,
+retention) plus the digest notify trigger/sweep. Rules in `firestore.rules`, indexes in
+`firestore.indexes.json`; the signed release channel and dataset metadata live in the separate
+public releases repository (see `app/docs/app-update-channel.md`).
 
 ---
 
@@ -74,7 +94,9 @@ Three independent paths, one decision engine:
    cold start whose splash window Path A defers and drops.
 3. **VPN — DNS sinkhole** (`vpn/DnsSinkholeVpnService.kt`). Blocks blocked hostnames at DNS and
    feeds observed domains to the metering engine. It is also the release-mode website enforcement
-   rail.
+   rail. Opt-in Domain Intelligence category blocking runs in the same resolver **after** local
+   rules: an exact-list match (compiled feed data, never a wildcard) becomes a category block,
+   and the site's domain never leaves the device (see `app/docs/domain-intelligence.md`).
 
 **Decision precedence is the contract** (`BlockDecisionEngine`, proven by the 84-cell matrix):
 ```

@@ -457,6 +457,11 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
     const auth = request.auth;
     if (!auth) throw new HttpsError('unauthenticated', 'anonymous sign-in required');
     await assertNotDeleting(db, auth.uid);
+    // Owner decision 2026-12-12: the reports page follows the hub's selected partner, so
+    // every section is scoped to one pairing. Absent = legacy all-pairings read.
+    const requestedPairId = typeof (request.data && request.data.pairId) === 'string'
+      ? request.data.pairId
+      : null;
     const requested = Number(request.data && request.data.limit);
     const limit = Number.isInteger(requested)
       ? Math.min(Math.max(requested, 1), INBOX_MAX_DIGESTS)
@@ -484,6 +489,7 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
     const relationshipByPairId = new Map();
     const relationships = [];
     for (const doc of pairsSnap.docs) {
+      if (requestedPairId && doc.id !== requestedPairId) continue;
       const data = doc.data();
       if (data.status !== 'active' || !Array.isArray(data.members) ||
           !data.members.includes(auth.uid)) continue;
@@ -492,6 +498,11 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
       const relationship = { pairId: doc.id, subjectUid };
       relationshipByPairId.set(doc.id, relationship);
       relationships.push(relationship);
+    }
+    // A scoped read names one pairing; if it is gone or no longer active the client must
+    // show "couldn't load", never an empty page that implies "nothing is shared".
+    if (requestedPairId && relationships.length === 0) {
+      throw new HttpsError('permission-denied', 'PAIRING_INACTIVE');
     }
 
     const digestSubjectUids = snap.docs.map((doc) => doc.get('subjectUid'));

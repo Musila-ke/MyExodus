@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -43,9 +46,32 @@ class CategoryReportsViewTest {
     private fun render(onLoad: suspend () -> PartnerInbox?) {
         compose.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                CategoryReportsView(onLoad = onLoad)
+                CategoryReportsView(pairId = "pair-a", onLoad = { onLoad() })
             }
         }
+    }
+
+    /** Owner decision 2026-12-12: switching partners with the page open refetches for the new
+     *  pair — the previous partner's report never survives under the new context line. */
+    @Test
+    fun partnerSwitch_refetchesTheReportForTheNewPair() {
+        val requested = mutableListOf<String>()
+        var pairId by mutableStateOf("pair-a")
+        compose.setContent {
+            CategoryReportsView(
+                pairId = pairId,
+                onLoad = {
+                    requested += it
+                    emptyInbox()
+                },
+            )
+        }
+        compose.waitUntil { requested.isNotEmpty() }
+        assertEquals(listOf("pair-a"), requested)
+
+        pairId = "pair-b"
+        compose.waitUntil { requested.size == 2 }
+        assertEquals(listOf("pair-a", "pair-b"), requested)
     }
 
     private fun emptyInbox() = PartnerInbox(digests = emptyList(), protectionStatus = emptyList())

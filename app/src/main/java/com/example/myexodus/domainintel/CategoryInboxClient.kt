@@ -110,8 +110,11 @@ object CategoryInboxClient {
         }
     }
 
-    suspend fun inbox(functions: FirebaseFunctions): PartnerInbox {
-        val reply = functions.getHttpsCallable("getCategoryInbox").call(emptyMap<String, Any>()).await()
+    /** Owner decision 2026-12-12: the page follows the hub's selected partner — [pairId]
+     *  scopes every section server-side to that one pairing; null keeps the legacy read. */
+    suspend fun inbox(functions: FirebaseFunctions, pairId: String? = null): PartnerInbox {
+        val request = if (pairId.isNullOrBlank()) emptyMap<String, Any>() else mapOf("pairId" to pairId)
+        val reply = functions.getHttpsCallable("getCategoryInbox").call(request).await()
         // A malformed reply must surface as a failed load ("couldn't load"), never as an
         // empty inbox — the page would otherwise claim "no reports" when it doesn't know.
         val data = reply.data as? Map<*, *> ?: error("malformed getCategoryInbox reply")

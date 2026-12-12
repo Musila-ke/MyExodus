@@ -206,8 +206,9 @@ fun AppShell(
      *  only. The client bounds callable traffic; null = no honest answer right now. */
     onLoadPartnerStatus: suspend (pairId: String) -> PartnerStatus? = { null },
     /** Plan §8.14: the Partner tab's server-authoritative category digests; fetched on
-     *  open, null = the fetch failed and the page offers a retry. */
-    onLoadCategoryReports: suspend () -> PartnerInbox? = { null },
+     *  open, null = the fetch failed and the page offers a retry. The pairId scopes the
+     *  read to the selected partner (owner decision 2026-12-12). */
+    onLoadCategoryReports: suspend (pairId: String?) -> PartnerInbox? = { null },
     /** §19.4 item 4: the production ceremony's seams; §19.5: the persisted user pick. */
     partnerSelection: PartnerSelection,
     ceremonyDeps: PairingCeremonyDeps,
