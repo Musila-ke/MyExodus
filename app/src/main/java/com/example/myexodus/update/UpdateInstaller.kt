@@ -46,7 +46,11 @@ internal class UpdateInstaller(private val context: Context) {
         params.setAppPackageName(context.packageName)
         params.setSize(attempt.apkSizeBytes)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+            // OTHER, not DOWNLOADED_FILE: on Android 13/14 AOSP re-restricts restricted
+            // settings (and thereby accessibility) on every install declaring LOCAL/DOWNLOADED
+            // source — owner-authorized 2026-12-12; the sideload gate still applies to the
+            // initial file install. Verify on device after any Android-version bump.
+            params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_OTHER)
             runCatching { params.setOriginatingUri(attempt.apkUrl.toUri()) }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

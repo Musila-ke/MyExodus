@@ -218,19 +218,72 @@ class PartnerPushParserTest {
     }
 
     @Test
-    fun sharingUpdateWake_carriesOnlyTheDirection_andTheOpaqueId() {
-        // Owner directive 2026-12-11: functions/category-inbox-logic.js buildSharingWakeData
-        // emits exactly { v, type, id, change } — no category, count, or uid (AR-07).
+    fun sharingUpdateWake_legacyPayload_carriesDirectionAndOpaqueIdOnly() {
+        // Pre-2026-12-12 payloads have no scope: keep the event and render the generic copy.
         assertEquals(
-            PartnerPushWake.SharingUpdate(MESSAGE_ID, true),
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, true, null, emptyList()),
             PartnerPushParser.parse(
                 mapOf("v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID, "change" to "ON"),
             ),
         )
         assertEquals(
-            PartnerPushWake.SharingUpdate(MESSAGE_ID, false),
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, false, null, emptyList()),
             PartnerPushParser.parse(
                 mapOf("v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID, "change" to "OFF"),
+            ),
+        )
+    }
+
+    @Test
+    fun sharingUpdateWake_parsesScopeAndCategoryIds() {
+        // Owner directive 2026-12-12: {scope, categoryIds} name what changed; ids are a
+        // comma-joined string because FCM data values are strings.
+        assertEquals(
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, true, PartnerPushParser.SCOPE_CATEGORY, listOf(2)),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID,
+                    "change" to "ON", "scope" to "CATEGORY", "categoryIds" to "2",
+                ),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, false, PartnerPushParser.SCOPE_CATEGORY, listOf(1, 3)),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID,
+                    "change" to "OFF", "scope" to "CATEGORY", "categoryIds" to "1,3",
+                ),
+            ),
+        )
+        // Protection scope ignores any stray ids.
+        assertEquals(
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, true, PartnerPushParser.SCOPE_PROTECTION, emptyList()),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID,
+                    "change" to "ON", "scope" to "PROTECTION", "categoryIds" to "2",
+                ),
+            ),
+        )
+        // An unknown scope keeps the event but falls back to the generic copy.
+        assertEquals(
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, true, null, emptyList()),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID,
+                    "change" to "ON", "scope" to "COUNT", "categoryIds" to "2",
+                ),
+            ),
+        )
+        // Malformed ids are dropped, never repaired into someone else's category.
+        assertEquals(
+            PartnerPushWake.SharingUpdate(MESSAGE_ID, true, PartnerPushParser.SCOPE_CATEGORY, listOf(2)),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID,
+                    "change" to "ON", "scope" to "CATEGORY", "categoryIds" to " 2,abc,-1,",
+                ),
             ),
         )
     }

@@ -118,11 +118,18 @@ class PartnerMessagingService : FirebaseMessagingService() {
                 PartnerNotifications.notifyCategoryReport(this, wake.notificationId)
             }
             // Owner directive 2026-12-11: a partner flipped a share toggle — the event
-            // itself must reach this phone now, so it is rendered here (generic, named-free
-            // copy; the reports page fetches the detail).
+            // itself must reach this phone now, so it is rendered here. Owner directive
+            // 2026-12-12: the copy names the changed scope/category; the reports page still
+            // fetches the authoritative detail on tap.
             is PartnerPushWake.SharingUpdate -> {
                 Log.i(TAG, "sharing update wake")
-                PartnerNotifications.notifySharingUpdate(this, wake.notificationId, wake.active)
+                PartnerNotifications.notifySharingUpdate(
+                    this,
+                    wake.notificationId,
+                    wake.active,
+                    wake.scope,
+                    wake.categoryIds,
+                )
             }
             PartnerPushWake.Ignored ->
                 Log.i(TAG, "ignoring unrecognized push (from ${message.from})")

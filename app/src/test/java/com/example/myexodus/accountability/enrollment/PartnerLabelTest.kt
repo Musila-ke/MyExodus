@@ -13,16 +13,16 @@ class PartnerLabelTest {
         assertNull(PartnerLabel.sanitize(null))
         assertNull(PartnerLabel.sanitize(""))
         assertNull(PartnerLabel.sanitize("   "))
-        assertNull(PartnerLabel.sanitize(" ‮ ")) // a bidi override alone is not a name
+        assertNull(PartnerLabel.sanitize(" \u202E ")) // a bidi override alone is not a name
     }
 
     @Test
     fun controlAndFormatCharacters_areDropped_notDisplayed() {
         // U+202E (RIGHT-TO-LEFT OVERRIDE) reorders rendered text — the classic spoofing vector
         // for a name shown in someone else's switcher. Non-whitespace controls go the same way.
-        assertEquals("AnaMaria", PartnerLabel.sanitize("Ana‮Maria"))
+        assertEquals("AnaMaria", PartnerLabel.sanitize("Ana\u202EMaria"))
         assertEquals("ab", PartnerLabel.sanitize("a\u0000b")) // NUL is not whitespace: dropped
-        assertEquals("Ana", PartnerLabel.sanitize("A‏n⁦a⁩"))
+        assertEquals("Ana", PartnerLabel.sanitize("A\u200Fn\u2066a\u2069"))
     }
 
     @Test

@@ -94,6 +94,14 @@ internal object ProtectionHeartbeat {
             .edit { if (challenge == null) remove(KEY_CHALLENGE) else putString(KEY_CHALLENGE, challenge) }
     }
 
+    /** The server's consent gate is terminal until the user consents again: retrying it made a
+     *  rejection storm in production (2026-12-12, 14 rejections over one revoked half-hour). */
+    fun isTerminalConsentRejection(
+        code: FirebaseFunctionsException.Code,
+        message: String?,
+    ): Boolean = code == FirebaseFunctionsException.Code.PERMISSION_DENIED &&
+        message == "CONSENT_REQUIRED"
+
     /** Returns true when the server accepted the beat (rate-limited beats are not accepted
      *  but are not errors either — the previous receipt remains liveness). */
     suspend fun submit(

@@ -3,12 +3,14 @@
 *Status: PARTIAL per plan, one gap left. Enforcement engine, consent path, partner backend,
 production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
 with the remote kill switch are implemented; the backend is deployed (us-central1) and
-device-verified; v63/1.1.61 published (artifact-v63, policy-000035 latest, 2026-12-12: anonymous
+device-verified; v64/1.1.62 published (artifact-v64, policy-000036 latest, 2026-12-12: anonymous
 download byte-exact, envelope byte-identical to the signed local copy, the four dataset metadata
-assets re-attached and byte-identical via latest; v62/1.1.60 and policy-000034 were the prior
-publication). v63 adds the share-toggle partner notifications: a category or protection-status
-consent change wakes only the active partner with a generic category-free wake, and the reports
-page shows the live sharing state and the recent changes (ADR #332). Since v59 the
+assets re-attached and byte-identical via latest; v63/1.1.61 and policy-000035 were the prior
+publication — its artifact is channel-less, so v64 is the first install that can self-check
+again). v64 adds the share-toggle partner notifications with named copy: a category or
+protection-status consent change wakes only the active partner, the wake carries scope and
+taxonomy ids (no names, counts or uid), and the reports page shows the live sharing state and
+the recent changes (ADR #332). Since v59 the
 app bundles the compiled production dataset (`domain_dataset_2.db`, 645,773 rows, sequence 2,
 CC-BY-SA-4.0) and upgrades an existing activation on a higher sequence. The signed dataset
 channel is live: release `dataset-v2` (prerelease) plus `policy-000032` (latest) carrying
@@ -117,9 +119,10 @@ sharing state and the recent sharing changes, filtered to live pairs), `deleteMy
 `submitProtectionHeartbeat` (FR-17: consent check,
 registered-installation check, server-stamped receipt time, challenge/echo with a 75-minute
 self-heal and a 5 s minimum accept interval) — callables; `categoryNotifyTrigger`
-(onDocumentCreated) + `categoryNotifySweep` (every 5 min, retry) carry the generic FCM wake
-(`{v,type,id}` for digests, `{v,type,id,change}` for sharing updates — no category names,
-counts or subject names on the lock screen; the wake only points at the inbox);
+(onDocumentCreated) + `categoryNotifySweep` (every 5 min, retry) carry the FCM wake
+(`{v,type,id}` for digests; `{v,type,id,change,scope,categoryIds?}` for sharing updates since
+the owner directive 2026-12-12 — taxonomy ids only, never names/counts/subject names; the app
+renders the category label locally, including on the lock screen by explicit owner override);
 `categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day server retention.
 Collections are Admin-SDK-only per `firestore.rules`: `categoryDeviceEvents`,
 `categoryDailyAggregates`, `categoryConsentAudit`, `categorySharingConsent`,
@@ -127,8 +130,10 @@ Collections are Admin-SDK-only per `firestore.rules`: `categoryDeviceEvents`,
 (indexes in `firestore.indexes.json`; sharing events index partnerUid+atMs).
 Sharing wakes revalidate the pairing is still active at dispatch (a removed partner never
 hears a post-split change); wake vocabulary mirrors the client parser:
-`PARTNER_SHARING_UPDATE` carries `change` ON/OFF, and the partner app renders the short
-generic copy and fetches the detail over the authenticated inbox callable.
+`PARTNER_SHARING_UPDATE` carries `change` ON/OFF plus `scope` CATEGORY|PROTECTION and, for
+CATEGORY, the comma-joined taxonomy ids — the partner app renders the local category label
+and fetches the detail over the authenticated inbox callable. Legacy payloads without
+specifics keep the generic copy.
 Logic lives in `functions/category-inbox-logic.js` (16 `node --test` cases),
 `functions/category-inbox.js`, and for FR-17 `functions/protection-heartbeat-logic.js`
 (9 `node --test` cases) + `functions/protection-heartbeat.js`. Deployed source was proven
@@ -170,8 +175,11 @@ strings `partner_protection_*`). Wire/logic contract: `functions/test/protection
   carries categoryId, taxonomy/schema versions, utcDate, counts, timestamps, policy/dataset
   generations, appVersion. Verified by the payload shape (`CategoryInboxClient.wireEvent`) and
   the backend sources (grep: no host/domain fields).
-- Category names never appear in notifications; the FCM payload is a generic wake marker; the
-  inbox callable is the only place category detail is returned.
+- FCM payloads never carry category names, counts or subject names. Digest wakes are a
+  generic marker (`{v,type,id}`); sharing wakes carry taxonomy ids and the receiving app
+  renders the label locally. Owner override 2026-12-12: the share-toggle notification may show
+  that label on the lock screen ("Adult content sharing turned on"); the digest notification
+  stays generic, and the inbox callable remains the only place counts and detail are returned.
 - Every partner-visible row is labelled device-reported blocked DNS requests, never intent.
 - Diagnostics are a closed vocabulary (`DiagnosticsRecorder`), sanitized, 30-day local ledger;
   no category values in `domain_intel` diagnostics (counts and codes only).

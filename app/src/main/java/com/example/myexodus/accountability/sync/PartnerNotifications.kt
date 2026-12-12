@@ -34,6 +34,7 @@ import com.example.myexodus.ui.partner.parseActivityText
 import com.example.myexodus.ui.partner.shortKeyId
 import com.example.myexodus.ui.recovery.outcomeLabel
 import com.example.myexodus.ui.recovery.techniqueTitle
+import com.example.myexodus.ui.settings.categoryNameRes
 import java.text.DateFormat
 import java.util.Date
 
@@ -693,11 +694,31 @@ object PartnerNotifications {
         )
 
     /** Owner directive 2026-12-11: a partner flipped a share toggle and the wake is the event
-     *  itself (not a mailbox item), so it renders here. The copy is short by owner request,
-     *  generic and category-free (AR-07), and identical on the lockscreen by construction. The
-     *  tap opens the reports page, which fetches the server-authoritative detail — current
-     *  sharing state and the recent changes list. */
-    fun notifySharingUpdate(context: Context, notificationId: String, active: Boolean) =
+     *  itself (not a mailbox item), so it renders here. Owner directive 2026-12-12: the copy
+     *  names what changed — the category label(s) or "protection status" — and, by owner
+     *  override of AR-07, the same specific copy is the lockscreen version (the payload only
+     *  ever carried taxonomy ids; names never leave the payload). Without specifics the
+     *  generic copy stays. The tap opens the reports page, which fetches the
+     *  server-authoritative detail. */
+    fun notifySharingUpdate(
+        context: Context,
+        notificationId: String,
+        active: Boolean,
+        scope: String? = null,
+        categoryIds: List<Int> = emptyList(),
+    ) {
+        val specific = when {
+            scope == PartnerPushParser.SCOPE_PROTECTION -> context.getString(
+                if (active) R.string.partner_sharing_update_protection_on
+                else R.string.partner_sharing_update_protection_off,
+            )
+            scope == PartnerPushParser.SCOPE_CATEGORY && categoryIds.isNotEmpty() -> context.getString(
+                if (active) R.string.partner_sharing_update_category_on
+                else R.string.partner_sharing_update_category_off,
+                categoryIds.joinToString(", ") { context.getString(categoryNameRes(it)) },
+            )
+            else -> null
+        }
         post(
             context,
             CHANNEL_ACCOUNTABILITY_EVENTS,
@@ -707,9 +728,12 @@ object PartnerNotifications {
             R.string.partner_sharing_update_title,
             if (active) R.string.partner_sharing_update_text_on
             else R.string.partner_sharing_update_text_off,
+            namedText = specific,
+            publicText = specific,
             tag = partnerTag("sharing-update", notificationId),
             openPartnerView = VIEW_REPORTS,
         )
+    }
 
     /** SOS §8.17/FR-20: the FCM receipt posts immediately, the Step 7 channel, and the fixed
      *  FR-19 tag so a follow-up nudge replaces the tray entry (one replaceable entry by
@@ -782,6 +806,7 @@ object PartnerNotifications {
         textRes: Int,
         namedTitle: String? = null,
         namedText: String? = null,
+        publicText: String? = null,
         tag: String? = null,
         pushNudgeId: String? = null,
         openPlanId: String? = null,
@@ -851,7 +876,9 @@ object PartnerNotifications {
         // rather than hiding the notification entirely. The unlocked content may name the
         // partner (owner ruling 2026-09-29) and carry a motivational message's body (owner
         // feedback 2026-10-01) — neither ever reaches the public version, which is built from
-        // the generic resources alone.
+        // the generic resources alone. publicText is the one deliberate exception (owner
+        // override 2026-12-12: a share-toggle update names its category label on lockscreen);
+        // callers pass it only when the payload itself carried no content.
         val title = namedTitle ?: context.getString(titleRes)
         val text = namedText ?: context.getString(textRes)
         val notification = NotificationCompat.Builder(context, channelId)
@@ -865,7 +892,7 @@ object PartnerNotifications {
                 NotificationCompat.Builder(context, channelId)
                     .setSmallIcon(R.mipmap.ic_launcher)
                     .setContentTitle(context.getString(titleRes))
-                    .setContentText(context.getString(textRes))
+                    .setContentText(publicText ?: context.getString(textRes))
                     .build(),
             )
             .setContentIntent(openApp)

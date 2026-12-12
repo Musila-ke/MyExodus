@@ -199,7 +199,7 @@ private const val VIEW_CEREMONY_JOIN = "ceremony-join"
  * Escalation is reserved: [CALM] is the default, [NOTICE] is "this changed", [ALERT] is "this
  * can't be trusted".
  */
-private enum class CardTone { CALM, NOTICE, ALERT }
+internal enum class CardTone { CALM, NOTICE, ALERT }
 
 @Composable
 private fun CardTone.container(): Color = when (this) {
@@ -217,7 +217,7 @@ private fun CardTone.onContainer(): Color = when (this) {
 
 /** The one card shape on this tab, so every card is the same object with a different tone. */
 @Composable
-private fun PartnerSurface(
+internal fun PartnerSurface(
     tone: CardTone = CardTone.CALM,
     spacing: Dp = 8.dp,
     content: @Composable ColumnScope.() -> Unit,

@@ -578,14 +578,18 @@ class PartnerNotificationsTest {
         )
     }
 
-    /** Owner directive 2026-12-11: a partner flipped a share toggle. The copy is generic and
-     *  short (no category, count or person — AR-07), the tap opens the reports page that
-     *  fetches the detail, and a wake redelivery replaces instead of stacking. */
+    /** Owner directive 2026-12-11: a partner flipped a share toggle. Owner directive
+     *  2026-12-12: the copy names the changed category (rendered locally from taxonomy ids)
+     *  or protection status, on the lockscreen too. The tap opens the reports page, and a
+     *  wake redelivery replaces instead of stacking. */
     @Test
-    fun sharingUpdate_postsGenericTappableCopy_andRedeliveryReplaces() {
+    fun sharingUpdate_namesTheChange_andRedeliveryReplaces() {
         shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
-        PartnerNotifications.notifySharingUpdate(context, NOTIFICATION_ID, active = true)
+        PartnerNotifications.notifySharingUpdate(
+            context, NOTIFICATION_ID, active = true,
+            scope = PartnerPushParser.SCOPE_CATEGORY, categoryIds = listOf(2),
+        )
         val onPosted = manager.activeNotifications.single()
         assertEquals(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS, onPosted.notification.channelId)
         assertEquals(PartnerNotifications.NOTIF_SHARING_UPDATE, onPosted.id)
@@ -594,32 +598,66 @@ class PartnerNotificationsTest {
             context.getString(R.string.partner_sharing_update_title),
             onPosted.notification.extras.getString(Notification.EXTRA_TITLE),
         )
-        assertEquals(
-            context.getString(R.string.partner_sharing_update_text_on),
-            onPosted.notification.extras.getString(Notification.EXTRA_TEXT),
+        val adultOn = context.getString(
+            R.string.partner_sharing_update_category_on,
+            context.getString(R.string.category_name_adult),
         )
+        assertEquals(adultOn, onPosted.notification.extras.getString(Notification.EXTRA_TEXT))
         val tap = shadowOf(onPosted.notification.contentIntent).savedIntent
         assertEquals(MainActivity.TAB_PARTNER, tap.getStringExtra(MainActivity.EXTRA_START_TAB))
         assertEquals(VIEW_REPORTS, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
         assertEquals(Notification.VISIBILITY_PRIVATE, onPosted.notification.visibility)
         assertEquals(
-            "the lockscreen keeps the same generic copy (FR-13 by construction)",
-            context.getString(R.string.partner_sharing_update_text_on),
+            "owner override 2026-12-12: the named copy is the lockscreen version",
+            adultOn,
             onPosted.notification.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
         )
 
-        PartnerNotifications.notifySharingUpdate(context, NOTIFICATION_ID, active = true)
+        PartnerNotifications.notifySharingUpdate(
+            context, NOTIFICATION_ID, active = true,
+            scope = PartnerPushParser.SCOPE_CATEGORY, categoryIds = listOf(2),
+        )
         assertEquals("a redelivery replaces, never stacks", 1, manager.activeNotifications.size)
 
-        PartnerNotifications.notifySharingUpdate(context, "second-event-id", active = false)
+        PartnerNotifications.notifySharingUpdate(
+            context, "second-event-id", active = false,
+            scope = PartnerPushParser.SCOPE_PROTECTION,
+        )
         assertEquals("a different change keeps its own entry", 2, manager.activeNotifications.size)
         val off = manager.activeNotifications.first {
             it.tag == PartnerNotifications.partnerTag("sharing-update", "second-event-id")
         }.notification
         assertEquals(
-            context.getString(R.string.partner_sharing_update_text_off),
+            context.getString(R.string.partner_sharing_update_protection_off),
             off.extras.getString(Notification.EXTRA_TEXT),
         )
+    }
+
+    @Test
+    fun sharingUpdate_withoutSpecifics_keepsTheGenericCopy() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        // Legacy payload (no scope) and a category scope with no usable ids both fall back.
+        val cases = listOf<Triple<String?, List<Int>, Int>>(
+            Triple(null, emptyList(), R.string.partner_sharing_update_text_on),
+            Triple(PartnerPushParser.SCOPE_CATEGORY, emptyList(), R.string.partner_sharing_update_text_on),
+        )
+        for ((index, wake) in cases.withIndex()) {
+            PartnerNotifications.notifySharingUpdate(
+                context, "event-$index", active = true, scope = wake.first, categoryIds = wake.second,
+            )
+            val posted = manager.activeNotifications.first {
+                it.tag == PartnerNotifications.partnerTag("sharing-update", "event-$index")
+            }.notification
+            assertEquals(
+                context.getString(wake.third),
+                posted.extras.getString(Notification.EXTRA_TEXT),
+            )
+            assertEquals(
+                context.getString(wake.third),
+                posted.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+            )
+        }
     }
 
     @Test

@@ -216,17 +216,25 @@ function buildCategoryWakeData(notificationId) {
 }
 
 /**
- * Owner directive 2026-12-11: a consent-change wake. Generic marker, opaque id and the on/off
- * direction only — never a category name, count or uid (AR-07). The detail lives in the
- * partner inbox, fetched over the authenticated callable.
+ * Owner directive 2026-12-11: a consent-change wake. Owner directive 2026-12-12: the wake
+ * names what changed — `scope` CATEGORY or PROTECTION and, for CATEGORY, the stable taxonomy
+ * ids as a comma-joined string (FCM data values must be strings). Still no category *names*,
+ * counts or uid in the payload: the receiving app renders the label from its own taxonomy.
+ * Owner override 2026-12-12 (AR-07): that label may appear on the lock screen; the generic
+ * on/off copy stays as the fallback when the payload carries no specifics.
  */
-function buildSharingWakeData(notificationId, active) {
-  return {
+function buildSharingWakeData(notificationId, active, scope, categoryIds) {
+  const protection = scope === 'PROTECTION';
+  const data = {
     v: '1',
     type: 'PARTNER_SHARING_UPDATE',
     id: notificationId,
     change: active ? 'ON' : 'OFF',
+    scope: protection ? 'PROTECTION' : 'CATEGORY',
   };
+  const ids = (Array.isArray(categoryIds) ? categoryIds : []).filter(Number.isInteger);
+  if (!protection && ids.length > 0) data.categoryIds = ids.join(',');
+  return data;
 }
 
 module.exports = {

@@ -32,10 +32,17 @@ internal sealed interface PartnerPushWake {
      *  same tray entry — duplicate pushes never create duplicate visible reports. */
     data class CategoryReport(val notificationId: String) : PartnerPushWake
 
-    /** Owner directive 2026-12-11: a partner flipped a share toggle. Opaque id + on/off
-     *  direction only — the reports page fetches what changed over the authenticated
-     *  callable (AR-07: no category names on the lock screen). */
-    data class SharingUpdate(val notificationId: String, val active: Boolean) : PartnerPushWake
+    /** Owner directive 2026-12-11: a partner flipped a share toggle. Owner directive
+     *  2026-12-12: the wake names what changed — [scope] is CATEGORY or PROTECTION and, for
+     *  CATEGORY, [categoryIds] carries the stable taxonomy ids (never names; the label
+     *  renders locally from CategoryTaxonomy). Null scope or empty ids is an older payload
+     *  and keeps the generic copy. */
+    data class SharingUpdate(
+        val notificationId: String,
+        val active: Boolean,
+        val scope: String? = null,
+        val categoryIds: List<Int> = emptyList(),
+    ) : PartnerPushWake
 
     /** Not ours, an unknown schema version, or a malformed id. */
     object Ignored : PartnerPushWake
@@ -69,12 +76,20 @@ internal object PartnerPushParser {
      *  nothing else. */
     const val TYPE_PARTNER_CATEGORY_DIGEST = "PARTNER_CATEGORY_DIGEST"
 
-    /** Owner directive 2026-12-11: functions/category-inbox-logic.js buildSharingWakeData —
-     *  `{v, type, id, change}` with change ON/OFF and nothing else. */
+    /** Owner directive 2026-12-12: functions/category-inbox-logic.js buildSharingWakeData —
+     *  `{v, type, id, change, scope, categoryIds?}`; ids are a comma-joined string because
+     *  FCM data values are strings. No names, counts or uid ride the payload. */
     const val TYPE_PARTNER_SHARING_UPDATE = "PARTNER_SHARING_UPDATE"
     const val KEY_CHANGE = "change"
+    const val KEY_SCOPE = "scope"
+    const val KEY_CATEGORY_IDS = "categoryIds"
+    const val SCOPE_CATEGORY = "CATEGORY"
+    const val SCOPE_PROTECTION = "PROTECTION"
     private const val CHANGE_ON = "ON"
     private const val CHANGE_OFF = "OFF"
+
+    /** The taxonomy is six ids; anything beyond a bounded list is not ours. */
+    private const val MAX_SHARING_CATEGORY_IDS = 8
 
     /** The notice types `functions/dms-processor.js` dispatches — the app picks the copy. */
     const val NOTICE_AVAILABILITY_6H = "AVAILABILITY_6H"
@@ -141,7 +156,18 @@ internal object PartnerPushParser {
                     else -> return PartnerPushWake.Ignored
                 }
                 if (id != null && MESSAGE_ID.matches(id)) {
-                    PartnerPushWake.SharingUpdate(id, active)
+                    // An unknown scope is an older or newer schema: keep the event and fall
+                    // back to the generic copy rather than guessing what changed.
+                    val scope = data[KEY_SCOPE]?.takeIf { it == SCOPE_CATEGORY || it == SCOPE_PROTECTION }
+                    val ids = if (scope == SCOPE_CATEGORY) {
+                        data[KEY_CATEGORY_IDS].orEmpty()
+                            .split(',')
+                            .mapNotNull { it.trim().toIntOrNull()?.takeIf { n -> n > 0 } }
+                            .take(MAX_SHARING_CATEGORY_IDS)
+                    } else {
+                        emptyList()
+                    }
+                    PartnerPushWake.SharingUpdate(id, active, scope, ids)
                 } else {
                     PartnerPushWake.Ignored
                 }

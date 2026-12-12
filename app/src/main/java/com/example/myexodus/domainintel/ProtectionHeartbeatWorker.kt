@@ -46,6 +46,17 @@ class ProtectionHeartbeatWorker @AssistedInject constructor(
         Result.retry()
     } catch (e: CancellationException) {
         throw e
+    } catch (e: com.google.firebase.functions.FirebaseFunctionsException) {
+        // Consent revoked server-side is terminal: the next pass re-reads the consent gate.
+        // Retrying it here only produced a rejection storm (live incident 2026-12-12).
+        if (ProtectionHeartbeat.isTerminalConsentRejection(e.code, e.message)) {
+            Log.i(TAG, "heartbeat skipped: server reports no protection-sharing consent")
+            Result.success()
+        } else {
+            Log.w(TAG, "heartbeat failed: ${e.javaClass.simpleName}")
+            diagnostics.record(DiagnosticArea.DOMAIN_INTEL, "heartbeat_failed", e.javaClass.simpleName)
+            Result.retry()
+        }
     } catch (e: Exception) {
         // Transport/auth failure: the server's 75-minute window degrades the partner-visible
         // status to unknown, which is the designed failure mode. Never log payload content.

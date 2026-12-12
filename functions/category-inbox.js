@@ -672,8 +672,9 @@ function defaultSend() {
 /**
  * Digest rows revalidate pairing + live consent immediately before dispatch (§4.11/§8.13);
  * sharing rows (owner directive 2026-12-11) check the pairing only — the event IS the consent
- * change. Either way the generic wake goes to each usable partner installation, and nothing
- * here logs or transmits category ids.
+ * change. Either way the wake goes to each usable partner installation. Since the owner
+ * directive 2026-12-12 a sharing wake carries its opaque taxonomy ids (never names, counts or
+ * uid); nothing here logs them.
  */
 async function dispatchOutboxEntry({ db, digestId, send, at }) {
   const outboxRef = db.doc(`categoryNotifyOutbox/${digestId}`);
@@ -741,10 +742,16 @@ async function dispatchSharingEntry({ db, outboxRef, outbox, send, at }) {
     await outboxRef.set({ status: 'CANCELLED', cancelReason, updatedAtMs: at }, { merge: true });
     return { status: 'CANCELLED' };
   }
+  const kind = String(eventSnap.get('kind') || '');
   return sendWakeToPartner({
     db,
     partnerUid: eventSnap.get('partnerUid'),
-    wakeData: buildSharingWakeData(outbox.notificationId, outbox.change === 'ON'),
+    wakeData: buildSharingWakeData(
+      outbox.notificationId,
+      outbox.change === 'ON',
+      kind.startsWith('PROTECTION_') ? 'PROTECTION' : 'CATEGORY',
+      eventSnap.get('categoryIds'),
+    ),
     send,
     at,
     outboxRef,

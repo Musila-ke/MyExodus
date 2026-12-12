@@ -72,7 +72,7 @@ class EnrollmentPayloadTest {
      */
     @Test
     fun hostileLabel_fromTheWire_isSanitizedOnDecode() {
-        val rawRlo = "Ana‮Maria"
+        val rawRlo = "Ana\u202EMaria"
         val decoded = decodeEnrollmentPayload(
             encodeEnrollmentPayload(payload().copy(label = rawRlo)),
         )

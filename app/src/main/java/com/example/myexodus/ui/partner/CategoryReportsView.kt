@@ -1,40 +1,52 @@
 package com.example.myexodus.ui.partner
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.myexodus.R
+import com.example.myexodus.domainintel.CategoryCount
 import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.domainintel.PartnerInbox
 import com.example.myexodus.domainintel.PartnerProtectionStatus
 import com.example.myexodus.domainintel.PartnerSharingEvent
 import com.example.myexodus.domainintel.PartnerSharingState
+import com.example.myexodus.ui.PillTone
+import com.example.myexodus.ui.StatusPill
+import com.example.myexodus.ui.relativeTimeText
 import com.example.myexodus.ui.settings.categoryNameRes
-import java.text.DateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Date
 
 /**
  * Plan §8.14/AR-08: the partner's view of the server-authoritative category digests. Fetched
@@ -51,6 +63,13 @@ import java.util.Date
  *
  * Owner directive 2026-12-11: the reply also carries the live sharing state and the recent
  * toggle changes, so flipping a toggle off is visible feedback to the partner, not silence.
+ *
+ * Layout redesigned 2026-12-12 (owner: "the ui is super ugly", cognitive overload). The page
+ * reads in the order the questions are asked — what is shared right now, what changed, then
+ * the newest day's report as a hero with proportional bars; older days compress to one card.
+ * Long lists disclose on demand (four rows, then a Show-all toggle). The host already pads
+ * the page, so this view adds none; type scales through the theme, chips wrap, and every bar
+ * carries its number beside it (never color alone).
  */
 @Composable
 internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
@@ -71,27 +90,20 @@ internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
     // Scrolls with the hub's own scroller; a nested verticalScroll here crashed with an
     // infinite-height constraint (2026-12-11).
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when {
-            loading -> Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(modifier = Modifier.padding(4.dp))
+            loading -> LoadingSkeleton()
+            failed -> PartnerSurface(tone = CardTone.ALERT) {
                 Text(
-                    stringResource(R.string.partner_reports_loading),
+                    stringResource(R.string.partner_reports_error_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    stringResource(R.string.partner_reports_error_body),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-            }
-            failed -> ReportCard(
-                title = stringResource(R.string.partner_reports_error_title),
-                body = stringResource(R.string.partner_reports_error_body),
-            ) {
                 Button(onClick = { attempt++ }) {
                     Text(stringResource(R.string.partner_reports_retry))
                 }
@@ -101,16 +113,59 @@ internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
                 inbox.protectionStatus.forEach { status -> ProtectionCard(status) }
                 if (inbox.sharingEvents.isNotEmpty()) SharingUpdatesCard(inbox.sharingEvents)
                 if (inbox.digests.isEmpty()) {
-                    ReportCard(
-                        title = stringResource(R.string.partner_reports_empty_title),
-                        body = stringResource(R.string.partner_reports_empty_body),
-                    )
+                    PartnerSurface(spacing = 8.dp) {
+                        Text(
+                            stringResource(R.string.partner_reports_empty_title),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            stringResource(R.string.partner_reports_empty_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 } else {
-                    inbox.digests.forEach { digest -> DigestCard(digest) }
+                    DigestHero(inbox.digests.first())
+                    if (inbox.digests.size > 1) EarlierDigests(inbox.digests.drop(1))
+                    Text(
+                        stringResource(R.string.partner_reports_source_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
     }
+}
+
+/** Static skeleton shaped like the loaded page — no spinner, no shimmer (reduced motion). */
+@Composable
+private fun LoadingSkeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(2) {
+            PartnerSurface(spacing = 12.dp) {
+                SkeletonBar(widthFraction = 0.45f, heightDp = 18)
+                SkeletonBar(widthFraction = 0.9f, heightDp = 14)
+                SkeletonBar(widthFraction = 0.6f, heightDp = 14)
+            }
+        }
+        Text(
+            stringResource(R.string.partner_reports_loading),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SkeletonBar(widthFraction: Float, heightDp: Int) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(widthFraction)
+            .height(heightDp.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    )
 }
 
 /** Owner directive 2026-12-11: what is shared right now, so a toggle-off is never inferred
@@ -118,55 +173,103 @@ internal fun CategoryReportsView(onLoad: suspend () -> PartnerInbox?) {
  *  inbox, never a notification. */
 @Composable
 private fun SharingCard(state: PartnerSharingState) {
-    val categories = if (state.categories.isEmpty()) {
-        stringResource(R.string.partner_reports_sharing_categories_none)
-    } else {
-        stringResource(
-            R.string.partner_reports_sharing_categories,
-            state.categories.map { stringResource(categoryNameRes(it)) }.joinToString(", "),
+    PartnerSurface(spacing = 12.dp) {
+        Text(
+            stringResource(R.string.partner_reports_sharing_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (state.categories.isEmpty()) {
+            Text(
+                stringResource(R.string.partner_reports_sharing_categories_none),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                state.categories.forEach { id -> CategoryChip(id) }
+            }
+        }
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.partner_reports_protection_sharing_row),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            StatusPill(
+                text = stringResource(
+                    if (state.protectionSharing) R.string.partner_reports_shared
+                    else R.string.partner_reports_not_shared,
+                ),
+                tone = if (state.protectionSharing) PillTone.POSITIVE else PillTone.QUIET,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryChip(id: Int) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Text(
+            stringResource(categoryNameRes(id)),
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
         )
     }
-    val protection = stringResource(
-        if (state.protectionSharing) R.string.partner_reports_sharing_protection_on
-        else R.string.partner_reports_sharing_protection_off,
-    )
-    ReportCard(
-        title = stringResource(R.string.partner_reports_sharing_title),
-        body = "$categories\n$protection",
-    )
 }
 
 /** Owner directive 2026-12-11: the recorded toggle changes the wakes alerted. An unknown
- *  kind renders nothing — the server vocabulary is closed and this build never guesses. */
+ *  kind renders nothing — the server vocabulary is closed and this build never guesses.
+ *  Four newest by default; the rest sit behind one toggle instead of stretching the page. */
 @Composable
 private fun SharingUpdatesCard(events: List<PartnerSharingEvent>) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                stringResource(R.string.partner_reports_updates_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            events.forEach { event ->
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val visible = if (showAll) events else events.take(UPDATE_PREVIEW_COUNT)
+    PartnerSurface(spacing = 12.dp) {
+        Text(
+            stringResource(R.string.partner_reports_updates_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            visible.forEach { event ->
                 shareEventLabel(event)?.let { label ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        Text(label, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            eventTime(event.atMs),
+                            label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            relativeTimeText(LocalPartnerNowMillis.current, event.atMs),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
                         )
                     }
                 }
+            }
+        }
+        if (events.size > UPDATE_PREVIEW_COUNT) {
+            TextButton(onClick = { showAll = !showAll }) {
+                Text(
+                    if (showAll) stringResource(R.string.partner_reports_show_fewer)
+                    else pluralStringResource(R.plurals.partner_reports_show_all_changes, events.size, events.size),
+                )
             }
         }
     }
@@ -184,86 +287,188 @@ private fun shareEventLabel(event: PartnerSharingEvent): String? {
     }
 }
 
-private fun eventTime(atMs: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(atMs))
-
 /** §4.12: the consented protection reading as the server computed it on read. The unknown
  *  sentence is fixed by the plan — silence must never read as deliberate disabling. */
 @Composable
 private fun ProtectionCard(status: PartnerProtectionStatus) {
-    val body = when (status.state) {
-        "ACTIVE" -> stringResource(R.string.partner_protection_active)
-        "DEGRADED" -> stringResource(R.string.partner_protection_degraded)
-        "STOPPED" -> stringResource(R.string.partner_protection_stopped)
-        "DISABLED" -> stringResource(R.string.partner_protection_disabled)
-        else -> stringResource(R.string.partner_protection_unknown)
+    val (bodyRes, pillRes, tone) = when (status.state) {
+        "ACTIVE" -> Triple(R.string.partner_protection_active, R.string.partner_reports_state_on, PillTone.POSITIVE)
+        "DEGRADED" -> Triple(R.string.partner_protection_degraded, R.string.partner_reports_state_limited, PillTone.NEGATIVE)
+        "STOPPED" -> Triple(R.string.partner_protection_stopped, R.string.partner_reports_state_off, PillTone.QUIET)
+        "DISABLED" -> Triple(R.string.partner_protection_disabled, R.string.partner_reports_state_off, PillTone.QUIET)
+        else -> Triple(R.string.partner_protection_unknown, R.string.partner_reports_state_unknown, PillTone.QUIET)
     }
-    ReportCard(title = stringResource(R.string.partner_protection_title), body = body)
+    PartnerSurface(spacing = 8.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.partner_protection_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            StatusPill(text = stringResource(pillRes), tone = tone)
+        }
+        Text(stringResource(bodyRes), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
+/** The newest day leads with its total and one proportional bar per category; the number and
+ *  the bar always travel together, so nothing is encoded by color or length alone. */
 @Composable
-private fun ReportCard(
-    title: String,
-    body: String,
-    action: (@Composable () -> Unit)? = null,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+private fun DigestHero(digest: CategoryDigestReport) {
+    val total = digest.categories.sumOf { it.count }
+    val maxCount = digest.categories.maxOfOrNull { it.count } ?: 0L
+    PartnerSurface(spacing = 16.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(body, style = MaterialTheme.typography.bodyMedium)
-            action?.invoke()
+            Text(
+                digestDay(digest.utcDate),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    total.toString(),
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    pluralStringResource(
+                        R.plurals.partner_reports_blocked_count,
+                        total.toInt(),
+                        total,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            digest.categories.forEach { category -> CategoryBar(category, maxCount) }
         }
     }
 }
 
 @Composable
-private fun DigestCard(digest: CategoryDigestReport) {
-    val day = runCatching {
-        LocalDate.parse(digest.utcDate).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-    }.getOrDefault(digest.utcDate)
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+private fun CategoryBar(category: CategoryCount, maxCount: Long) {
+    val fraction = if (maxCount > 0) {
+        (category.count.toFloat() / maxCount).coerceIn(0.04f, 1f)
+    } else {
+        0f
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(day, style = MaterialTheme.typography.titleMedium)
-            digest.categories.forEachIndexed { index, category ->
-                if (index > 0) HorizontalDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        stringResource(categoryNameRes(category.categoryId)),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        pluralStringResource(
-                            R.plurals.partner_reports_blocked_count,
-                            category.count.toInt(),
-                            category.count,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             Text(
-                stringResource(R.string.partner_reports_source_note),
-                style = MaterialTheme.typography.bodySmall,
+                stringResource(categoryNameRes(category.categoryId)),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                pluralStringResource(
+                    R.plurals.partner_reports_blocked_count,
+                    category.count.toInt(),
+                    category.count,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.primary),
             )
         }
     }
 }
+
+/** Older days stay scannable as one compact card: date and total on the row, the per-category
+ *  counts as one quiet line. Same disclosure cap as the changes list. */
+@Composable
+private fun EarlierDigests(digests: List<CategoryDigestReport>) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val visible = if (showAll) digests else digests.take(DIGEST_PREVIEW_COUNT)
+    PartnerSurface(spacing = 12.dp) {
+        Text(
+            stringResource(R.string.partner_reports_earlier_days),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            visible.forEachIndexed { index, digest ->
+                if (index > 0) HorizontalDivider()
+                EarlierDayRow(digest)
+            }
+        }
+        if (digests.size > DIGEST_PREVIEW_COUNT) {
+            TextButton(onClick = { showAll = !showAll }) {
+                Text(
+                    if (showAll) stringResource(R.string.partner_reports_show_fewer)
+                    else pluralStringResource(R.plurals.partner_reports_show_all_days, digests.size, digests.size),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EarlierDayRow(digest: CategoryDigestReport) {
+    val total = digest.categories.sumOf { it.count }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                digestDay(digest.utcDate),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                pluralStringResource(
+                    R.plurals.partner_reports_blocked_count,
+                    total.toInt(),
+                    total,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val categoryLine = digest.categories
+            .map { category -> "${stringResource(categoryNameRes(category.categoryId))} ${category.count}" }
+            .joinToString(" · ")
+        Text(
+            categoryLine,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun digestDay(utcDate: String): String = runCatching {
+    LocalDate.parse(utcDate).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+}.getOrDefault(utcDate)
+
+private const val UPDATE_PREVIEW_COUNT = 4
+private const val DIGEST_PREVIEW_COUNT = 4

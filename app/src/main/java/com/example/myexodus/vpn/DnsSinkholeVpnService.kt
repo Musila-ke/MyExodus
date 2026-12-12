@@ -121,15 +121,15 @@ class DnsSinkholeVpnService : VpnService() {
         const val TAG = "MyExodusVpn"
         const val ACTION_START = "com.example.myexodus.vpn.START"
         const val ACTION_STOP = "com.example.myexodus.vpn.STOP"
-        const val TUN_V4 = "192.0.2.1" // TEST-NET: see class doc — a 10.x TUN collided with the carrier APN on X6532
-        const val TUN_V6 = "fd00:14:14::1"
+        const val TUN_V4 = "192.0.2.1" // TEST-NET: see class doc — a 10.x TUN collided with the carrier APN on X6532 NOSONAR
+        const val TUN_V6 = "fd00:14:14::1" // NOSONAR: TUN-local ULA, by design
         // Advertised DNS server: on the TUN subnet but NOT a TUN address, so the resolver's
         // queries route into the TUN device (a query to a TUN's own address is delivered
         // locally instead, and binding port 53 is EACCES on XOS: ip_unprivileged_port_start=1024).
-        const val DNS_V4 = "192.0.2.53"
-        const val DNS_V6 = "fd00:14:14::53"
-        const val UPSTREAM_DNS_V4 = "8.8.8.8"
-        const val UPSTREAM_DNS_V6 = "2001:4860:4860::8888"
+        const val DNS_V4 = "192.0.2.53" // NOSONAR: TEST-NET sinkhole resolver, by design
+        const val DNS_V6 = "fd00:14:14::53" // NOSONAR: TUN-local ULA, by design
+        const val UPSTREAM_DNS_V4 = "8.8.8.8" // NOSONAR: documented upstream resolver
+        const val UPSTREAM_DNS_V6 = "2001:4860:4860::8888" // NOSONAR: documented upstream resolver
         const val FLOW_IDLE_SWEEP_MS = 300_000L
 
         /** Retry-watchdog tick; the per-query cadence is [DnsUpstreamPolicy.RETRY_INTERVAL_MS]. */

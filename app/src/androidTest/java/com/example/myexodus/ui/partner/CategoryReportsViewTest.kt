@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +19,9 @@ import com.example.myexodus.domainintel.CategoryTaxonomy
 import com.example.myexodus.domainintel.PartnerInbox
 import com.example.myexodus.domainintel.PartnerSharingEvent
 import com.example.myexodus.domainintel.PartnerSharingState
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +49,9 @@ class CategoryReportsViewTest {
     }
 
     private fun emptyInbox() = PartnerInbox(digests = emptyList(), protectionStatus = emptyList())
+
+    private fun day(iso: String): String =
+        LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 
     @Test
     fun empty_showsTheExplanation_insideTheHubScroll() {
@@ -87,13 +95,41 @@ class CategoryReportsViewTest {
         }
 
         compose.onNodeWithText(str(R.string.category_name_betting)).assertIsDisplayed()
-        compose.onNodeWithText(
+        // The hero total and the category row both carry the same plural sentence.
+        compose.onAllNodesWithText(
             compose.activity.resources.getQuantityString(
                 R.plurals.partner_reports_blocked_count, 3, 3,
             ),
-        ).assertIsDisplayed()
+        ).assertCountEquals(2)
         compose.onNodeWithText(str(R.string.partner_reports_source_note)).assertIsDisplayed()
         compose.onNodeWithText(str(R.string.partner_reports_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText(day("2026-12-10")).assertIsDisplayed()
+    }
+
+    /** Owner directive 2026-12-12: older days compress into one card under the newest-day hero. */
+    @Test
+    fun multipleDigests_olderDays_compressUnderTheHero() {
+        val digest = { date: String, count: Long ->
+            CategoryDigestReport(
+                utcDate = date,
+                notificationId = "0f0f0f0f-0000-4000-8000-0000000000$count",
+                subjectUid = "subject",
+                categories = listOf(CategoryCount(CategoryTaxonomy.BETTING, count)),
+                generatedAtMs = 0,
+                source = "device",
+            )
+        }
+        render {
+            PartnerInbox(
+                digests = listOf(digest("2026-12-10", 3), digest("2026-12-09", 5)),
+                protectionStatus = emptyList(),
+            )
+        }
+
+        compose.onNodeWithText(day("2026-12-10")).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_earlier_days)).assertIsDisplayed()
+        compose.onNodeWithText(day("2026-12-09")).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_source_note)).assertIsDisplayed()
     }
 
     /** Owner directive 2026-12-11: the partner sees what is shared right now and the recent
@@ -124,17 +160,46 @@ class CategoryReportsViewTest {
 
         val adult = compose.activity.getString(R.string.category_name_adult)
         compose.onNodeWithText(str(R.string.partner_reports_sharing_title)).assertIsDisplayed()
-        compose.onNodeWithText(
-            str(R.string.partner_reports_sharing_categories, adult),
-            substring = true,
-        ).assertIsDisplayed()
-        compose.onNodeWithText(
-            str(R.string.partner_reports_sharing_protection_on),
-            substring = true,
-        ).assertIsDisplayed()
+        compose.onNodeWithText(adult).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_shared)).assertIsDisplayed()
         compose.onNodeWithText(str(R.string.partner_reports_updates_title)).assertIsDisplayed()
         compose.onNodeWithText(
             str(R.string.partner_reports_event_category_on, adult),
         ).assertIsDisplayed()
+    }
+
+    /** Owner directive 2026-12-12 (cognitive load): changes disclose four at a time. */
+    @Test
+    fun moreThanFourChanges_hideBehindOneToggle() {
+        val categories = listOf(
+            CategoryTaxonomy.SOCIAL, CategoryTaxonomy.ADULT, CategoryTaxonomy.BETTING,
+            CategoryTaxonomy.VIDEO, CategoryTaxonomy.NEWS,
+        )
+        render {
+            PartnerInbox(
+                digests = emptyList(),
+                protectionStatus = emptyList(),
+                sharingEvents = categories.mapIndexed { index, id ->
+                    PartnerSharingEvent(
+                        subjectUid = "subject",
+                        kind = "CATEGORY_ON",
+                        categoryIds = listOf(id),
+                        atMs = 1_758_000_000_000L + index,
+                    )
+                },
+            )
+        }
+
+        val news = compose.activity.getString(R.string.category_name_news)
+        val newsLine = str(R.string.partner_reports_event_category_on, news)
+        compose.onNodeWithText(newsLine).assertDoesNotExist()
+        compose.onNodeWithText(
+            compose.activity.resources.getQuantityString(
+                R.plurals.partner_reports_show_all_changes, 5, 5,
+            ),
+        ).performClick()
+        compose.onNodeWithText(newsLine).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_show_fewer)).performClick()
+        compose.onNodeWithText(newsLine).assertDoesNotExist()
     }
 }

@@ -202,14 +202,26 @@ test('wake payload is only the generic marker plus an opaque id (§8.14/AR-07)',
   assert.ok(!('categoryId' in data) && !('count' in data) && !('subjectUid' in data));
 });
 
-test('sharing wake payload: marker, opaque id and direction only (owner 2026-12-11/AR-07)', () => {
-  const on = buildSharingWakeData('8b1d0a52-4a1c-4d0e-9a3e-12d34f56a789', true);
-  assert.deepStrictEqual(Object.keys(on).sort(), ['change', 'id', 'type', 'v']);
+test('sharing wake payload names the scope and ids, never names or uid (owner 2026-12-12)', () => {
+  const on = buildSharingWakeData('8b1d0a52-4a1c-4d0e-9a3e-12d34f56a789', true, 'CATEGORY', [2]);
+  assert.deepStrictEqual(Object.keys(on).sort(), ['categoryIds', 'change', 'id', 'scope', 'type', 'v']);
   assert.strictEqual(on.type, 'PARTNER_SHARING_UPDATE');
   assert.strictEqual(on.v, '1');
   assert.strictEqual(on.change, 'ON');
-  assert.strictEqual(buildSharingWakeData('id-19', false).change, 'OFF');
-  assert.ok(!('categoryId' in on) && !('categoryIds' in on) && !('subjectUid' in on));
+  assert.strictEqual(on.scope, 'CATEGORY');
+  assert.strictEqual(on.categoryIds, '2');
+  assert.strictEqual(buildSharingWakeData('id-b', false, 'CATEGORY', [1, 3]).categoryIds, '1,3');
+  assert.ok(!('subjectUid' in on) && !('categoryNames' in on) && !('count' in on));
+
+  const protection = buildSharingWakeData('id-c', false, 'PROTECTION', ['ignored']);
+  assert.deepStrictEqual(Object.keys(protection).sort(), ['change', 'id', 'scope', 'type', 'v']);
+  assert.strictEqual(protection.scope, 'PROTECTION');
+  assert.strictEqual(protection.change, 'OFF');
+
+  // Old two-argument calls stay interpretable: category scope, no ids, generic copy.
+  const legacy = buildSharingWakeData('id-19', true);
+  assert.strictEqual(legacy.scope, 'CATEGORY');
+  assert.ok(!('categoryIds' in legacy));
 });
 
 test('all six shareable categories are exactly the taxonomy non-verification set', () => {

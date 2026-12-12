@@ -496,8 +496,14 @@ keeps the verified artifact and stores `READY_TO_INSTALL` with
 
 1. rechecks `canRequestPackageInstalls()`
 2. creates `SessionParams(MODE_FULL_INSTALL)` with the app package and signed size
-3. API 33+: `PACKAGE_SOURCE_DOWNLOADED_FILE` and the signed URL as originating URI
-   (informational, not a restricted-settings bypass)
+3. API 33+: `PACKAGE_SOURCE_OTHER` and the signed URL as originating URI. Deliberate
+   restricted-settings preservation (2026-12-12, owner-authorized after the Android 14
+   re-restriction finding): AOSP 13/14 re-restricts `ACCESS_RESTRICTED_SETTINGS` — and thereby
+   the accessibility service — on every install whose session declares `LOCAL_FILE` or
+   `DOWNLOADED_FILE`; the previous `DOWNLOADED_FILE` declaration was that trigger. The platform
+   sideload gate still applies to the initial file-manager install. **Proof pending:** the
+   in-app update to v64 on the X6532 must show the appop still `allow` and a11y still enabled
+   afterward; revert to `DOWNLOADED_FILE` if it does not hold.
 4. API 31+: `USER_ACTION_NOT_REQUIRED` when supported; the OS may still return
    `STATUS_PENDING_USER_ACTION`
 5. persists the returned session ID immediately

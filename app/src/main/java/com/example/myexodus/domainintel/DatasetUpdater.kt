@@ -1,5 +1,6 @@
 package com.example.myexodus.domainintel
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -184,6 +185,10 @@ class DatasetUpdater @Inject constructor(
         runtime.requestRebuild()
     }
 
+    // getAllocatableBytes counts other apps' clearable cache as free, but that space is only
+    // actually reclaimed by allocateBytes; plan §9's abort-before-touching-the-active-file
+    // rule needs real free space, so keep the conservative usableSpace check.
+    @SuppressLint("UsableSpace")
     private suspend fun downloadAndActivate(
         nowWall: Long,
         target: DatasetMetadata.DatasetTarget,

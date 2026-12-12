@@ -277,9 +277,13 @@ transition produced one event and one wake, targeted to the active partner only:
   (`VIEW_REPORTS`); the page fetch is per-composition, so a page already in front needs a
   re-entry to reload (noted, not a defect — the fresh load showed the server-authoritative
   state and the change list).
-- **AR-07.** Wake data was exactly `{v, type: PARTNER_SHARING_UPDATE, id, change}`; the tray
-  and lock-screen copy is category-free and short; category names appear only in the
-  authenticated inbox rendering.
+- **AR-07 (as observed under v63).** Wake data was exactly `{v, type: PARTNER_SHARING_UPDATE,
+  id, change}`; the tray and lock-screen copy was category-free and short; category names
+  appeared only in the authenticated inbox rendering. **Revised 2026-12-12 by owner
+  directive:** live use showed the generic copy was too vague; the wake now carries `scope`
+  and taxonomy ids and the app renders the label on the lock screen too. The payload still
+  carries no names, counts or uid. The production cell above reflects what the phone showed
+  at that time; the specific copy ships with the next release.
 - Consent sync behind each toggle went through the normal worker path: emulator consent doc
   matched the switch state after each flip (`shared=[2]`→`[]`, `protectionSharing` true→false).
 
@@ -367,3 +371,34 @@ publication transfer itself could be exercised, then `adb install -r` (no data l
    of the known "callable rejection storm" alert (closed 19:28:02Z), driven by the
    owner→Arsene `RECIPIENT_KEY_STALE` retry loop (installation `1c0db12d…`, ADR #329
    decision 4) — not a new fault and unrelated to the category/protection functions.
+
+## 2026-12-12 wrap — function redeploy, v64 publication, and the v63 channel regression (X6532)
+
+**Functions redeployed (2026-12-12 20:31 EAT).** The ADR #332 scope/categoryIds wake revision
+was working-tree only; the deployed bundles were pre-revision (proven earlier by downloading
+the GCS source zips and byte-diffing). Eight functions updated in us-central1:
+`setCategoryConsent`, `submitCategoryEvents`, `getCategoryInbox`, `deleteMyCategoryData`,
+`categoryNotifyTrigger`, `categoryNotifySweep`, `categoryRetentionSweep` and
+`submitProtectionHeartbeat` (the heartbeat bundles category-inbox). Every deployed zip was
+re-downloaded from `gcf-v2-sources-913808045052-us-central1` after the deploy and byte-diffed
+against the repo: all three changed files identical, and a whole-bundle sweep of every
+`.js`/`.json` file (node_modules excluded) showed 0 diffs.
+
+**Published v64/1.1.62.** `artifact-v64` prerelease (53,427,353 bytes, SHA-256
+`974a35681ea368bf4d954c3755e1f5bbc8ccfc8d24026728b3a0a72624b5624c`) + `policy-000036`
+latest (sequence 36, OFFER 64/1.1.62, rollout 100, cohort salt `f77dac9a518522e5bebab6200db2c336`)
+carrying the envelope and the four dataset metadata assets re-attached from policy-000035.
+Verified: anonymous APK download byte-exact, live envelope byte-identical to the signed local
+copy, `latest` redirect serves `policy-000036`, all four `latest/download/dataset-*.json`
+byte-identical to the policy-000035 originals. Publisher state {36, 64}. The v64 build was
+made with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`.
+
+**Found and fixed during this wrap: artifact-v63 was channel-less.** The phone's Settings →
+Updates read "This build has no update channel" on the installed v63. Proven against the
+installed APK: `pm path` pull, all seven dex files scanned, zero occurrences of
+`Musila-ke/MyExodus-Releases`; the installed size (53,406,573) equals artifact-v63's asset,
+so the published v63 build itself shipped without the `-P` property. The v62→v63 transfer at
+13:13 on 2026-12-12 was initiated by the channel-carrying v62 build, which is why the update
+still worked while the resulting install could not check again. v64 restores the channel;
+a channel-enabled v63 was rebuilt from HEAD `f8c1cb7` in a throwaway worktree and installed
+with `install -r` so the #37 leg exercises the real in-app updater.

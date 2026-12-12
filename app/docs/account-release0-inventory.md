@@ -298,7 +298,8 @@ Post-deploy observations:
   `jsonPayload.message=~"rejected$"`, label `reason`) now counts those handler-level
   rejections; App Check 401s are structurally excluded because they never reach a handler.
   Alert policy `projects/myexodus-53804/alertPolicies/9334481852107082372` — WARNING, fires at
-  ≥20 rejections in 15 min, `autoClose 1800s`, owner email channel. Threshold is set above
+  ≥20 rejections per 15-min window sustained across two consecutive windows (`duration: 900s`,
+  revision 2026-12-12), `autoClose 1800s`, owner email channel. Threshold is set above
   known-benign traffic (the daily `terminatePair NOT_A_PAIR_MEMBER` orphan; one
   `INSTALL_NOT_REGISTERED` per fresh install), so it detects storms/loops, not isolated
   failures; single rejections stay visible in CF logs, the dashboard and the in-app recovery

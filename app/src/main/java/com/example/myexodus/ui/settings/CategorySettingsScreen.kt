@@ -266,16 +266,6 @@ private fun CategoryCard(
     }
 }
 
-internal fun categoryNameRes(id: Int): Int = when (id) {
-    CategoryTaxonomy.SOCIAL -> R.string.category_name_social
-    CategoryTaxonomy.ADULT -> R.string.category_name_adult
-    CategoryTaxonomy.BETTING -> R.string.category_name_betting
-    CategoryTaxonomy.VIDEO -> R.string.category_name_video
-    CategoryTaxonomy.NEWS -> R.string.category_name_news
-    CategoryTaxonomy.SHOPPING -> R.string.category_name_shopping
-    else -> R.string.categories_title
-}
-
 internal fun statusLabelRes(status: DomainIntelStatus): Int = when (status) {
     DomainIntelStatus.STOPPED -> R.string.categories_status_off
     DomainIntelStatus.STARTING -> R.string.categories_status_starting
