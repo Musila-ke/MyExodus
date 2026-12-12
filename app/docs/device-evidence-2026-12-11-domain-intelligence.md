@@ -466,3 +466,31 @@ v65 build's in-app installation of the NEXT release is the first live proof that
 self-update keeps `ACCESS_RESTRICTED_SETTINGS` allowed and the accessibility service bound;
 until that transfer happens the leg is recorded as pending, not passed. `accelerometer_rotation=0`
 was re-verified at the end of the injected-input session (`scripts/rotation-guard.sh`).
+
+**Published v66/1.1.64.** `artifact-v66` prerelease (asset `app-release.apk`, 53,427,353
+bytes, anonymous download SHA-256 `c496c977548d973993a08ee38acdd2feb96d78fa4207454933899fc994046c94`
+byte-exact to the local build) + `policy-000038` latest (sequence 38, OFFER 66/1.1.64,
+rollout 100, cohort salt `3f269e95a53c4cd83921f47faf25e1a6`) carrying the envelope (SHA-256
+`8e42491ccf1656172a692bfe97ad9dff2a059f7901e832a13b34bb480815e335`, byte-identical to the
+signed local copy) and the four dataset metadata assets re-attached from policy-000037
+(byte-identical). `latest/download/update-manifest.json` serves the v66 envelope; the latest
+redirect resolves to `policy-000038`. Publisher state {38, 66}. The build was made with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`.
+
+**#37 proof PASSED on the X6532 (2026-12-12 23:34, v65 → v66 in-app self-update).** The
+Settings → Updates row → "Check again" resolved policy-000038; the on-toggle auto-download
+fetched and verified 1.1.64 ("The download is verified. Android will show its install
+screen.", 50.9 MB); Install entered the system installer (Play Protect scan passed — "This
+app looks safe") and completed the package replace. Post-install: `versionCode=66`,
+`versionName=1.1.64`, `installerPackageName=com.example.myexodus`, `firstInstallTime=2026-11-15
+17:13:06` unchanged; `appops get com.example.myexodus ACCESS_RESTRICTED_SETTINGS` → `allow`;
+`dumpsys accessibility` → the service enabled and bound as "MyExodus blocker" (a momentary
+Crashed entry during the package replace cleared itself); `logcat -b crash` clean for the
+app; EnforcementForegroundService (`isForeground=true`), DnsSinkholeVpnService and
+BlockerAccessibilityService all running; the app relaunched with the "MyExodus is now on
+version 1.1.64" dialog and Settings shows Updates "Up to date, checked 2 minutes ago" /
+About "Version 1.1.64". Evidence:
+`app/docs/evidence/2026-12-12-v66-update-verified-x6532.png`,
+`2026-12-12-v66-post-update-x6532.png`, `2026-12-12-v66-settings-version-x6532.png`.
+`PACKAGE_SOURCE_OTHER` is confirmed; no revert to `DOWNLOADED_FILE`. `accelerometer_rotation=0`
+re-verified at the end of the injected-input session (`scripts/rotation-guard.sh`).

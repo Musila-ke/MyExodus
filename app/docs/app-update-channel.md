@@ -39,9 +39,9 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-12):** `policy-000037` (sequence 37, OFFER 65/1.1.63, rollout 100) is
-latest, `artifact-v65` is the matching APK; publisher state `{highestPolicySequence: 37,
-highestVersionCode: 65}`. Dated publication records appear inline below and in
+**Current head (2026-12-12):** `policy-000038` (sequence 38, OFFER 66/1.1.64, rollout 100) is
+latest, `artifact-v66` is the matching APK; publisher state `{highestPolicySequence: 38,
+highestVersionCode: 66}`. Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
 
 Artifact releases are prereleases so they can never become GitHub's `latest`. Each policy
@@ -511,11 +511,18 @@ keeps the verified artifact and stores `READY_TO_INSTALL` with
    re-restriction finding): AOSP 13/14 re-restricts `ACCESS_RESTRICTED_SETTINGS` — and thereby
    the accessibility service — on every install whose session declares `LOCAL_FILE` or
    `DOWNLOADED_FILE`; the previous `DOWNLOADED_FILE` declaration was that trigger. The platform
-   sideload gate still applies to the initial file-manager install. **Proof pending:** the
-   X6532 ran v64 and v65 by `adb install -r` (bypassing the in-app updater), so the first real
-   proof is the NEXT in-app update (a release above v65) installing itself; it must show the
-   appop still `allow` and a11y still enabled afterward. Revert to `DOWNLOADED_FILE` if it does
-   not hold.
+   sideload gate still applies to the initial file-manager install. **Proof PASSED (X6532,
+   2026-12-12 23:34, v65 → v66 in-app self-update):** the Updates row checked policy-000038,
+   auto-downloaded and verified 1.1.64, and Install went through the system installer
+   (Play Protect scan, "This app looks safe") with `installerPackageName=com.example.myexodus`,
+   `versionCode=66`/`1.1.64`, and `firstInstallTime=2026-11-15 17:13:06` unchanged. After the
+   replace: `appops get … ACCESS_RESTRICTED_SETTINGS` still `allow`; the accessibility service
+   still enabled and re-bound ("MyExodus blocker" in Bound services; the momentary Crashed
+   entry during package replace cleared itself); enforcement FGS and VPN running; no FATAL in
+   the crash buffer; About reads "Version 1.1.64" and the app shows its "now on version 1.1.64"
+   dialog. Evidence: `app/docs/evidence/2026-12-12-v66-update-verified-x6532.png`,
+   `2026-12-12-v66-post-update-x6532.png`, `2026-12-12-v66-settings-version-x6532.png`.
+   `PACKAGE_SOURCE_OTHER` stays; do not revert to `DOWNLOADED_FILE`.
 4. API 31+: `USER_ACTION_NOT_REQUIRED` when supported; the OS may still return
    `STATUS_PENDING_USER_ACTION`
 5. persists the returned session ID immediately

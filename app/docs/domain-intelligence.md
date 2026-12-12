@@ -3,9 +3,11 @@
 *Status: PARTIAL per plan, one gap left. Enforcement engine, consent path, partner backend,
 production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
 with the remote kill switch are implemented; the backend is deployed (us-central1) and
-device-verified; v65/1.1.63 published (artifact-v65, policy-000037 latest, 2026-12-12: anonymous
+device-verified; v66/1.1.64 published (artifact-v66, policy-000038 latest, 2026-12-12: anonymous
 download byte-exact, envelope byte-identical to the signed local copy, the four dataset metadata
-assets re-attached and byte-identical via latest; v64/1.1.62 and policy-000036 were the prior
+assets re-attached and byte-identical via latest; the X6532 self-updated v65 → v66 through the
+in-app updater and kept `ACCESS_RESTRICTED_SETTINGS` allowed plus the accessibility service
+bound — the #37 `PACKAGE_SOURCE_OTHER` proof; v64/1.1.62 and policy-000036 were the prior
 publication — v63/1.1.61's artifact is channel-less, so v64 was the first install that could
 self-check again). v65 scopes the category reports page to the partner the hub has selected:
 the inbox read takes the pairing, a switched partner refetches the whole report, and a scoped

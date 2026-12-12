@@ -10,8 +10,8 @@ offline: blocking is decided and enforced on the device, and the partner relay i
 network feature.
 
 - **Package:** `com.example.myexodus`
-- **Current build:** `1.1.63` (versionCode 65), published as signed update policy
-  `policy-000037` with the immutable artifact `artifact-v65` on the public releases repository
+- **Current build:** `1.1.64` (versionCode 66), published as signed update policy
+  `policy-000038` with the immutable artifact `artifact-v66` on the public releases repository
 - **Platform:** Android 8.0+ (`minSdk 26`, `targetSdk 36`, `compileSdk 37`)
 - **Backend:** Firebase project `myexodus-53804` (Firestore, Cloud Functions gen 2, FCM, Storage)
 
@@ -254,8 +254,8 @@ hardening, exhaustive two-device verification and release-gate cleanup. The app 
 directly (GitHub Releases) and has never shipped through an app store, so store policy is not a
 design constraint.
 
-The current release is 1.1.63 (versionCode 65), delivered through the signed in-app update
-channel: policy `policy-000037` (latest) and artifact `artifact-v65` on the public
+The current release is 1.1.64 (versionCode 66), delivered through the signed in-app update
+channel: policy `policy-000038` (latest) and artifact `artifact-v66` on the public
 releases-only repository. Per-feature status is tracked honestly in the V1 document; historic
 plan files in `app/plans/` carry status headers, the most recent plan files and session
 progress notes are kept outside the repository, and the current implementation records live in
