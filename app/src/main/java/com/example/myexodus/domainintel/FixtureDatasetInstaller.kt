@@ -15,10 +15,8 @@ import org.json.JSONObject
 /**
  * Installs the bundled seed dataset — the local half of plan §4.8 with §8.10 crash safety.
  *
- * The production updater (signed TUF metadata, 24 h manifest checks, downloads, decompression)
- * is release-pipeline work gated on the licence review and a backend; neither exists yet
- * (deviations in app/docs/domain-intelligence.md). Until then the APK ships one compiler-
- * produced immutable snapshot and this installer performs: orphan staging cleanup → unique
+ * The signed 24 h update channel lives in DatasetUpdater. The APK ships one compiler-
+ * produced immutable snapshot as the seed and this installer performs: orphan staging cleanup → unique
  * staging path → SHA-256 verify against the manifest → atomic rename to an immutable
  * versioned filename → structural validate/open → pointer + anti-rollback high-water in one
  * Room transaction. A stale manifest (recompiled file, old hash) refuses to activate. A

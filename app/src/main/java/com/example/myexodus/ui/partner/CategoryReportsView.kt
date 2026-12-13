@@ -321,15 +321,46 @@ private fun shareEventLabel(event: PartnerSharingEvent): String? {
 }
 
 /** §4.12: the consented protection reading as the server computed it on read. The unknown
- *  sentence is fixed by the plan — silence must never read as deliberate disabling. */
+ *  sentence is fixed by the plan — silence must never read as deliberate disabling.
+ *
+ *  Owner incident 2026-12-13: a check-in the partner was notified about ("phone checked in
+ *  again") sat beside "no recent device check-in". The entry now carries the liveness
+ *  check-in time, so the unknown branch says what is known — the phone is alive and/or when
+ *  protection last reported — without ever inventing a protection state from liveness. */
 @Composable
 private fun ProtectionCard(status: PartnerProtectionStatus) {
-    val (bodyRes, pillRes, tone) = when (status.state) {
-        "ACTIVE" -> Triple(R.string.partner_protection_active, R.string.partner_reports_state_on, PillTone.POSITIVE)
-        "DEGRADED" -> Triple(R.string.partner_protection_degraded, R.string.partner_reports_state_limited, PillTone.NEGATIVE)
-        "STOPPED" -> Triple(R.string.partner_protection_stopped, R.string.partner_reports_state_off, PillTone.QUIET)
-        "DISABLED" -> Triple(R.string.partner_protection_disabled, R.string.partner_reports_state_off, PillTone.QUIET)
-        else -> Triple(R.string.partner_protection_unknown, R.string.partner_reports_state_unknown, PillTone.QUIET)
+    val body = when (status.state) {
+        "ACTIVE" -> stringResource(R.string.partner_protection_active)
+        "DEGRADED" -> stringResource(R.string.partner_protection_degraded)
+        "STOPPED" -> stringResource(R.string.partner_protection_stopped)
+        "DISABLED" -> stringResource(R.string.partner_protection_disabled)
+        else -> {
+            val now = LocalPartnerNowMillis.current
+            val checkIn = status.lastCheckInAtMs
+            val reported = status.lastReceivedAtMs
+            when {
+                checkIn != null && reported != null -> stringResource(
+                    R.string.partner_protection_checkin_and_report,
+                    relativeTimeText(now, checkIn),
+                    relativeTimeText(now, reported),
+                )
+                checkIn != null -> stringResource(
+                    R.string.partner_protection_checkin_only,
+                    relativeTimeText(now, checkIn),
+                )
+                reported != null -> stringResource(
+                    R.string.partner_protection_report_only,
+                    relativeTimeText(now, reported),
+                )
+                else -> stringResource(R.string.partner_protection_unknown)
+            }
+        }
+    }
+    val (pillRes, tone) = when (status.state) {
+        "ACTIVE" -> R.string.partner_reports_state_on to PillTone.POSITIVE
+        "DEGRADED" -> R.string.partner_reports_state_limited to PillTone.NEGATIVE
+        "STOPPED", "DISABLED" -> R.string.partner_reports_state_off to PillTone.QUIET
+        else -> R.string.partner_reports_state_unknown to PillTone.QUIET
     }
     PartnerSurface(spacing = 8.dp) {
         Row(
@@ -344,7 +375,7 @@ private fun ProtectionCard(status: PartnerProtectionStatus) {
             )
             StatusPill(text = stringResource(pillRes), tone = tone)
         }
-        Text(stringResource(bodyRes), style = MaterialTheme.typography.bodyMedium)
+        Text(body, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

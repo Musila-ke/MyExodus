@@ -149,17 +149,28 @@ function decideHeartbeat(previous, heartbeat, nowMs) {
 /**
  * The partner-visible status (§4.12/§6.5). Recomputed on every read from server time, so a
  * scheduler outage can never leave a stale "healthy" visible.
+ *
+ * `lastCheckInAtMs` is the latest time ANY liveness channel heard from the subject's device
+ * (DMS heartbeat or signed contact) — the same fact the availability notices ride on. It is
+ * additive context only: a mere check-in is not a protection report, so it never lifts the
+ * state above NO_RECENT_CHECK_IN (FR-16/AR-18: silence must not read as disabling, and
+ * liveness must not read as protection).
  */
-function visibleProtectionStatus(consentData, statusData, nowMs) {
+function visibleProtectionStatus(consentData, statusData, nowMs, lastCheckInAtMs = 0) {
   if (!consentData || consentData.protectionSharing !== true) return null;
   const lastReceivedAtMs = statusData ? Number(statusData.lastReceivedAtMs) || 0 : 0;
   const silentForMs = lastReceivedAtMs > 0 ? Math.max(nowMs - lastReceivedAtMs, 0) : null;
   const unknown = lastReceivedAtMs <= 0 || nowMs - lastReceivedAtMs > NO_CHECK_IN_AFTER_MS;
+  const checkIn = Number(lastCheckInAtMs) || 0;
   return {
     state: unknown ? NO_RECENT_CHECK_IN : statusData.state,
     freshness: statusData ? statusData.freshness : 'NONE',
     datasetSequence: statusData ? Number(statusData.datasetSequence) || 0 : 0,
     lastReceivedAtMs: lastReceivedAtMs > 0 ? lastReceivedAtMs : null,
+    // Owner incident 2026-12-13: a device that just checked in read as "no recent device
+    // check-in" because this entry only knew protection beats. The card uses this timestamp
+    // to say the phone is alive without pretending a protection state was reported.
+    lastCheckInAtMs: checkIn > 0 ? checkIn : null,
     silentForMs,
     statusComputedAtMs: nowMs,
     source: 'device_reported',

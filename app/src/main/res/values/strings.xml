@@ -1061,6 +1061,9 @@
     <string name="partner_protection_stopped">The device reports protection is off.</string>
     <string name="partner_protection_disabled">Protection was turned off remotely on the device.</string>
     <string name="partner_protection_unknown">No recent device check-in; protection status is unknown.</string>
+    <string name="partner_protection_checkin_and_report">Checked in %1$s. Last protection update was %2$s.</string>
+    <string name="partner_protection_checkin_only">Checked in %1$s; no protection status has been reported yet.</string>
+    <string name="partner_protection_report_only">The phone has not checked in recently. Last protection update was %1$s.</string>
     <string name="partner_tile_pairing">Pairing</string>
     <string name="partner_group_progress">Their progress</string>
     <string name="partner_group_setup">Rules and plans</string>

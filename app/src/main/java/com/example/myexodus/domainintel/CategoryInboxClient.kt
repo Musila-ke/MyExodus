@@ -20,6 +20,10 @@ data class CategoryCount(val categoryId: Int, val count: Long)
  * FR-17/§4.12: the partner-visible protection status as the server computed it on read.
  * [state] is the closed partner vocabulary; NO_RECENT_CHECK_IN is derived server-side from
  * server time and always means "unknown", never "the user disabled it".
+ *
+ * [lastCheckInAtMs] is the latest liveness-channel check-in (DMS heartbeat / signed contact)
+ * — the same fact the availability notices ride on. It is context only: a check-in is not a
+ * protection report and never lifts [state] out of the unknown branch.
  */
 data class PartnerProtectionStatus(
     val subjectUid: String,
@@ -27,6 +31,7 @@ data class PartnerProtectionStatus(
     val freshness: String,
     val datasetSequence: Long,
     val lastReceivedAtMs: Long?,
+    val lastCheckInAtMs: Long? = null,
     val source: String,
 )
 
@@ -147,6 +152,7 @@ object CategoryInboxClient {
                     freshness = map["freshness"] as? String ?: "NONE",
                     datasetSequence = (map["datasetSequence"] as? Number)?.toLong() ?: 0L,
                     lastReceivedAtMs = (map["lastReceivedAtMs"] as? Number)?.toLong(),
+                    lastCheckInAtMs = (map["lastCheckInAtMs"] as? Number)?.toLong(),
                     source = map["source"] as? String ?: "device_reported",
                 )
             },

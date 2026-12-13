@@ -175,12 +175,26 @@ policyGeneration, appVersion, pairingVersion, optional challenge — never categ
 hostnames or domains, AR-07). The server stamps its own receipt time under
 `protectionStatus/{uid}` and computes the partner-visible reading on every inbox read:
 `visibleProtectionStatus` returns nothing without live `protectionSharing === true`, the last
-reported state within the 75-minute window, and otherwise `NO_RECENT_CHECK_IN` with the plan's
-verbatim copy "No recent device check-in; protection status is unknown." — silence is never
-rendered as deliberate disabling. Revoking the consent deletes the status row in the same
-consent transaction. The partner card is `ui/partner/CategoryReportsView.kt` (`ProtectionCard`,
-strings `partner_protection_*`). Wire/logic contract: `functions/test/protection-heartbeat-logic.test.js`
-(9 cases) + `ProtectionHeartbeatWireTest`.
+reported state within the 75-minute window, and otherwise `NO_RECENT_CHECK_IN` — silence is
+never rendered as deliberate disabling. Revoking the consent deletes the status row in the
+same consent transaction. The partner card is `ui/partner/CategoryReportsView.kt`
+(`ProtectionCard`, strings `partner_protection_*`). Wire/logic contract:
+`functions/test/protection-heartbeat-logic.test.js` (10 cases) + `ProtectionHeartbeatWireTest`.
+
+**Check-in context, added 2026-12-13 (owner incident: "arsenes phone checked in but clearly
+the protection status didnt get the memo").** The "phone has checked in again" notices ride
+the liveness channels (`dms_install_state` from `submitHeartbeat` / the legacy bridge, and
+`partnerDeviceLiveness` from signed contacts), while this entry only knew protection beats —
+so a partner told the phone was alive could still read "No recent device check-in; protection
+status is unknown" on the card. `getCategoryInbox` now also reads the subject's latest
+`last_received_at_ms` / `lastAcceptedContactAtMs` (both channels, max) and returns it as an
+additive `lastCheckInAtMs` (null when neither exists; only inside a consenting entry). The
+state machinery is unchanged: liveness never lifts `NO_RECENT_CHECK_IN` (FR-16/AR-18), the
+card just tells the complete truth — `partner_protection_checkin_only` ("Checked in %s; no
+protection status has been reported yet"), `partner_protection_checkin_and_report` (both
+timestamps), `partner_protection_report_only` (protection reported, no check-in on record),
+with the plan's original copy kept for the no-information case. Server deploy: `getCategoryInbox`
+2026-12-13; shipped in v67/1.1.65.
 
 ## Privacy invariants (AR-07 and the plan's §10.3)
 

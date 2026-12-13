@@ -25,6 +25,7 @@ const {
   runCategoryRetentionSweep,
 } = require('../category-inbox');
 const { THRESHOLD, eventIdOf, digestDocId, aggregateDocId, eventDocId } = require('../category-inbox-logic');
+const { NO_RECENT_CHECK_IN } = require('../protection-heartbeat-logic');
 
 const PROJECT_ID = 'demo-myexodus-category-inbox';
 const ALICE = 'alice-uid';
@@ -56,6 +57,7 @@ beforeEach(async () => {
     'categoryDeviceEvents', 'categoryDailyAggregates', 'categorySharingConsent',
     'categoryConsentAudit', 'partnerCategoryDigests', 'categoryNotifyOutbox',
     'partnerSharingEvents', 'pairings', 'users', 'rate-limits', 'deletionJobs',
+    'protectionStatus', 'dms_install_state', 'partnerDeviceLiveness',
   ]) {
     await db.recursiveDelete(db.collection(collection));
   }
@@ -537,6 +539,44 @@ test('partner inbox scoped to the selected pairing reads only that pair', async 
   await expectRejection(
     inbox(BOB, { pairId: 'pair-carol-bob' }), 'permission-denied', 'PAIRING_INACTIVE',
   );
+});
+
+test('protection entry carries the latest device check-in without faking a report', async () => {
+  // Owner incident 2026-12-13: the partner was told the phone checked in again while the
+  // reports card claimed "no recent device check-in" — the entry only knew protection
+  // beats. The check-in must surface; the state must stay unknown until a real report.
+  await setConsent([], { protectionSharing: true });
+  const dmsCheckInMs = NOW - 5 * 60 * 1000;
+  const contactCheckInMs = NOW - 60 * 1000;
+  await db.doc(`dms_install_state/${ALICE}_${ALICE_INSTALL}`).set({
+    uid: ALICE, install_id: ALICE_INSTALL, last_received_at_ms: dmsCheckInMs,
+  });
+  await db.doc(`partnerDeviceLiveness/${ALICE}:${BOB_INSTALL}`).set({
+    ownerUid: ALICE, lastAcceptedContactAtMs: contactCheckInMs,
+  });
+  const readInbox = () =>
+    createGetCategoryInboxHandler({ db, now: () => clockMs })({ auth: { uid: BOB }, data: {} });
+
+  let result = await readInbox();
+  let entry = result.protectionStatus.find((status) => status.subjectUid === ALICE);
+  assert.ok(entry, 'protection entry missing');
+  assert.strictEqual(entry.state, NO_RECENT_CHECK_IN);
+  assert.strictEqual(entry.lastCheckInAtMs, contactCheckInMs); // newest across channels
+  assert.strictEqual(entry.lastReceivedAtMs, null);
+
+  // Only a protection heartbeat is a protection report (§4.12) — it decides the state.
+  await db.doc(`protectionStatus/${ALICE}`).set({
+    state: 'ACTIVE', freshness: 'FRESH', datasetSequence: 2, lastReceivedAtMs: NOW,
+  });
+  result = await readInbox();
+  entry = result.protectionStatus.find((status) => status.subjectUid === ALICE);
+  assert.strictEqual(entry.state, 'ACTIVE');
+  assert.strictEqual(entry.lastCheckInAtMs, contactCheckInMs);
+
+  // Consent off hides the whole entry, so no check-in timestamp leaks.
+  await setConsent([], { protectionSharing: false });
+  result = await readInbox();
+  assert.strictEqual(result.protectionStatus.length, 0);
 });
 
 test('safe exit: deleteMyCategoryData removes every server-side trace of the caller', async () => {

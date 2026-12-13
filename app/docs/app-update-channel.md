@@ -39,10 +39,24 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-12):** `policy-000038` (sequence 38, OFFER 66/1.1.64, rollout 100) is
-latest, `artifact-v66` is the matching APK; publisher state `{highestPolicySequence: 38,
-highestVersionCode: 66}`. Dated publication records appear inline below and in
+**Current head (2026-12-13):** `policy-000039` (sequence 39, OFFER 67/1.1.65, rollout 100) is
+latest, `artifact-v67` is the matching APK; publisher state `{highestPolicySequence: 39,
+highestVersionCode: 67}`. Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-13 (v67/1.1.65).** Built with the permanent release identity
+(certificate SHA-256 `8f881880…854b`, versionCode 67 / versionName 1.1.65, APK 53,428,761
+bytes, SHA-256 `8051915fc05b9ac72471a1332195d927abe203cd72e2c6e02c10b83e2ac4f7e2`).
+`artifact-v67` published as an immutable prerelease; `policy-000039` published as latest with
+`update-manifest.json` plus the four `dataset-*.json` assets byte-identical to
+`policy-000038`'s. Verified after publication: `/releases/latest` redirects to
+`policy-000039`; the anonymous `latest/download/update-manifest.json` decodes to sequence 39,
+OFFER 67/1.1.65 at rollout 100, and the anonymous artifact download matches the signed size
+and SHA-256 above. The X6532 was updated by direct `install -r` to 1.1.65 before publication
+(versionCode=67 adb-verified), so it already runs the channel head; the in-app replacement
+path itself was proven on this device with the v65 → v66 self-update (see §7). Release notes:
+"the partner reports page now echoes device check-ins" (frontier: protection card shows the
+liveness check-in time instead of claiming no recent check-in).
 
 Artifact releases are prereleases so they can never become GitHub's `latest`. Each policy
 release is explicitly designated latest. The app reads one URL:

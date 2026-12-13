@@ -162,6 +162,35 @@ test('partner status: consent is required, and a missing check-in is unknown, no
   assert.strictEqual(at76.lastReceivedAtMs, NOW);
 });
 
+test('a live check-in surfaces additively without lifting the unknown state', () => {
+  // Owner incident 2026-12-13: the phone checked in (liveness channel) while no protection
+  // beat had ever arrived — the entry must carry the check-in time, but the state stays
+  // unknown because liveness is not a protection report (FR-16/AR-18).
+  const consent = { protectionSharing: true };
+  const checkedIn = visibleProtectionStatus(consent, null, NOW, NOW - 60 * 1000);
+  assert.strictEqual(checkedIn.state, NO_RECENT_CHECK_IN);
+  assert.strictEqual(checkedIn.lastCheckInAtMs, NOW - 60 * 1000);
+  assert.strictEqual(checkedIn.lastReceivedAtMs, null);
+
+  // No check-in row ever seen: the field stays null, nothing is invented.
+  assert.strictEqual(visibleProtectionStatus(consent, null, NOW).lastCheckInAtMs, null);
+
+  // Consent off hides the entry entirely, so the check-in never leaks.
+  assert.strictEqual(
+    visibleProtectionStatus({ protectionSharing: false }, null, NOW, NOW), null,
+  );
+
+  // A fresh protection beat still decides the state; the check-in rides along as context.
+  const fresh = visibleProtectionStatus(
+    consent,
+    { state: 'ACTIVE', freshness: 'FRESH', datasetSequence: 2, lastReceivedAtMs: NOW },
+    NOW + 1000,
+    NOW,
+  );
+  assert.strictEqual(fresh.state, 'ACTIVE');
+  assert.strictEqual(fresh.lastCheckInAtMs, NOW);
+});
+
 test('a stale degraded report stays degraded until the 75-minute window, then unknown', () => {
   const status = {
     state: 'DEGRADED', freshness: 'STALE', datasetSequence: 2, lastReceivedAtMs: NOW,

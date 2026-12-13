@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import com.example.myexodus.domainintel.CategoryCount
 import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.domainintel.CategoryTaxonomy
 import com.example.myexodus.domainintel.PartnerInbox
+import com.example.myexodus.domainintel.PartnerProtectionStatus
 import com.example.myexodus.domainintel.PartnerSharingEvent
 import com.example.myexodus.domainintel.PartnerSharingState
 import java.time.LocalDate
@@ -78,6 +80,41 @@ class CategoryReportsViewTest {
 
     private fun day(iso: String): String =
         LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+
+    /** Owner incident 2026-12-13: the check-in the partner was notified about must replace
+     *  the "no recent device check-in" claim, while the state stays honestly unknown. */
+    @Test
+    fun protectionCheckIn_surfacesWithoutFakingAProtectionState() {
+        val now = 1_760_000_000_000L
+        compose.setContent {
+            CompositionLocalProvider(LocalPartnerNowMillis provides now) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    CategoryReportsView(pairId = "pair-a", onLoad = {
+                        PartnerInbox(
+                            digests = emptyList(),
+                            protectionStatus = listOf(
+                                PartnerProtectionStatus(
+                                    subjectUid = "subject",
+                                    state = "NO_RECENT_CHECK_IN",
+                                    freshness = "NONE",
+                                    datasetSequence = 0,
+                                    lastReceivedAtMs = null,
+                                    lastCheckInAtMs = now - 5 * 60 * 1000,
+                                    source = "device_reported",
+                                ),
+                            ),
+                        )
+                    })
+                }
+            }
+        }
+
+        compose.onNodeWithText(
+            compose.activity.getString(R.string.partner_protection_checkin_only, "5m ago"),
+        ).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_protection_unknown)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.partner_reports_state_unknown)).assertIsDisplayed()
+    }
 
     @Test
     fun empty_showsTheExplanation_insideTheHubScroll() {

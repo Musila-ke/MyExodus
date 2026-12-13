@@ -53,11 +53,13 @@ const {
   buildSharingWakeData,
 } = require('./category-inbox-logic');
 const { visibleProtectionStatus } = require('./protection-heartbeat-logic');
+const { LIVENESS_COLLECTION } = require('./device-liveness-logic');
 
 require('./fcm-transport'); // registers the 'fcm' transport (AD-04)
 
 const REGION = 'us-central1';
 const MAX_PAIRINGS_PER_USER = 50;
+const MAX_INSTALLS_PER_SUBJECT = 20;
 const MAX_SUBJECT_DIGESTS_PER_SCRUB = 90;
 const CLEANUP_BATCH = 200;
 const RETENTION_COLLECTIONS = [
@@ -510,9 +512,19 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
       ...digestSubjectUids,
       ...relationships.map((relationship) => relationship.subjectUid),
     ])];
-    const [consentDocs, statusDocs] = await Promise.all([
+    const [consentDocs, statusDocs, installStateSnaps, livenessSnaps] = await Promise.all([
       Promise.all(subjectUids.map((uid) => db.doc(`categorySharingConsent/${uid}`).get())),
       Promise.all(subjectUids.map((uid) => db.doc(`protectionStatus/${uid}`).get())),
+      // Owner incident 2026-12-13: the check-in a partner is notified about is written by the
+      // liveness channels (DMS heartbeat / signed contact), not the protection heartbeat —
+      // read both so this entry can never claim "no recent device check-in" right after the
+      // partner was told the device checked in. The timestamp stays additive context only.
+      Promise.all(subjectUids.map((uid) =>
+        db.collection('dms_install_state').where('uid', '==', uid)
+          .limit(MAX_INSTALLS_PER_SUBJECT).get())),
+      Promise.all(subjectUids.map((uid) =>
+        db.collection(LIVENESS_COLLECTION).where('ownerUid', '==', uid)
+          .limit(MAX_INSTALLS_PER_SUBJECT).get())),
     ]);
     const consentBySubject = new Map(consentDocs.map((doc) => [
       doc.id, doc.exists ? doc.data() : null,
@@ -520,6 +532,16 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
     const statusBySubject = new Map(statusDocs.map((doc) => [
       doc.id, doc.exists ? doc.data() : null,
     ]));
+    const lastCheckInBySubject = new Map(subjectUids.map((uid, index) => {
+      let latest = 0;
+      for (const doc of [...installStateSnaps[index].docs, ...livenessSnaps[index].docs]) {
+        const data = doc.data();
+        const at = Number(data.last_received_at_ms) ||
+          Number(data.lastAcceptedContactAtMs) || 0;
+        if (at > latest) latest = at;
+      }
+      return [uid, latest];
+    }));
     const sharedBySubject = new Map(subjectUids.map((uid) => [
       uid, sharedCategoriesOf(consentBySubject.get(uid)),
     ]));
@@ -559,6 +581,7 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
         consentBySubject.get(relationship.subjectUid),
         statusBySubject.get(relationship.subjectUid),
         nowMs,
+        lastCheckInBySubject.get(relationship.subjectUid),
       );
       if (entry) protectionStatus.push({ subjectUid: relationship.subjectUid, ...entry });
     }
