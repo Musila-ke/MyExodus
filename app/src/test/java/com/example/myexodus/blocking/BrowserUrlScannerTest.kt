@@ -294,6 +294,36 @@ class BrowserUrlScannerTest {
         assertEquals(listOf(BlockDecision.Allow), results.map { it.second })
     }
 
+    // --- Page host for scoping category cards to the visited page (owner report 2026-12-14) ---
+
+    @Test
+    fun pageHost_readsSchemeLessAddressBarText() {
+        val scanner = scanner("jumia.co.ke")
+        assertEquals("jumia.co.ke", scanner.pageHost(chromeRoot("x"), CHROME_BAR))
+    }
+
+    @Test
+    fun pageHost_readsFullUrlHost() {
+        val scanner = scanner("https://www.example.com/path?q=1")
+        assertEquals("www.example.com", scanner.pageHost(chromeRoot("x"), CHROME_BAR))
+    }
+
+    @Test
+    fun pageHost_nullWhileAddressBarEditing() {
+        // An omnibox autocomplete preview is not a committed page.
+        val scanner = scanner("pornhub.com", focused = { true })
+        assertNull(scanner.pageHost(chromeRoot("x"), CHROME_BAR))
+    }
+
+    @Test
+    fun pageHost_nullForNonPageText() {
+        val scanner = scanner("Search or type URL")
+        assertNull(scanner.pageHost(chromeRoot("x"), CHROME_BAR))
+        assertNull(scanner("pornhub").pageHost(chromeRoot("x"), CHROME_BAR))
+        assertNull(scanner("about:blank").pageHost(chromeRoot("x"), CHROME_BAR))
+        assertNull(scanner(null).pageHost(chromeRoot("x"), CHROME_BAR))
+    }
+
     // --- Address-bar edit session (device-caught 2026-10-17) ---
 
     @Test

@@ -114,15 +114,27 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
 - UI: `ui/settings/CategorySettingsScreen.kt` (+ `DomainIntelViewModel`), status row in
   Settings, partner inbox in `ui/partner/CategoryReportsView.kt`.
 - **Category block card:** a blocked DNS answer calls
-  `BlockerAccessibilityService.showCategoryBlock(qname, categoryIds)`; while a discovered
-  browser is foreground, the a11y host shows `OverlayContent.CategoryBlocked` — the host
-  named, the category label, "Go to a different site" and the in-place Close (the card is
-  persistent like the walls; Close lifts it without eviction). A null-package window event
-  (cold-start Chrome) must not hide it — only a real foreground transition does
-  (device-caught 2026-12-11: the card vanished 445 ms after appearing). The view pre-applies
-  its type scale at construction because the process's first font-variation instantiation
-  costs ~770 ms of native font work — paid at the service prewarm, not the first block
-  (device-measured: first card 925 ms → 71 ms).
+  `BlockerAccessibilityService.showCategoryBlock(qname, categoryIds)`. The card is bound to
+  the browser's **page host**, not merely to a discovered browser being foreground (v70,
+  owner report 2026-12-14: Jumia's ad-tech subresources — pubmatic, tapad, 360yield,
+  media.net, rubiconproject, agkn — are classified Adult in the dataset and raised the Adult
+  card over unrelated pages). `BrowserUrlScanner.pageHost(root, viewId)` reads the address
+  bar (null while mid-edit or non-page text) and `sameSite(blockedHost, pageHost)` accepts
+  only equal or dot-boundary suffix hosts either way (Chrome's `www.` elision); a mismatch
+  logs `category card skip … reason=not-page-host` and shows nothing. Because the address
+  bar may still show the previous page when the QNAME lookup fires, the blocked host is
+  kept pending for 5 s (max 64, deduped) and the navigation's own URL scan raises the card
+  once the bar commits to it (`reason=page-match`); a bar that never commits lets the entry
+  expire. The card lifts when the browser navigates away to a different page (URL-scan
+  Allow branch hides a `CategoryBlocked` whose host no longer matches) or via "Go to a
+  different site" (about:blank in the same browser) and Close. The shared path serves all
+  categories and any discovered browser (Chrome/Brave `url_bar`, Firefox `url_bar_text`).
+  A null-package window event (cold-start Chrome) must not hide it — only a real foreground
+  transition does (device-caught 2026-12-11: the card vanished 445 ms after appearing). The
+  view pre-applies its type scale at construction because the process's first font-variation
+  instantiation costs ~770 ms of native font work — paid at the service prewarm, not the
+  first block (device-measured: first card 925 ms → 71 ms). Device proof:
+  `device-evidence-2026-12-14-category-card-scoping.md`.
 
 ## Data model (Room v36, additive)
 

@@ -39,9 +39,9 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-14):** `policy-000042` (sequence 42, OFFER 69/1.1.67, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v69` is the matching APK; publisher state
-`{highestPolicySequence: 42, highestVersionCode: 69}`. Dated publication records appear inline
+**Current head (2026-12-14):** `policy-000043` (sequence 43, OFFER 70/1.1.68, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v70` is the matching APK; publisher state
+`{highestPolicySequence: 43, highestVersionCode: 70}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
 
 **Publication record, 2026-12-14 (v68/1.1.66).** Built with the permanent release identity
@@ -106,6 +106,30 @@ notes (`2026-12-14-v69-post-update-x6532.png`); Settings → Updates shows "Up t
 2 minutes ago" and About "Version 1.1.67"
 (`2026-12-14-v69-settings-version-x6532.png`); `scripts/rotation-guard.sh` re-verified
 `accelerometer_rotation=0 user_rotation=0`.
+
+**Publication record, 2026-12-14 (v70/1.1.68).** Category-card page-host scoping fix (owner
+report: Jumia raised the Adult card for ad subresources). Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 70 / versionName 1.1.68,
+APK 53,428,761 bytes, SHA-256
+`cc85c728df98db5ecfe40773f5a76208eb98cbe132b0c2171e8265c76676311c`, `BUILD_CONFIG`
+`UPDATE_RELEASE_REPOSITORY` value `Musila-ke/MyExodus-Releases` present in classes4.dex,
+signed by the release identity (certificate SHA-256 `8f881880…854b`). `artifact-v70` published
+as an immutable prerelease (`app-release.apk`); `policy-000043` published as latest with
+`update-manifest.json` (1,362 B, SHA-256
+`ae7ddd6a5b04408b389f4bbfc44531f6df98e1325e8ee47b2980c413a17caf53`, payload `policySequence`
+43, cohort salt `983aa2dd199294a3f2dcdc2afee10e4a`, rollout 100) plus the four
+`dataset-*.json` assets byte-identical to `policy-000042`'s. Verified anonymously: the
+`latest/download/update-manifest.json` hashes to `ae7ddd6a…` and decodes to sequence 43,
+OFFER 70/1.1.68 at rollout 100 with the signed notes; the anonymous APK download is
+53,428,761 bytes with SHA-256 `cc85c728…`; all four dataset assets match the sequence-3
+record. **X6532 device leg:** v70 installed over v69 with `install -r` (data preserved,
+`firstInstallTime` 2026-11-15 17:13:06, versionCode=70/1.1.68) — the shipped binary itself
+was device-tested (Jumia no card in Chrome and Brave with `reason=not-page-host` skip logs;
+blocked category sites still raise the card and it lifts on Close/different-site/Back) —
+`app/docs/device-evidence-2026-12-14-category-card-scoping.md`. The in-app self-update
+v69 → v70 through the live channel was not run (the device already ran v70): the anonymous
+channel verification above covers manifest/signature/artifact integrity, and the update
+path itself is unchanged from v69.
 
 **Publication record, 2026-12-14 (dataset sequence 3, policy-000040).** Release `dataset-v3`
 published as an immutable prerelease with `domain_dataset_3.db.gz` (13,559,089 bytes,

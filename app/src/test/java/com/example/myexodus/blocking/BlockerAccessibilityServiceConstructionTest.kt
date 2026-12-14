@@ -107,6 +107,26 @@ class BlockerAccessibilityServiceConstructionTest {
     }
 
     @Test
+    fun sameSite_bindsCardToTheVisitedSiteOnly() {
+        // Owner report 2026-12-14: Jumia's ad subresource raised the Adult card.
+        assertTrue(BlockerAccessibilityService.sameSite("simage4.pubmatic.com", "jumia.co.ke").not())
+        assertTrue(BlockerAccessibilityService.sameSite("pixel.tapad.com", "jumia.co.ke").not())
+        assertTrue(BlockerAccessibilityService.sameSite("ad.360yield.com", "jumia.co.ke").not())
+        // The user's own navigation matches, including Chrome's elided `www.`.
+        assertTrue(BlockerAccessibilityService.sameSite("pornhub.com", "pornhub.com"))
+        assertTrue(BlockerAccessibilityService.sameSite("www.pornhub.com", "pornhub.com"))
+        assertTrue(BlockerAccessibilityService.sameSite("pornhub.com", "www.pornhub.com"))
+        assertTrue(BlockerAccessibilityService.sameSite("m.pornhub.com", "pornhub.com"))
+        assertTrue(BlockerAccessibilityService.sameSite("pornhub.com", "m.pornhub.com"))
+        // Dot-boundary suffix only: an attacker-ish lookalike is a different site.
+        assertTrue(BlockerAccessibilityService.sameSite("example.com", "example.com.evil.com").not())
+        assertTrue(BlockerAccessibilityService.sameSite("pornhub.com", "notpornhub.com").not())
+        // Case, trailing dot and IDN forms normalize to the same site.
+        assertTrue(BlockerAccessibilityService.sameSite("WWW.PornHub.com.", "pornhub.com"))
+        assertTrue(BlockerAccessibilityService.sameSite("xn--bcher-kva.example", "bücher.example"))
+    }
+
+    @Test
     fun wallLaunchInFlight_suppressesHomeOnlyForTheJustLaunchedWall() {
         // Regression (emulator-5554, 2026-11-02): the FGS launched BlockerActivity, then five
         // queued WSCs each fired a global HOME during its launch transition — root still read

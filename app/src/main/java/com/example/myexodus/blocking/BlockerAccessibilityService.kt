@@ -23,6 +23,7 @@ import com.example.myexodus.MainActivity
 import com.example.myexodus.R
 import com.example.myexodus.registerSystemReceiver
 import com.example.myexodus.domainintel.CategoryTaxonomy
+import com.example.myexodus.domainintel.DomainNormalizer
 import com.example.myexodus.ui.settings.categoryNameRes
 import java.net.IDN
 import com.example.myexodus.blocking.recovery.RecoveryStateStore
@@ -1147,13 +1148,31 @@ class BlockerAccessibilityService : AccessibilityService() {
                 if (current is OverlayContent.DailyLimitBlocked) return
                 // The scanned address bar is the NXDOMAIN'd host — it matches no rule, so
                 // the scan Allowed and hid the category card moments after the sinkhole
-                // showed it (device-caught 2026-12-11). Only the card's Close lifts it.
-                if (current is OverlayContent.CategoryBlocked) return
+                // showed it (device-caught 2026-12-11). It stays while the browser is still
+                // on that blocked site; once the bar shows another page the card lifts, and
+                // a pending block matching the new page raises its card (owner report
+                // 2026-12-14: a card over a page the user has left is a wall at the wrong
+                // time; the navigation's own scan is also where a card whose bar was still
+                // on the old page at DNS time gets raised).
+                if (current is OverlayContent.CategoryBlocked &&
+                    canonical != null && sameSite(current.host, canonical.hostUnicode)
+                ) return
                 if ((current as? OverlayContent.Warning)?.packageName == browserPackage) return
+                pendingCategoryCard(canonical, browserPackage)?.let { card ->
+                    Log.i(TAG, "category card show host=${card.host} fg=$browserPackage page=${canonical?.hostUnicode} reason=page-match")
+                    overlay.show(generation, displayId, overlay.displayBounds(displayId), card)
+                    return
+                }
                 overlay.hide(generation, displayId)
             }
         }
     }
+
+    /** A host the sinkhole blocked moments ago, waiting for the browser's address bar to
+     *  commit to it (main thread only; bounded and short-lived, see [showCategoryBlock]). */
+    private data class PendingCategoryBlock(val host: String, val categoryIds: IntArray, val atMs: Long)
+
+    private val pendingCategoryBlocks = ArrayList<PendingCategoryBlock>()
 
     /** Owner-directed 2026-12-11: a category DNS block used to surface as nothing but the
      *  browser's own synthetic NXDOMAIN page. Called from the sinkhole (any thread) for a
@@ -1161,44 +1180,81 @@ class BlockerAccessibilityService : AccessibilityService() {
      *  browser in the foreground, and never over a standing card. An unbound service (Basic
      *  mode) or a non-browser foreground stays silent — a background app's blocked lookup
      *  must not wall whatever happens to be in front. The synthetic NXDOMAIN is unchanged
-     *  (FR-14); this card only explains it. */
+     *  (FR-14); this card only explains it.
+     *
+     *  Owner report 2026-12-14: Jumia raised the Adult card for an ad subresource. A DNS
+     *  match says only that some page component asked for a blocked host — the card is the
+     *  user's own navigation only when the address bar shows that host (same site). The host
+     *  is kept pending briefly so the navigation's own URL scan raises the card once the bar
+     *  commits to the blocked page (a bar still on the previous page at DNS time), and a
+     *  mismatch simply expires. */
     fun showCategoryBlock(host: String, categoryIds: IntArray) {
         mainHandler.post {
-            val root = runCatching { rootInActiveWindow }.getOrNull()
-            if (root == null) {
-                Log.i(TAG, "category card skip host=$host reason=no-root")
-                return@post
-            }
-            val packageName = runCatching { root.packageName?.toString() }.getOrNull()
-            if (packageName.isNullOrEmpty()) {
-                Log.i(TAG, "category card skip host=$host reason=no-root-package")
-                return@post
-            }
-            if (packageName == this.packageName) {
-                Log.i(TAG, "category card skip host=$host reason=own-window")
-                return@post
-            }
-            if (scanner.viewIdFor(packageName) { root } == null) {
-                Log.i(TAG, "category card skip host=$host fg=$packageName reason=not-browser")
-                return@post
-            }
-            val displayId = windowFor(root.windowId)?.displayIdOrDefault() ?: Display.DEFAULT_DISPLAY
-            if (overlay.currentContent(displayId) != null) {
-                Log.i(TAG, "category card skip host=$host reason=scene-up")
-                return@post
-            }
-            Log.i(TAG, "category card show host=$host fg=$packageName cats=${categoryIds.joinToString()}")
-            overlay.show(
-                stateMachine.currentGeneration,
-                displayId,
-                overlay.displayBounds(displayId),
-                OverlayContent.CategoryBlocked(
-                    host = displayHost(host),
-                    categoryLabel = categoryLabel(categoryIds),
-                    browserPackage = packageName,
-                ),
-            )
+            val now = SystemClock.uptimeMillis()
+            pendingCategoryBlocks.removeAll { now - it.atMs > CATEGORY_CARD_PENDING_MS || it.host == host }
+            if (pendingCategoryBlocks.size >= CATEGORY_CARD_PENDING_MAX) pendingCategoryBlocks.removeAt(0)
+            pendingCategoryBlocks.add(PendingCategoryBlock(host, categoryIds, now))
+            evaluateCategoryCard(host, categoryIds)
         }
+    }
+
+    private fun evaluateCategoryCard(host: String, categoryIds: IntArray) {
+        val root = runCatching { rootInActiveWindow }.getOrNull()
+        if (root == null) {
+            Log.i(TAG, "category card skip host=$host reason=no-root")
+            return
+        }
+        val packageName = runCatching { root.packageName?.toString() }.getOrNull()
+        if (packageName.isNullOrEmpty()) {
+            Log.i(TAG, "category card skip host=$host reason=no-root-package")
+            return
+        }
+        if (packageName == this.packageName) {
+            Log.i(TAG, "category card skip host=$host reason=own-window")
+            return
+        }
+        val viewId = scanner.viewIdFor(packageName) { root }
+        if (viewId == null) {
+            Log.i(TAG, "category card skip host=$host fg=$packageName reason=not-browser")
+            return
+        }
+        val pageHost = scanner.pageHost(root, viewId)
+        if (pageHost == null || !sameSite(host, pageHost)) {
+            Log.i(TAG, "category card skip host=$host fg=$packageName pageHost=$pageHost reason=not-page-host")
+            return
+        }
+        val displayId = windowFor(root.windowId)?.displayIdOrDefault() ?: Display.DEFAULT_DISPLAY
+        if (overlay.currentContent(displayId) != null) {
+            Log.i(TAG, "category card skip host=$host reason=scene-up")
+            return
+        }
+        Log.i(TAG, "category card show host=$host fg=$packageName pageHost=$pageHost cats=${categoryIds.joinToString()}")
+        overlay.show(
+            stateMachine.currentGeneration,
+            displayId,
+            overlay.displayBounds(displayId),
+            OverlayContent.CategoryBlocked(
+                host = displayHost(host),
+                categoryLabel = categoryLabel(categoryIds),
+                browserPackage = packageName,
+            ),
+        )
+        pendingCategoryBlocks.removeAll { it.host == host }
+    }
+
+    /** The pending category card a committed page now proves: the address bar shows the same
+     *  site as a host the sinkhole blocked moments ago. */
+    private fun pendingCategoryCard(canonical: CanonicalUrl?, browserPackage: String): OverlayContent.CategoryBlocked? {
+        if (canonical == null) return null
+        val now = SystemClock.uptimeMillis()
+        pendingCategoryBlocks.removeAll { now - it.atMs > CATEGORY_CARD_PENDING_MS }
+        val match = pendingCategoryBlocks.firstOrNull { sameSite(it.host, canonical.hostUnicode) } ?: return null
+        pendingCategoryBlocks.remove(match)
+        return OverlayContent.CategoryBlocked(
+            host = displayHost(match.host),
+            categoryLabel = categoryLabel(match.categoryIds),
+            browserPackage = browserPackage,
+        )
     }
 
     /** The QNAME as the user recognizes it: no trailing dot, IDN decoded when possible. */
@@ -1369,6 +1425,20 @@ class BlockerAccessibilityService : AccessibilityService() {
             targetPackage: String,
         ): Boolean = launchedPackage == targetPackage &&
             nowElapsedMs - launchedAtElapsedMs in 0..WALL_LAUNCH_SUPPRESS_MS
+
+        /** Whether a blocked QNAME belongs to the site the browser is actually showing:
+         *  equal or dot-boundary suffix either way (Chrome elides a leading `www.`). An ad or
+         *  tracker subresource on another site never matches (owner report 2026-12-14). */
+        internal fun sameSite(blockedHost: String, pageHost: String): Boolean {
+            val blocked = DomainNormalizer.normalize(blockedHost) ?: return false
+            val page = DomainNormalizer.normalize(pageHost) ?: return false
+            return blocked == page || blocked.endsWith(".$page") || page.endsWith(".$blocked")
+        }
+
+        /** How long a sinkhole-blocked host may wait for the browser's address bar to commit
+         *  to it, and the cap on hosts kept pending across ad bursts. */
+        private const val CATEGORY_CARD_PENDING_MS = 5_000L
+        private const val CATEGORY_CARD_PENDING_MAX = 64
 
         /** How long to wait after a null-window WSC before re-checking the live window list. */
         private const val DEFERRED_WSC_MS = 400L

@@ -79,6 +79,21 @@ class BrowserUrlScanner(
         return found
     }
 
+    /**
+     * The host the address bar currently shows, or null when the bar holds no page-like
+     * address (new tab, omnibox hint) or is mid-edit (same focus evidence rule as
+     * [onContentChanged]). Used to bind a category block card to the page the user is
+     * actually visiting: a DNS lookup for a blocked subresource must not wall an unrelated
+     * page (owner report 2026-12-14: Jumia's ad requests raised the Adult card).
+     */
+    fun pageHost(root: AccessibilityNodeInfo?, viewId: String): String? {
+        val field = extractUrlField(root, viewId) ?: return null
+        if (field.focused) return null
+        val canonical = UrlPattern.canonicalizeCandidate(field.text) ?: return null
+        if (!isPageLike(canonical)) return null
+        return canonical.hostUnicode
+    }
+
     fun onContentChanged(
         packageName: String,
         viewId: String,
