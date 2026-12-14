@@ -197,14 +197,23 @@ private fun UpdateDialog(
                     }
                     UpdatePhase.PAUSED -> Text(stringResource(R.string.settings_update_paused))
                     UpdatePhase.VERIFYING -> BusyLine(stringResource(R.string.settings_update_verifying))
-                    UpdatePhase.READY_TO_INSTALL -> {
+                    // Tapping Install runs the fresh-policy fetch and the 53 MB session write
+                    // before the phase changes; without the busy line the dialog looked frozen
+                    // (owner report 2026-12-14).
+                    UpdatePhase.READY_TO_INSTALL -> if (state.busy) {
+                        BusyLine(stringResource(R.string.settings_update_staging))
+                    } else {
                         Text(stringResource(R.string.settings_update_ready))
                         state.error?.let { Text(failureText(it)) }
                     }
-                    UpdatePhase.NEEDS_PERMISSION ->
+                    UpdatePhase.NEEDS_PERMISSION -> if (state.busy) {
+                        BusyLine(stringResource(R.string.settings_update_staging))
+                    } else {
                         Text(stringResource(R.string.settings_update_needs_permission))
+                    }
                     UpdatePhase.STAGING -> BusyLine(stringResource(R.string.settings_update_staging))
-                    UpdatePhase.INSTALLING -> Text(stringResource(R.string.settings_update_installing))
+                    UpdatePhase.INSTALLING ->
+                        BusyLine(stringResource(R.string.settings_update_installing))
                     UpdatePhase.AWAITING_CONFIRMATION ->
                         Text(stringResource(R.string.settings_update_awaiting))
                     UpdatePhase.STATUS_UNKNOWN ->

@@ -1,8 +1,10 @@
 package com.example.myexodus.domainintel
 
+import com.example.myexodus.vpn.VpnEngineState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -39,6 +41,116 @@ class ProtectionHeartbeatWireTest {
             DomainIntelStatus.ERROR,
         ).forEach {
             assertEquals("DEGRADED", ProtectionHeartbeatWire.stateOf(it))
+        }
+    }
+
+    @Test
+    fun stateOf_joinsRuntimeStatusWithTheLiveEngineState() {
+        assertEquals(
+            "ACTIVE",
+            ProtectionHeartbeatWire.stateOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY,
+                VpnEngineState.ACTIVE,
+            ),
+        )
+        assertEquals(
+            "DEGRADED",
+            ProtectionHeartbeatWire.stateOf(
+                DomainIntelStatus.DEGRADED_STALE_DATASET,
+                VpnEngineState.ACTIVE,
+            ),
+        )
+        // Engine degraded lowers an active claim; non-protection states pass through.
+        assertEquals(
+            "DEGRADED",
+            ProtectionHeartbeatWire.stateOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY,
+                VpnEngineState.DEGRADED,
+            ),
+        )
+        assertEquals(
+            "STOPPED",
+            ProtectionHeartbeatWire.stateOf(DomainIntelStatus.STOPPED, VpnEngineState.DEGRADED),
+        )
+        assertEquals(
+            "DISABLED",
+            ProtectionHeartbeatWire.stateOf(
+                DomainIntelStatus.REMOTE_DISABLED,
+                VpnEngineState.DEGRADED,
+            ),
+        )
+        // Tunnel down: an active claim is not protection the device has.
+        listOf(VpnEngineState.STOPPED, VpnEngineState.FAILED, VpnEngineState.REVOKED).forEach {
+            assertEquals(
+                "STOPPED",
+                ProtectionHeartbeatWire.stateOf(DomainIntelStatus.ACTIVE_UDP_DNS_ONLY, it),
+            )
+            assertEquals(
+                "STOPPED",
+                ProtectionHeartbeatWire.stateOf(
+                    DomainIntelStatus.DEGRADED_DATASET_MISSING,
+                    it,
+                ),
+            )
+            assertEquals(
+                "STOPPED",
+                ProtectionHeartbeatWire.stateOf(DomainIntelStatus.STOPPED, it),
+            )
+            assertEquals(
+                "DISABLED",
+                ProtectionHeartbeatWire.stateOf(DomainIntelStatus.REMOTE_DISABLED, it),
+            )
+        }
+        // STARTING has no reading yet and may not claim running protection.
+        assertNull(
+            ProtectionHeartbeatWire.stateOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY,
+                VpnEngineState.STARTING,
+            ),
+        )
+        assertNull(
+            ProtectionHeartbeatWire.stateOf(
+                DomainIntelStatus.DEGRADED_STALE_DATASET,
+                VpnEngineState.STARTING,
+            ),
+        )
+        assertEquals(
+            "STOPPED",
+            ProtectionHeartbeatWire.stateOf(DomainIntelStatus.STOPPED, VpnEngineState.STARTING),
+        )
+        assertEquals(
+            "DISABLED",
+            ProtectionHeartbeatWire.stateOf(
+                DomainIntelStatus.REMOTE_DISABLED,
+                VpnEngineState.STARTING,
+            ),
+        )
+        assertNull(ProtectionHeartbeatWire.stateOf(DomainIntelStatus.STARTING, VpnEngineState.ACTIVE))
+    }
+
+    @Test
+    fun stateOf_neverClaimsActiveUnlessStatusAndEngineAreBothActive() {
+        val vocabulary = setOf("ACTIVE", "DEGRADED", "STOPPED", "DISABLED")
+        for (status in DomainIntelStatus.values()) {
+            for (engine in VpnEngineState.values()) {
+                val wire = ProtectionHeartbeatWire.stateOf(status, engine)
+                if (wire != null) {
+                    assertTrue("$wire for $status/$engine", wire in vocabulary)
+                }
+                if (wire == "ACTIVE") {
+                    assertEquals(DomainIntelStatus.ACTIVE_UDP_DNS_ONLY, status)
+                    assertEquals(VpnEngineState.ACTIVE, engine)
+                }
+                if (status == DomainIntelStatus.STARTING) assertNull(wire)
+                // An engine still starting cannot back any protection claim, whatever the
+                // runtime status says.
+                if (engine == VpnEngineState.STARTING) {
+                    val claimsProtection = status == DomainIntelStatus.ACTIVE_UDP_DNS_ONLY ||
+                        status.name.startsWith("DEGRADED") ||
+                        status == DomainIntelStatus.ERROR
+                    if (claimsProtection) assertNull(wire)
+                }
+            }
         }
     }
 

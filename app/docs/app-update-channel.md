@@ -39,10 +39,44 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-13):** `policy-000039` (sequence 39, OFFER 67/1.1.65, rollout 100) is
-latest, `artifact-v67` is the matching APK; publisher state `{highestPolicySequence: 39,
-highestVersionCode: 67}`. Dated publication records appear inline below and in
-`app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+**Current head (2026-12-14):** `policy-000040` (sequence 40, OFFER 67/1.1.65, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v67` is the matching APK; publisher state
+`{highestPolicySequence: 40, highestVersionCode: 67}`. Dated publication records appear inline
+below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-14 (dataset sequence 3, policy-000040).** Release `dataset-v3`
+published as an immutable prerelease with `domain_dataset_3.db.gz` (13,559,089 bytes,
+SHA-256 `7fee78e8cf2b5430f6f93a87983edd79c1d914195a9a87ba47df9e66dd6150ba`; uncompressed DB
+34,562,048 bytes, SHA-256 `a5a1ac1524ab0d60113877f2c0d92c3cab381151888eae159791d5b1745e0890`,
+645,617 rows, minimumAppVersionCode 61; third-party infrastructure roots subtracted —
+`app/docs/domain-intelligence.md`). `policy-000040` published as latest re-offering
+artifact-v67 at rollout 100 (payload `policySequence` 40, cohort salt
+`d59c1990762e545b54a6e0bdf4fdc2bb`) with the four dataset metadata assets carrying the
+sequence-3 envelopes (`dataset-root.json` 2,187 B `fd6ae602…`; `dataset-snapshot.json` 551 B
+`970202a4…`; `dataset-targets.json` 1,115 B `2ab95006…`; `dataset-timestamp.json` 555 B
+`f30b5479…`; `update-manifest.json` 1,222 B `3d341777…`). Verified after publication: the
+anonymous `latest/download/update-manifest.json` hashes to `3d341777…` and the anonymous
+`latest/download/dataset-targets.json` hashes to `2ab95006…`, decoding to targets version 3,
+dataset sequence 3, the URL/SHA-256/size above and killSwitch clear. No new app artifact was
+built for this policy (the dataset arrives over the signed dataset channel; the v68 dev tree
+is unshipped).
+
+**Incident record, 2026-12-14 (artifact-v63 channel-less build).** `artifact-v63` (versionCode
+63 / 1.1.61, published 2026-12-11 22:14Z) was built with `./gradlew :app:assembleRelease -q`
+without `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; its dex
+`BuildConfig.UPDATE_RELEASE_REPOSITORY` value is `""` (dexdump-verified), so
+`UpdateConfig.configured=false` and every install of 1.1.61 shows "This build has no update
+channel" and can never check for updates. `artifact-v64` (1.1.62) through `artifact-v67` carry
+`"Musila-ke/MyExodus-Releases"` (dexdump-verified). Prevention: `app/build.gradle.kts` now
+throws on any release-assembly task graph (`assemble*Release`/`bundle*Release`/`package*Release`)
+when the property is blank; verified with `:app:assembleRelease -m` failing without the flag,
+succeeding with it, and `:app:assembleDebug -m` unaffected. Reach-out to stuck v63 installs:
+`clientCompatibility/current` raised from `minimumVersionCode: 2` to `64` with the
+`updateMessage` pointing at `github.com/Musila-ke/MyExodus-Releases/releases/tag/artifact-v67`
+(live `getClientCompatibility` returns 64 and the message; artifact-v63 carries the gate —
+`ClientCompatibility`, `getClientCompatibility`, `update_required_*` resources all present in
+its dex/resources). On next launch every sub-v64 install shows the blocking "Update required"
+screen with the link and a "Check again" button; v64+ unaffected.
 
 **Publication record, 2026-12-13 (v67/1.1.65).** Built with the permanent release identity
 (certificate SHA-256 `8f881880…854b`, versionCode 67 / versionName 1.1.65, APK 53,428,761
@@ -627,7 +661,10 @@ across a real v4 to v5 replacement: notice shown once, OK cleared it, relaunch d
 attempt stays `READY_TO_INSTALL` with `WAITING_FOR_POLICY_CONFIRMATION`; the dialog shows that
 mapped explanation and the primary action becomes Retry, so the refusal is visible and
 actionable rather than a silent no-op. Verified on the emulator with a faithful injected
-attempt state (2026-11-07).
+attempt state (2026-11-07). While an install tap is in flight (`state.busy`: fresh-policy
+fetch + session write), `READY_TO_INSTALL` and `NEEDS_PERMISSION` show a spinner with
+"Preparing the installer session…" instead of a frozen disabled button, and `INSTALLING`
+shows "Waiting for the system installer…" with a spinner (owner report 2026-12-14).
 
 `FAILED` retries transient download failures directly. Authority failures
 (`NO_STABLE_POLICY`, `POLICY_INVALID`, `POLICY_ROLLBACK`, `POLICY_CONFLICT`, `HALTED`,
@@ -735,7 +772,10 @@ after the envelope is written, so a failed run does not burn a sequence.
 Publication steps:
 
 1. Build and sign the exact universal APK with the permanent release identity, with a
-   `versionCode` above every published or installed version.
+   `versionCode` above every published or installed version. The build requires
+   `-Pmyexodus.updateRepository=<owner>/<releases-repo>`; `app/build.gradle.kts` fails any
+   release-assembly task graph without it (guard added after the v63 channel-less artifact
+   incident, 2026-12-14).
 2. Run the script for the intended cohort, for example 5 percent.
 3. Publish the APK as an immutable prerelease tagged `artifact-v<versionCode>`.
 4. Publish `update-manifest.json` as an immutable non-prerelease tagged

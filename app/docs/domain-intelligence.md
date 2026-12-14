@@ -3,30 +3,43 @@
 *Status: PARTIAL per plan, one gap left. Enforcement engine, consent path, partner backend,
 production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
 with the remote kill switch are implemented; the backend is deployed (us-central1) and
-device-verified; v66/1.1.64 published (artifact-v66, policy-000038 latest, 2026-12-12: anonymous
-download byte-exact, envelope byte-identical to the signed local copy, the four dataset metadata
-assets re-attached and byte-identical via latest; the X6532 self-updated v65 → v66 through the
-in-app updater and kept `ACCESS_RESTRICTED_SETTINGS` allowed plus the accessibility service
-bound — the #37 `PACKAGE_SOURCE_OTHER` proof; v64/1.1.62 and policy-000036 were the prior
-publication — v63/1.1.61's artifact is channel-less, so v64 was the first install that could
-self-check again). v65 scopes the category reports page to the partner the hub has selected:
-the inbox read takes the pairing, a switched partner refetches the whole report, and a scoped
-pairing that has ended fails with couldn't-load + Retry rather than an empty page (ADR #333);
-the Recent sharing changes card was redesigned for clarity (title behind a divider, on/off
-glyph, roomier rows; text still scales through the theme). v64 added the share-toggle partner
-notifications with named copy: a category or protection-status consent change wakes only the
-active partner, the wake carries scope and taxonomy ids (no names, counts or uid), and the
-reports page shows the live sharing state and the recent changes (ADR #332). Since v59 the
-app bundles the compiled production dataset (`domain_dataset_2.db`, 645,773 rows, sequence 2,
-CC-BY-SA-4.0) and upgrades an existing activation on a higher sequence. The signed dataset
-channel is live: release `dataset-v2` (prerelease) plus `policy-000032` (latest) carrying
-`dataset-root/timestamp/snapshot/targets.json`; device-proven 2026-12-11 on the
-MyExodus_API37 emulator (`domain_intel` ledger `dataset_metadata_ok seq=2` →
-`dataset_activated seq=2`, floors root 1/timestamp 2/snapshot 2/targets 2, next check +24 h,
-server Date recorded). FR-17 protection-status heartbeat (§8.15/§4.12) is built, deployed
-(`submitProtectionHeartbeat`) and rig-proven (two-AVD LOCAL RIG, 2026-12-11: consent gate,
-accepted beat, partner-visible state and the 75-minute unknown transition); what stays
-BLOCKED is physical-partner-handset FCM and the pub/sub sweep, listed in the evidence doc.
+device-verified; v67/1.1.65 published (artifact-v67, policy-000039, 2026-12-13: the partner
+protection card echoes device check-ins). Dataset sequence 3 is live on the signed OTA channel
+(2026-12-14): release `dataset-v3` (prerelease, `domain_dataset_3.db.gz`, 13,559,089 bytes,
+SHA-256 `7fee78e8…6150ba`) and `policy-000040` (latest) carrying the sequence-3 metadata —
+645,617 rows, DB SHA-256 `a5a1ac15…5e0890`, minimumAppVersionCode 61. The bundled APK asset is
+still `domain_dataset_2.db` (sequence 2, 645,773 rows, CC-BY-SA-4.0); sequence 3 ships OTA
+only. Sequence 3 subtracts third-party infrastructure roots (ad/analytics/tracking/CDN/tag
+infrastructure, `tools/domain-dataset/third_party_infrastructure.txt`, 106 roots; the
+sequence-3 compile report rejected 161 feed entries as `third_party_infrastructure`, a
+3-rejection/1-accept self-check confirmed the subtraction in isolation). The §8.4
+validation gate is NOT_RUN — it
+requires an independently reviewed held-out corpus (99% precision) and none exists; the
+compile report records that explicitly (`validationGate`). The v68 dev tree fixes the FR-17
+client state: the heartbeat state joins the runtime status with the live tunnel state so a
+stopped/failed/revoked tunnel never reports ACTIVE, and engine transitions beat immediately
+(implemented + unit-tested 2026-12-14, not yet in a published artifact — v67 and earlier
+keep checking in only through the old gate).
+v66/1.1.64 published 2026-12-12 (the X6532 self-updated v65 → v66 through the in-app updater
+and kept `ACCESS_RESTRICTED_SETTINGS` allowed plus the accessibility service bound — the #37
+`PACKAGE_SOURCE_OTHER` proof; v63/1.1.61's artifact is channel-less). v65 scopes the category
+reports page to the partner the hub has selected: the inbox read takes the pairing, a switched
+partner refetches the whole report, and a scoped pairing that has ended fails with couldn't-load
++ Retry rather than an empty page (ADR #333); the Recent sharing changes card was redesigned
+for clarity (title behind a divider, on/off glyph, roomier rows; text still scales through the
+theme). v64 added the share-toggle partner notifications with named copy: a category or
+protection-status consent change wakes only the active partner, the wake carries scope and
+taxonomy ids (no names, counts or uid), and the reports page shows the live sharing state and
+the recent changes (ADR #332). Since v59 the app bundles the compiled production dataset and
+upgrades an existing activation on a higher sequence. The signed dataset channel is live
+(`dataset-root/timestamp/snapshot/targets.json` in latest policy releases); sequence 2 was
+device-proven 2026-12-11 on the MyExodus_API37 emulator (`domain_intel` ledger
+`dataset_metadata_ok seq=2` → `dataset_activated seq=2`, floors root 1/timestamp 2/snapshot
+2/targets 2, next check +24 h, server Date recorded). FR-17 protection-status heartbeat
+(§8.15/§4.12) is built, deployed (`submitProtectionHeartbeat`) and rig-proven (two-AVD LOCAL
+RIG, 2026-12-11: consent gate, accepted beat, partner-visible state and the 75-minute unknown
+transition); what stays BLOCKED is physical-partner-handset FCM and the pub/sub sweep, listed
+in the evidence doc.
 Dataset
 coverage is the compiled feeds (IPFire + Bon-Appetit, critical-infrastructure allowlisted),
 not every commercial category: matching is exact-list, so a site absent from the feeds loads
@@ -67,11 +80,18 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
 - `domainintel/CategorySync*.kt` / `CategoryInboxClient.kt` — consent mirror + closed-day
   uploads (batches ≤ 50, per-event verdicts, 30-day retention sweep) and the inbox client.
 - `domainintel/ProtectionHeartbeat.kt` + `ProtectionHeartbeatWorker.kt` — FR-17 client: a
-  30-minute periodic beat plus an immediate best-effort beat on every published status change
-  and on VPN stop/revoke (`stateOverride=STOPPED`). The worker is consent-gated on the local
-  `protection_sharing_preference` row, reads dataset facts from `DomainIntelRuntime`, sends
-  the closed §4.12 wire set (no hostnames/URLs/domains, AR-07), persists the server challenge
-  in prefs, and recovers once from a `CHALLENGE_MISMATCH` details payload.
+  30-minute periodic beat plus an immediate best-effort beat on every published status change,
+  on every tunnel engine-state change (`DnsSinkholeVpnService.evaluateHealth` / `fail`) and
+  on VPN stop/revoke (`stateOverride=STOPPED`). The wire state joins the runtime status with
+  the live tunnel state (`ProtectionHeartbeatWire.stateOf(status, engine)`): a claim of
+  running protection is lowered by the engine — ACTIVE only while the tunnel is ACTIVE,
+  DEGRADED when the engine runs degraded, STOPPED when the tunnel is down/failed/revoked;
+  while the engine is STARTING an active claim beats nothing, and reported STOPPED/DISABLED
+  pass through. The worker is consent-gated on the local `protection_sharing_preference` row
+  (a server `PERMISSION_DENIED/CONSENT_REQUIRED` reply is terminal — no retry storm), reads
+  dataset facts from `DomainIntelRuntime`, sends the closed §4.12 wire set (no
+  hostnames/URLs/domains, AR-07), persists the server challenge in prefs, and recovers once
+  from a `CHALLENGE_MISMATCH` details payload.
 - `domainintel/DatasetUpdater.kt` + `DatasetChain.kt` + `DatasetMetadata.kt` +
   `DatasetDownloader.kt` + `DatasetUpdateState.kt` — the signed dataset channel (§8.9/§8.10/
   §8.11/DR-07): one shared 24-hour slot (app start, screen open, and `UpdateCheckWorker` all
@@ -195,6 +215,19 @@ protection status has been reported yet"), `partner_protection_checkin_and_repor
 timestamps), `partner_protection_report_only` (protection reported, no check-in on record),
 with the plan's original copy kept for the no-information case. Server deploy: `getCategoryInbox`
 2026-12-13; shipped in v67/1.1.65.
+
+**Fixed the never-reports status, 2026-12-14 (owner incident: an account with
+`protectionSharing=true` since 12-12 and no `protectionStatus/{uid}` document — the partner
+card read "Unknown; checked in 9h ago" forever).** Root cause was client-side: the worker
+returned `Result.success()` before submitting whenever the pass had no override and
+`DnsSinkholeVpnService.state` was not ACTIVE/DEGRADED, so a consented phone whose tunnel was
+off never sent a beat (the server logic was verified deployed and sound — no beats arrived).
+Fix (v68 dev tree, not yet in a published artifact): the worker derives the wire state from
+`ProtectionHeartbeatWire.stateOf(runtime.status.value, DnsSinkholeVpnService.state)` and
+beats on schedule while consented, reporting the truthful STOPPED/DEGRADED state instead of
+silence; the VPN service enqueues an immediate beat on every engine state change
+(`evaluateHealth`) and on `fail()`. Unit proof:
+`ProtectionHeartbeatWireTest.stateOf_joinsRuntimeStatusWithTheLiveEngineState`.
 
 ## Privacy invariants (AR-07 and the plan's §10.3)
 

@@ -397,8 +397,12 @@ class DnsSinkholeVpnService : VpnService() {
         // Report on (state, code) change, not state alone: DEGRADED(DNS_LOOP_DOWN) must
         // re-classify to DEGRADED(PRIVATE_DNS_ACTIVE) once the loops come up.
         if (newState == state && code == healthCode) return
+        val stateChanged = newState != state
         state = newState
         healthCode = code
+        // §4.12 "on VPN start, every state transition": the engine moving between running
+        // states (STARTING→ACTIVE, ACTIVE↔DEGRADED, →FAILED) is a protection-state change.
+        if (stateChanged) enqueueProtectionHeartbeatNow(this)
         diagnostics?.record(DiagnosticArea.VPN, newState.name.lowercase(), code)
         reason = if (code.isEmpty()) "" else "$code private-dns=$privateDnsMode${if (privateDnsSpecifier.isNotEmpty()) " specifier=$privateDnsSpecifier" else ""}"
         Log.i(TAG, "MARKER: vpn-state $newState $code")
@@ -1126,8 +1130,8 @@ class DnsSinkholeVpnService : VpnService() {
         Log.w(TAG, "MARKER: vpn-state REVOKED")
         diagnostics?.record(DiagnosticArea.VPN, "revoked")
         state = VpnEngineState.REVOKED
-        // FR-17: best-effort explicit turn-off beat (the worker is consent-gated); after
-        // this the partner sees the reported state until the 75-minute window, then unknown.
+        // FR-17: explicit turn-off beat (the worker is consent-gated); periodic beats keep
+        // reporting STOPPED after this, and the 75-minute window only applies if beats stop.
         enqueueProtectionHeartbeatNow(this, stateOverride = "STOPPED")
         reason = "onRevoke"
         engine.onVpnRevoked() // §14 tamper counter, before the engine's shutdown
@@ -1154,6 +1158,7 @@ class DnsSinkholeVpnService : VpnService() {
     private fun fail(why: String) {
         diagnostics?.record(DiagnosticArea.VPN, "failed", why)
         state = VpnEngineState.FAILED
+        enqueueProtectionHeartbeatNow(this)
         reason = why
         stopAll()
         Log.e(TAG, "MARKER: vpn-state FAILED $why")

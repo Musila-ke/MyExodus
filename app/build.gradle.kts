@@ -10,6 +10,27 @@ plugins {
     alias(libs.plugins.crashlytics)
 }
 
+// Plan §13.2: the dedicated public releases-only repo, pinned at build time with
+// -Pmyexodus.updateRepository=owner/repo.
+val updateRepository = (findProperty("myexodus.updateRepository") as? String).orEmpty()
+
+// v63 incident (2026-12-11): `assembleRelease` without the -P flag shipped an APK whose
+// UPDATE_RELEASE_REPOSITORY was "" — no update channel, users stuck forever. Release
+// builds fail closed; debug/local builds are unaffected.
+gradle.taskGraph.whenReady {
+    val buildsRelease = allTasks.any {
+        it.name.endsWith("Release") &&
+            (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package"))
+    }
+    if (buildsRelease && updateRepository.isBlank()) {
+        throw GradleException(
+            "Release builds require -Pmyexodus.updateRepository=<owner>/<releases-repo> " +
+                "(e.g. -Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases); without it the " +
+                "APK ships with no update channel and can never receive updates.",
+        )
+    }
+}
+
 android {
     namespace = "com.example.myexodus"
     compileSdk {
@@ -24,8 +45,8 @@ android {
         targetSdk = 36
         // Release 0 is the first build that carries a meaningful version: the server's
         // clientCompatibility minimum is compared against this versionCode (plan §8.10).
-        versionCode = 67
-        versionName = "1.1.65"
+        versionCode = 68
+        versionName = "1.1.66"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -34,10 +55,7 @@ android {
         // offers email/password instead (the guaranteed non-GMS path).
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"\"")
 
-        // Plan §13.2: the dedicated public releases-only repo, pinned at build time with
-        // -Pmyexodus.updateRepository=owner/repo. Empty means this build has no update
-        // channel and Settings says so instead of checking.
-        val updateRepository = (findProperty("myexodus.updateRepository") as? String).orEmpty()
+        // Empty means this build has no update channel and Settings says so instead of checking.
         buildConfigField(
             "String",
             "UPDATE_RELEASE_REPOSITORY",

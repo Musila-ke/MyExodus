@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.myexodus.accountability.sync.await
 import com.example.myexodus.util.canExpediteWork
+import com.example.myexodus.vpn.VpnEngineState
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import java.util.concurrent.TimeUnit
@@ -38,6 +39,28 @@ internal object ProtectionHeartbeatWire {
         DomainIntelStatus.DEGRADED_STALE_DATASET,
         DomainIntelStatus.ERROR,
         -> "DEGRADED"
+    }
+
+    /**
+     * FR-17 / §4.12 join of the runtime status (config + dataset truth) with the live tunnel
+     * state: runtime status alone cannot claim protection the device is not running. A claim
+     * of running protection is lowered by the engine state — ACTIVE only while the tunnel is
+     * ACTIVE, DEGRADED when the engine runs degraded, STOPPED when the tunnel is down or
+     * failed. STARTING has no reading yet and claims nothing; a reported non-protection state
+     * (STOPPED/DISABLED) passes through unchanged.
+     */
+    fun stateOf(status: DomainIntelStatus, engine: VpnEngineState): String? {
+        val wire = stateOf(status) ?: return null
+        val claimsProtection = wire == "ACTIVE" || wire == "DEGRADED"
+        return when (engine) {
+            VpnEngineState.ACTIVE -> wire
+            VpnEngineState.DEGRADED -> if (wire == "ACTIVE") "DEGRADED" else wire
+            VpnEngineState.STARTING -> if (claimsProtection) null else wire
+            VpnEngineState.STOPPED,
+            VpnEngineState.FAILED,
+            VpnEngineState.REVOKED,
+            -> if (claimsProtection) "STOPPED" else wire
+        }
     }
 
     /** §4.12 "relationship version": the client's view, newest pair ids + epochs. Advisory

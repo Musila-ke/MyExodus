@@ -13,7 +13,6 @@ import com.example.myexodus.data.db.VaultLockedException
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.vpn.DnsSinkholeVpnService
-import com.example.myexodus.vpn.VpnEngineState
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -21,10 +20,11 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
 /**
- * FR-17 / §4.12 / §6.5 heartbeat pass. Runs only with protection-status consent on. The
- * periodic pass additionally requires the DNS sinkhole to be running: a beat with the tunnel
- * down would claim a protection the device does not have, so the stop/revoke paths send their
- * own explicit STOPPED transition and silence after that is the designed "unknown" state.
+ * FR-17 / §4.12 / §6.5 / §8.15 heartbeat pass. Runs only with protection-status consent on.
+ * The wire state joins the runtime status with the live tunnel state, so a tunnel that is not
+ * running never reads as ACTIVE: it reports STOPPED (or DEGRADED when the engine runs degraded)
+ * and keeps checking in. Silence after consent is revoked or the device goes offline is the
+ * designed "unknown" state.
  */
 @HiltWorker
 class ProtectionHeartbeatWorker @AssistedInject constructor(
@@ -72,14 +72,11 @@ class ProtectionHeartbeatWorker @AssistedInject constructor(
 
         val override = inputData.getString(ProtectionHeartbeat.KEY_STATE_OVERRIDE)
         val state = override
-            ?: ProtectionHeartbeatWire.stateOf(runtime.status.value)
+            ?: ProtectionHeartbeatWire.stateOf(
+                runtime.status.value,
+                DnsSinkholeVpnService.state,
+            )
             ?: return Result.success()
-        if (override == null &&
-            DnsSinkholeVpnService.state != VpnEngineState.ACTIVE &&
-            DnsSinkholeVpnService.state != VpnEngineState.DEGRADED
-        ) {
-            return Result.success()
-        }
 
         if (!registrar.register()) return Result.retry()
         val fid = PushInstallationRegistrar.installationIdOf() ?: return Result.retry()

@@ -226,6 +226,11 @@ Emulator evidence 2026-10-29: `rules-test` 46/46 (rewritten for the new postures
   a UX signal only — rules and callables enforce independently.
 - Publication: `clientCompatibility/current` = `{ minimumVersionCode: 2, updateMessage }`
   written as an operator step at deploy (Admin SDK / console); clients never write it.
+  Updated 2026-12-14 (v63 channel-less incident, `app/docs/app-update-channel.md`):
+  `{ minimumVersionCode: 64, updateMessage: "...Download the latest APK at
+  github.com/Musila-ke/MyExodus-Releases/releases/tag/artifact-v67..." }` — pushes every
+  sub-v64 install to the blocking Update required screen so 1.1.61 users learn to install
+  the fixed APK.
 - Old clients that cannot read the gate fail closed: their direct mailbox creates, pair
   status flips and token mint/response writes now evaluate to permission-denied.
 
