@@ -15,11 +15,12 @@ sequence-3 compile report rejected 161 feed entries as `third_party_infrastructu
 3-rejection/1-accept self-check confirmed the subtraction in isolation). The §8.4
 validation gate is NOT_RUN — it
 requires an independently reviewed held-out corpus (99% precision) and none exists; the
-compile report records that explicitly (`validationGate`). The v68 dev tree fixes the FR-17
-client state: the heartbeat state joins the runtime status with the live tunnel state so a
-stopped/failed/revoked tunnel never reports ACTIVE, and engine transitions beat immediately
-(implemented + unit-tested 2026-12-14, not yet in a published artifact — v67 and earlier
-keep checking in only through the old gate).
+compile report records that explicitly (`validationGate`). v68/1.1.66 (published 2026-12-14,
+policy-000041) fixes the FR-17 client state: the heartbeat state joins the runtime status with
+the live tunnel state so a stopped/failed/revoked tunnel never reports ACTIVE, and engine
+transitions beat immediately (unit-tested; device-confirmed beat
+`heartbeat state=ACTIVE accepted=true` on the X6532; v67 and earlier keep checking in only
+through the old gate).
 v66/1.1.64 published 2026-12-12 (the X6532 self-updated v65 → v66 through the in-app updater
 and kept `ACCESS_RESTRICTED_SETTINGS` allowed plus the accessibility service bound — the #37
 `PACKAGE_SOURCE_OTHER` proof; v63/1.1.61's artifact is channel-less). v65 scopes the category
@@ -222,12 +223,16 @@ card read "Unknown; checked in 9h ago" forever).** Root cause was client-side: t
 returned `Result.success()` before submitting whenever the pass had no override and
 `DnsSinkholeVpnService.state` was not ACTIVE/DEGRADED, so a consented phone whose tunnel was
 off never sent a beat (the server logic was verified deployed and sound — no beats arrived).
-Fix (v68 dev tree, not yet in a published artifact): the worker derives the wire state from
+Fix (shipped in v68/1.1.66, 2026-12-14, policy-000041): the worker derives the wire state from
 `ProtectionHeartbeatWire.stateOf(runtime.status.value, DnsSinkholeVpnService.state)` and
 beats on schedule while consented, reporting the truthful STOPPED/DEGRADED state instead of
 silence; the VPN service enqueues an immediate beat on every engine state change
 (`evaluateHealth`) and on `fail()`. Unit proof:
-`ProtectionHeartbeatWireTest.stateOf_joinsRuntimeStatusWithTheLiveEngineState`.
+`ProtectionHeartbeatWireTest.stateOf_joinsRuntimeStatusWithTheLiveEngineState`; device proof
+on the X6532 after the in-app v67 → v68 update: logcat
+`MyExodusProtectionHeartbeat: heartbeat state=ACTIVE accepted=true` (2026-12-14 16:44:45).
+The STOPPED beat was not exercised on device (needs the live site rules removed or VPN
+consent revoked); the status × engine matrix test pins it.
 
 ## Privacy invariants (AR-07 and the plan's §10.3)
 

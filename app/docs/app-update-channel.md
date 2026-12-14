@@ -39,10 +39,38 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-14):** `policy-000040` (sequence 40, OFFER 67/1.1.65, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v67` is the matching APK; publisher state
-`{highestPolicySequence: 40, highestVersionCode: 67}`. Dated publication records appear inline
+**Current head (2026-12-14):** `policy-000041` (sequence 41, OFFER 68/1.1.66, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v68` is the matching APK; publisher state
+`{highestPolicySequence: 41, highestVersionCode: 68}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-14 (v68/1.1.66).** Built with the permanent release identity
+(certificate SHA-256 `8f881880…854b`, versionCode 68 / versionName 1.1.66, APK 53,428,761
+bytes, SHA-256 `483a23d1a414390ef6fb7cad01bdf77b86b2e2d21b3fd0cbe529644623956b95`) with the
+now fail-closed `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases` flag; dexdump
+confirms `BuildConfig.UPDATE_RELEASE_REPOSITORY = "Musila-ke/MyExodus-Releases"` and version
+68/1.1.66 in classes4.dex. `artifact-v68` published as an immutable prerelease;
+`policy-000041` published as latest with `update-manifest.json` (1,290 B, SHA-256
+`74cbbeed6b31f0fb0f4d98d48c1cc099a639bed2e33a08650836b66b3854d604`, payload `policySequence`
+41, cohort salt `fac80244509966901d322a282471af82`) plus the four `dataset-*.json` assets
+byte-identical to `policy-000040`'s. Verified after publication: the anonymous
+`latest/download/update-manifest.json` hashes to `74cbbeed…` and decodes to sequence 41,
+OFFER 68/1.1.66 at rollout 100 with the signed release notes; the anonymous artifact download
+is 53,428,761 bytes with SHA-256 `483a23d1…`; all four dataset asset hashes match the
+sequence-3 record. Release notes: the partner protection card now reflects a phone whose DNS
+tunnel is off (a consented phone checks in on schedule and on every protection state change,
+so the partner sees Stopped instead of a stale Unknown); the update dialog shows progress
+while the installer prepares and installs. **X6532 device leg:** in-app self-update v67 → v68
+through the live channel (Check again resolved 1.1.66, 51.0 MB; download verified; the
+system installer's Play Protect scan/warning prompts followed; install completed by the
+in-app session, `installerPackageName=com.example.myexodus`, `firstInstallTime` 2026-11-15
+17:13:06 preserved, `lastUpdateTime` 2026-12-14 16:44:05, versionCode=68/1.1.66). On v68 the
+post-upgrade notice showed the signed v68 notes, the Updates dialog reads "You're on version
+1.1.66, the latest version." with "Last installation succeeded.", and logcat recorded
+`MyExodusProtectionHeartbeat: heartbeat state=ACTIVE accepted=true` (the new state-join path
+live). The STOPPED beat was not exercised on device (it would require removing the 32 live
+site rules or revoking VPN consent); the exhaustive status × engine matrix in
+`ProtectionHeartbeatWireTest` covers it.
 
 **Publication record, 2026-12-14 (dataset sequence 3, policy-000040).** Release `dataset-v3`
 published as an immutable prerelease with `domain_dataset_3.db.gz` (13,559,089 bytes,
@@ -58,15 +86,15 @@ sequence-3 envelopes (`dataset-root.json` 2,187 B `fd6ae602…`; `dataset-snapsh
 anonymous `latest/download/update-manifest.json` hashes to `3d341777…` and the anonymous
 `latest/download/dataset-targets.json` hashes to `2ab95006…`, decoding to targets version 3,
 dataset sequence 3, the URL/SHA-256/size above and killSwitch clear. No new app artifact was
-built for this policy (the dataset arrives over the signed dataset channel; the v68 dev tree
-is unshipped).
+built for this policy (the dataset arrives over the signed dataset channel; the then-unshipped
+v68 dev tree shipped the same day in policy-000041 above).
 
 **Incident record, 2026-12-14 (artifact-v63 channel-less build).** `artifact-v63` (versionCode
 63 / 1.1.61, published 2026-12-11 22:14Z) was built with `./gradlew :app:assembleRelease -q`
 without `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; its dex
 `BuildConfig.UPDATE_RELEASE_REPOSITORY` value is `""` (dexdump-verified), so
 `UpdateConfig.configured=false` and every install of 1.1.61 shows "This build has no update
-channel" and can never check for updates. `artifact-v64` (1.1.62) through `artifact-v67` carry
+channel" and can never check for updates. `artifact-v64` (1.1.62) through `artifact-v68` carry
 `"Musila-ke/MyExodus-Releases"` (dexdump-verified). Prevention: `app/build.gradle.kts` now
 throws on any release-assembly task graph (`assemble*Release`/`bundle*Release`/`package*Release`)
 when the property is blank; verified with `:app:assembleRelease -m` failing without the flag,
