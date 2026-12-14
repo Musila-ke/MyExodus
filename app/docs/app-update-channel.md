@@ -39,9 +39,9 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-14):** `policy-000041` (sequence 41, OFFER 68/1.1.66, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v68` is the matching APK; publisher state
-`{highestPolicySequence: 41, highestVersionCode: 68}`. Dated publication records appear inline
+**Current head (2026-12-14):** `policy-000042` (sequence 42, OFFER 69/1.1.67, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v69` is the matching APK; publisher state
+`{highestPolicySequence: 42, highestVersionCode: 69}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
 
 **Publication record, 2026-12-14 (v68/1.1.66).** Built with the permanent release identity
@@ -71,6 +71,41 @@ post-upgrade notice showed the signed v68 notes, the Updates dialog reads "You'r
 live). The STOPPED beat was not exercised on device (it would require removing the 32 live
 site rules or revoking VPN consent); the exhaustive status × engine matrix in
 `ProtectionHeartbeatWireTest` covers it.
+
+**Publication record, 2026-12-14 (v69/1.1.67).** Version-bump-only build (no app-code change
+from v68; release notes "v69 (1.1.67): maintenance build with no app changes from 1.1.66.")
+made with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 69 /
+versionName 1.1.67, APK 53,428,761 bytes, SHA-256
+`8a5fd8ebfe111fecdb80bcb8c6133fb98a8a6104a817628741b26be7367a7d3d`, dexdump confirms
+`BuildConfig.UPDATE_RELEASE_REPOSITORY = "Musila-ke/MyExodus-Releases"`, signed by the
+release identity (certificate SHA-256 `8f881880…854b`). `artifact-v69` published as an
+immutable prerelease (`app-release.apk`); `policy-000042` published as latest with
+`update-manifest.json` (978 B, SHA-256
+`c7e44c303b7c04568cccf485755937f873741c5ab7ccf92ff102ea9428aecdcd`, payload `policySequence`
+42, cohort salt `913582455bb1e5977909c856f72c817a`, rollout 100) plus the four
+`dataset-*.json` assets byte-identical to `policy-000041`'s. Verified anonymously: the
+`latest/download/update-manifest.json` hashes to `c7e44c30…` and decodes to sequence 42,
+OFFER 69/1.1.67 at rollout 100 with the signed notes; the anonymous APK download is
+53,428,761 bytes with SHA-256 `8a5fd8eb…`; all four dataset assets byte-identical to
+`tools/domain-dataset/out/` (sequence-3 record). **X6532 device leg (task #8, update-dialog
+busy-line observation):** in-app self-update v68 → v69 through the live channel. Check again
+(from a Settings screen last checked before the policy published) resolved Version 1.1.67,
+51.0 MB; the download ran to "The download is verified. Android will show its install
+screen."; tapping Install showed the new busy line "Preparing the installer session…"
+(`2026-12-14-v69-busy-preparing-x6532.png`, READY_TO_INSTALL busy), then "Waiting for the
+system installer. Follow its prompt to finish."
+(`2026-12-14-v69-busy-waiting-x6532.png`, INSTALLING). The system installer raised Play
+Protect: the scan dialog ("App scan recommended", `2026-12-14-v69-playprotect-dialog-x6532.png`)
+then scanned and showed its "Harmful app blocked / This app may be harmful / Install anyway"
+verdict dialog; the in-app session still completed the replace (the dialog closed with the
+relaunch). Post-install: `versionCode=69`, `versionName=1.1.67`, `lastUpdateTime=2026-12-14
+17:13:23`, `installerPackageName=com.example.myexodus`, `firstInstallTime=2026-11-15 17:13:06`
+preserved; `appops get … ACCESS_RESTRICTED_SETTINGS` → `allow`; `dumpsys accessibility` →
+BlockerAccessibilityService enabled and bound; the post-upgrade notice showed the signed v69
+notes (`2026-12-14-v69-post-update-x6532.png`); Settings → Updates shows "Up to date, checked
+2 minutes ago" and About "Version 1.1.67"
+(`2026-12-14-v69-settings-version-x6532.png`); `scripts/rotation-guard.sh` re-verified
+`accelerometer_rotation=0 user_rotation=0`.
 
 **Publication record, 2026-12-14 (dataset sequence 3, policy-000040).** Release `dataset-v3`
 published as an immutable prerelease with `domain_dataset_3.db.gz` (13,559,089 bytes,
