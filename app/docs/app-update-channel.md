@@ -39,9 +39,9 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-15):** `policy-000044` (sequence 44, OFFER 71/1.1.69, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v71` is the matching APK; publisher state
-`{highestPolicySequence: 44, highestVersionCode: 71}`. Dated publication records appear inline
+**Current head (2026-12-15):** `policy-000045` (sequence 45, OFFER 72/1.1.70, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v72` is the matching APK; publisher state
+`{highestPolicySequence: 45, highestVersionCode: 72}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
 
 **Publication record, 2026-12-14 (v68/1.1.66).** Built with the permanent release identity
@@ -158,6 +158,36 @@ silently) — `app/docs/device-evidence-2026-12-15-category-website-counting.md`
 self-update v70 → v71 through the live channel was not run (the device already ran v71): the
 anonymous channel verification above covers manifest/signature/artifact integrity, and the
 update path itself is unchanged from v70.
+
+**Publication record, 2026-12-15 (v72/1.1.70).** The VPN capability probe follows the tunnel
+state and a resting-off tunnel is reported held when no live website rule or enabled category
+needs it (ADR #336). Built with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`;
+versionCode 72 / versionName 1.1.70, APK 53,430,009 bytes, SHA-256
+`95fcbed084de5150f311bc17247129a7fa397a17660901cc7346fd8fa762f294`, dex `BUILD_CONFIG`
+`UPDATE_RELEASE_REPOSITORY` value `Musila-ke/MyExodus-Releases` and `VERSION_CODE` 72 present
+in classes4.dex, signed by the release identity (certificate SHA-256 `8f881880…854b`).
+`artifact-v72` published as an immutable prerelease (`app-release.apk`); `policy-000045`
+published as latest with `update-manifest.json` (1,290 B, SHA-256
+`8b96bb422d6a46b542a8a2afb6448c723b77897d6e114a82dcb175743b2f4998`, payload `policySequence`
+45, cohort salt `a76443db33c4d7e186efdb39890b3052`, rollout 100) plus the four
+`dataset-*.json` assets byte-identical to `policy-000044`'s. Verified anonymously:
+`/releases/latest` redirects to `policy-000045`; the `latest/download/update-manifest.json`
+hashes to `8b96bb42…` and decodes to sequence 45, OFFER 72/1.1.70 at rollout 100 with the
+signed notes; the anonymous APK download is 53,430,009 bytes with SHA-256 `95fcbed0…`; all
+four dataset assets match the sequence-3 record. **X6532 device leg:** v72 installed over v71
+with `install -r` at 18:49 EAT (data preserved, `firstInstallTime` 2026-11-15 17:13:06,
+`lastUpdateTime` 2026-12-15 18:49:01, versionCode=72/1.1.70); app process alive (pid 17465),
+`EnforcementForegroundService` foreground, `DnsSinkholeVpnService` up with tun0,
+`BlockerAccessibilityService` enabled and bound, `ACTIVATE_VPN: allow`; logcat
+`MyExodusVpnLifecycle: starting website tunnel (live website rules present)`,
+`MyExodusVpn: MARKER: vpn-state ACTIVE`, `MyExodusProtectionHeartbeat: heartbeat
+state=ACTIVE accepted=true`; no crash. The tunnel-off gap path was proven on the
+MyExodus_API37 AVD (`VpnCapabilityInstrumentedTest`, OK 2 tests) rather than on the X6532,
+whose live Arsene pair would have received a gap notification —
+`app/docs/device-evidence-2026-12-15-vpn-capability-tunnel-state.md`. The in-app self-update
+v71 → v72 through the live channel was not run (the device already ran v72 via `install -r`):
+the anonymous channel verification above covers manifest/signature/artifact integrity, and
+the update path itself is unchanged from v71.
 
 **Publication record, 2026-12-14 (dataset sequence 3, policy-000040).** Release `dataset-v3`
 published as an immutable prerelease with `domain_dataset_3.db.gz` (13,559,089 bytes,
