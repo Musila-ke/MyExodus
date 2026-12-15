@@ -1,7 +1,9 @@
 package com.example.myexodus.vpn
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -91,6 +93,61 @@ class VpnLifecycleTest {
             VpnLifecycle.WebsiteEngineBlocker.DOWN,
             VpnLifecycle.websiteEngineBlocker(consented = true, VpnEngineState.REVOKED),
         )
+    }
+
+    @Test
+    fun websiteFilterAvailable_liveTunnelStatesAreAvailable() {
+        assertTrue(
+            VpnLifecycle.websiteFilterAvailable(true, VpnEngineState.ACTIVE, 500_000, 1_000, 0),
+        )
+        // DEGRADED is still a live tunnel — the engine banner owns the degraded part.
+        assertTrue(
+            VpnLifecycle.websiteFilterAvailable(true, VpnEngineState.DEGRADED, 500_000, 1_000, 0),
+        )
+    }
+
+    @Test
+    fun websiteFilterAvailable_consentWithoutLiveTunnelIsNotAvailable() {
+        // 2026-12-15: consent stays on file after a normal disconnect, so consent alone
+        // reported the filter held while the VPN was off.
+        for (state in listOf(VpnEngineState.STOPPED, VpnEngineState.FAILED, VpnEngineState.REVOKED)) {
+            assertFalse(
+                state.name,
+                VpnLifecycle.websiteFilterAvailable(true, state, 500_000, 1_000, 499_000),
+            )
+        }
+        for (state in VpnEngineState.entries) {
+            assertFalse(
+                state.name,
+                VpnLifecycle.websiteFilterAvailable(false, state, 500_000, 1_000, 0),
+            )
+        }
+    }
+
+    @Test
+    fun websiteFilterAvailable_settleWindowCoversColdStartAndStartAttempts() {
+        val window = VpnLifecycle.WEBSITE_FILTER_SETTLE_WINDOW_MS
+        // Cold process: STOPPED until ensure runs, then STARTING for the establish.
+        assertTrue(VpnLifecycle.websiteFilterAvailable(true, VpnEngineState.STOPPED, 1_000, 1_000, 0))
+        assertTrue(
+            VpnLifecycle.websiteFilterAvailable(
+                true, VpnEngineState.STOPPED, 1_000 + window - 1, 1_000, 0,
+            ),
+        )
+        assertFalse(
+            VpnLifecycle.websiteFilterAvailable(true, VpnEngineState.STOPPED, 1_000 + window, 1_000, 0),
+        )
+        // STARTING gets its own window from the attempt, however old the process is.
+        assertTrue(
+            VpnLifecycle.websiteFilterAvailable(true, VpnEngineState.STARTING, 500_000, 1_000, 500_000),
+        )
+        assertFalse(
+            VpnLifecycle.websiteFilterAvailable(
+                true, VpnEngineState.STARTING, 500_000 + window, 1_000, 500_000,
+            ),
+        )
+        // A future stamp is not a window.
+        assertFalse(VpnLifecycle.websiteFilterAvailable(true, VpnEngineState.STOPPED, 1_000, 2_000, 0))
     }
 
     private fun decide(hasRules: Boolean, consented: Boolean, state: VpnEngineState) =

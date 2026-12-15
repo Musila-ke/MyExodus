@@ -3,6 +3,7 @@ package com.example.myexodus.vpn
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.os.SystemClock
 import android.util.Log
 import com.example.myexodus.domainintel.DomainIntelGate
 import com.example.myexodus.telemetry.DiagnosticArea
@@ -83,6 +84,47 @@ object VpnLifecycle {
     fun consented(context: Context): Boolean = runCatching {
         VpnService.prepare(context) == null
     }.getOrDefault(false)
+
+    /** Cold-start establish measures 10–16 s (boot / `install -r`, ADR #140); the availability
+     *  probe waits this window out so a tunnel still coming up is never read as a lost grant
+     *  (same settlement as `ACCESSIBILITY_REBIND_WINDOW_MS`, 2026-12-05). */
+    const val WEBSITE_FILTER_SETTLE_WINDOW_MS = 60_000L
+
+    /**
+     * Pure availability decision for the website filter. Consent alone is not availability:
+     * the platform keeps the consent after a normal disconnect, so reading it reported the
+     * filter as held while the tunnel was down (2026-12-15: partner page showed Protection
+     * "Active" with the VPN off). ACTIVE/DEGRADED are a live tunnel. STARTING is available
+     * inside the window that began at its own start attempt (or process start). A down state
+     * is available only inside the window since process start — that covers the
+     * STOPPED→STARTING handoff on a cold start; a later drop is reported at the next probe.
+     */
+    internal fun websiteFilterAvailable(
+        consented: Boolean,
+        state: VpnEngineState,
+        nowElapsedMs: Long,
+        processStartElapsedMs: Long,
+        stateChangedAtElapsedMs: Long,
+    ): Boolean {
+        if (!consented) return false
+        return when (state) {
+            VpnEngineState.ACTIVE, VpnEngineState.DEGRADED -> true
+            VpnEngineState.STARTING ->
+                nowElapsedMs - maxOf(processStartElapsedMs, stateChangedAtElapsedMs) in
+                    0 until WEBSITE_FILTER_SETTLE_WINDOW_MS
+            VpnEngineState.STOPPED, VpnEngineState.FAILED, VpnEngineState.REVOKED ->
+                nowElapsedMs - processStartElapsedMs in 0 until WEBSITE_FILTER_SETTLE_WINDOW_MS
+        }
+    }
+
+    /** Operational availability of the website filter for the partner capability probe. */
+    fun isWebsiteFilterAvailable(context: Context): Boolean = websiteFilterAvailable(
+        consented = consented(context),
+        state = DnsSinkholeVpnService.state,
+        nowElapsedMs = SystemClock.elapsedRealtime(),
+        processStartElapsedMs = android.os.Process.getStartElapsedRealtime(),
+        stateChangedAtElapsedMs = DnsSinkholeVpnService.stateChangedAtElapsedRealtime,
+    )
 
     /** The system consent dialog to launch from an Activity, or null when already consented. */
     fun consentIntent(context: Context): Intent? = runCatching {

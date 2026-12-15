@@ -138,6 +138,17 @@ downgrades (an unknown is not a loss). Device proof on v15/1.1.13: usage revoke 
 45 s; overlay revoke → Limited with the overlay line; both restores returned Active silently
 (owner watched the flip live, 2026-11-11 ~01:00 EAT).
 
+**Owner report 2026-12-15 — the VPN capability follows the tunnel, not the consent (ADR #336).**
+The platform VPN consent survives a normal disconnect, so probing `VpnLifecycle.consented` left
+`WEBSITE_FILTER` reported held with the tunnel down — the snapshot stayed ACTIVE and no gap
+fired (Arsene's VPN off read Active). The probe now reads
+`VpnLifecycle.isWebsiteFilterAvailable(context)`: ACTIVE/DEGRADED true; STARTING inside a 60 s
+settle window; STOPPED/FAILED/REVOKED only inside 60 s of process start. When no live website
+rule exists and no category set is enabled, the tunnel rests off by design, so the recorder
+reports `WEBSITE_FILTER` held (resting-off gate) — no cap flap and no false gap for an app-only
+BATCH rule; with a live website rule (or enabled categories) and the tunnel down, the grant is
+absent → DEGRADED pill + VPN line + notification.
+
 **Owner ruling 2026-11-11 — the capability matrix stays conservative, do not narrow it.**
 The owner noticed the usage line naming an "Always on" APP rule (YouTube Music, no daily limit)
 and asked whether usage access should only count for rules with a limit. It stays: usage access
@@ -156,7 +167,9 @@ both sides together; deferred until the wire is next touched.
 | S34b | Revoke usage access (accessibility still on) | Authority does not move; the permission-check sampling still journals; partner sees the usage line naming the rule | **PASSED 2026-11-11 00:37:40–00:38:00 EAT (v14/1.1.12).** Usage revoked on .106 → .107's tray showed the usage line naming YouTube Music 20 s later; feed row written. An earlier 00:18 run matched. **Defect caught here:** the partner pill still read Active while the user side read Limited → owner-approved fix above; **closed on v15/1.1.13:** revoke at epoch 1794348110 → .107's Their phone read Limited with the usage line within 45 s; restore at 1794348173 → Active, gap line gone, no notification |
 | S34c | Revoke "Display over other apps" | Same path as S34b → overlay line | **PASSED 2026-11-11 00:26:32–00:26:56 EAT (v14/1.1.12).** Overlay denied on .106 → notification 24 s later; feed row written. **Pill alignment proven on v15/1.1.13:** revoke at epoch 1794348236 → Limited with "Display over other apps is off, so the block screen can't cover a blocked app · YouTube Music"; restore → Active |
 | S34d | Turn off the website filter / VPN consent with a WEBSITE rule shared | VPN line; the rule named is the website rule | **PASSED 2026-11-12 (v22/1.1.20 staged), G4.** VPN consent revoked with the live website rule inside the shared Battery batch: revoke T=1794491127 → .107 tray `when=1794491154669` (+27 s) "The website filter is off, so website rules aren't enforced · Battery batch"; tray unchanged afterwards (38 records). Restore + re-enable proven in G5 |
+| S34e | Switch the VPN tunnel off (disconnect / OS takes it) while consent stays on file and a WEBSITE rule is shared | Since ADR #336 the probe reads tunnel state: `WEBSITE_FILTER` drops → VPN line, DEGRADED pill, gap row, notification | **JVM-pinned only** (`VpnLifecycleTest.websiteFilterAvailable_*`, `MonitoringSnapshotRecorderTest.vpnGap_degradesOnlyWhileAWebsiteRuleIsLive`); device leg owed in the first release after 1.1.69 |
 | S36 | Revoke a grant **no live rule needs** (e.g. usage access with only a website rule shared) | Silent — no notification, no tray change; the snapshot still advances the card | **PASSED 2026-11-12 (v22/1.1.20 staged), G5.** With the shared batch paused (no live rule), the VPN revoke's caps-loss snapshot drained (`claimed=1` 16:51:02) and the partner card advanced ("Updated just now") yet the tray stayed silent for 2.5+ min — the receiver's `rulesNeeding` filter working as designed |
+| S36b | Tunnel off with no live website rule and no enabled category set | Silent; the recorder reports `WEBSITE_FILTER` held (resting-off gate, ADR #336) — an app-only BATCH rule gets no false gap | **JVM-pinned only** (`MonitoringSnapshotRecorderTest.websiteFilterAbsentWhileResting_isReportedHeld_untilAWebsiteRuleNeedsIt`) |
 | S37 | Grant restored | Silent (lost set empty); the partner's next snapshot shows the filled grant set. Since ADR #326 (2026-12-09) the gap rows the loss wrote stay as feed history (past tense) — a recovered grant no longer deletes them, so the notification's promised feed row stays traceable; the "why Limited" card uses `currentProtectionGap(history, held)` and cannot cite a recovered grant | **Recovery proven twice:** the S34a accessibility restore returned the pill to Active (owner-verified), and every S34b probe restore re-journals ACTIVE with no alert. Re-enable latency measurement still owed (task #144) |
 
 **Harness artifact — explained 2026-11-12, ruling superseded 2026-12-05 (ADR #323).** The

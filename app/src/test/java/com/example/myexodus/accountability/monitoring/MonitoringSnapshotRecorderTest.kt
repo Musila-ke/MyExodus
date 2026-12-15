@@ -75,12 +75,13 @@ class MonitoringSnapshotRecorderTest {
         recovery.resetAllData()
     }
 
-    private fun recorder() = MonitoringSnapshotRecorder(
+    private fun recorder(categoriesEnabled: Boolean = false) = MonitoringSnapshotRecorder(
         storeFactory = factory,
         outbox = db,
         liveness = { liveness },
         capabilities = { capabilities },
         accessibilityCause = { accessibilityCause },
+        categoriesEnabled = { categoriesEnabled },
         diagnostics = DiagnosticsRecorder(
             context,
             CrashReporting(context),
@@ -224,7 +225,12 @@ class MonitoringSnapshotRecorderTest {
         val row = journalRows().first {
             it.category == AccountabilityEventCategory.MONITORING_PERMISSION_CHANGED.wire
         }
-        assertEquals(setOf(MonitoringCapability.ACCESSIBILITY), row.capabilitiesOrNull())
+        // No website rule and no category set: the resting VPN grant is reported held
+        // (2026-12-15), so the journaled set is the observed one plus WEBSITE_FILTER.
+        assertEquals(
+            setOf(MonitoringCapability.ACCESSIBILITY, MonitoringCapability.WEBSITE_FILTER),
+            row.capabilitiesOrNull(),
+        )
         assertEquals("nothing to explain stays v3", 3, row.schemaVersion)
     }
 
@@ -399,6 +405,43 @@ class MonitoringSnapshotRecorderTest {
             OutboxAgeBucket.SIX_TO_TWENTY_FOUR_HOURS.wire,
             journalRows().single().outboxAgeBucket,
         )
+    }
+
+    /** 2026-12-15: with no website rule and no enabled category set the tunnel rests off by
+     *  design, so the probe's absent WEBSITE_FILTER is reported held — a rule-less device
+     *  must neither flap the grant nor false-alarm a partner's app-only batch rule (which
+     *  needs every capability). A live website rule makes the absent grant real. */
+    @Test
+    fun websiteFilterAbsentWhileResting_isReportedHeld_untilAWebsiteRuleNeedsIt() = runTest {
+        consent()
+        seedProfile()
+        capabilities = MonitoringCapability.entries.toSet() - MonitoringCapability.WEBSITE_FILTER
+
+        recorder(categoriesEnabled = true).record()
+        assertEquals(
+            "an enabled category set needs the tunnel",
+            MonitoringCapability.entries.toSet() - MonitoringCapability.WEBSITE_FILTER,
+            journalRows().maxBy { it.createdAtMs }.capabilitiesOrNull(),
+        )
+
+        nowMs += 1_000
+        recorder().record()
+        assertEquals(
+            "the resting-off tunnel is not a lost grant",
+            MonitoringCapability.entries.toSet(),
+            journalRows().maxBy { it.createdAtMs }.capabilitiesOrNull(),
+        )
+
+        factory.open()!!.restrictionRuleDao().insert(urlRule())
+        nowMs += 1_000
+        recorder().record()
+        val lost = journalRows().maxBy { it.createdAtMs }
+        assertEquals(
+            "a live website rule needs the tunnel",
+            MonitoringCapability.entries.toSet() - MonitoringCapability.WEBSITE_FILTER,
+            lost.capabilitiesOrNull(),
+        )
+        assertEquals(MonitoringState.DEGRADED.wire, lost.monitoringState)
     }
 
     @Test

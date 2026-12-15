@@ -86,6 +86,7 @@ import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.vpn.VpnLifecycle
+import com.example.myexodus.domainintel.DomainIntelGate
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.prunePartnerActivity
 import com.example.myexodus.data.db.LocalDatabaseMigration
@@ -1061,7 +1062,12 @@ object AccountabilityModule {
                     if (OverlayController.overlayPermissionGranted(context)) {
                         add(MonitoringCapability.OVERLAY)
                     }
-                    if (VpnLifecycle.consented(context)) add(MonitoringCapability.WEBSITE_FILTER)
+                    // The tunnel, not the platform consent: consent survives a normal
+                    // disconnect, so reading it reported the filter held while the VPN was
+                    // off (2026-12-15). Live tunnel or a start-attempt settle window.
+                    if (VpnLifecycle.isWebsiteFilterAvailable(context)) {
+                        add(MonitoringCapability.WEBSITE_FILTER)
+                    }
                 }
             }.getOrNull()
         },
@@ -1069,6 +1075,7 @@ object AccountabilityModule {
         // re-enable it; toggle on with the service down is an in-app fault. A probe that
         // throws states nothing, so the body degrades to the neutral copy instead of a guess.
         diagnostics = diagnostics,
+        categoriesEnabled = { DomainIntelGate.hasEnabledCategories(context) },
         accessibilityCause = {
             runCatching {
                 if (isBlockerAccessibilityEnabled(context)) {

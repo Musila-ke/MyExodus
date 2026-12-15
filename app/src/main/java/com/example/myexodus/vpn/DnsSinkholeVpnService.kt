@@ -157,11 +157,19 @@ class DnsSinkholeVpnService : VpnService() {
         private const val VPN_SPIKE_CHANNEL = "vpn_spike"
 
         @Volatile var state: VpnEngineState = VpnEngineState.STOPPED; private set
+        @Volatile var stateChangedAtElapsedRealtime: Long = 0L; private set
         @Volatile var reason: String = ""; private set
         @Volatile var privateDnsMode: String = ""; private set
         @Volatile var privateDnsSpecifier: String = ""; private set
 
         private val isnRandom = Random()
+
+        /** Single write point for [state] so the last transition stamp never drifts from it. */
+        private fun setState(newState: VpnEngineState) {
+            if (state == newState) return
+            state = newState
+            stateChangedAtElapsedRealtime = SystemClock.elapsedRealtime()
+        }
     }
 
     private val flows = ConcurrentHashMap<String, TcpFlow>()
@@ -236,7 +244,7 @@ class DnsSinkholeVpnService : VpnService() {
                 // Claimed here (main thread), not inside the worker: two START commands in
                 // quick succession must not both spawn an establish while the first worker's
                 // own assignment is still pending (finding #21).
-                state = VpnEngineState.STARTING
+                setState(VpnEngineState.STARTING)
                 thread(name = "vpn-start") { startSinkhole() }
             }
         }
@@ -398,7 +406,7 @@ class DnsSinkholeVpnService : VpnService() {
         // re-classify to DEGRADED(PRIVATE_DNS_ACTIVE) once the loops come up.
         if (newState == state && code == healthCode) return
         val stateChanged = newState != state
-        state = newState
+        setState(newState)
         healthCode = code
         // §4.12 "on VPN start, every state transition": the engine moving between running
         // states (STARTING→ACTIVE, ACTIVE↔DEGRADED, →FAILED) is a protection-state change.
@@ -1129,7 +1137,7 @@ class DnsSinkholeVpnService : VpnService() {
     override fun onRevoke() {
         Log.w(TAG, "MARKER: vpn-state REVOKED")
         diagnostics?.record(DiagnosticArea.VPN, "revoked")
-        state = VpnEngineState.REVOKED
+        setState(VpnEngineState.REVOKED)
         // FR-17: explicit turn-off beat (the worker is consent-gated); periodic beats keep
         // reporting STOPPED after this, and the 75-minute window only applies if beats stop.
         enqueueProtectionHeartbeatNow(this, stateOverride = "STOPPED")
@@ -1148,7 +1156,7 @@ class DnsSinkholeVpnService : VpnService() {
     private fun stopSinkhole() {
         if (state == VpnEngineState.STOPPED || state == VpnEngineState.REVOKED) { stopSelf(); return }
         diagnostics?.record(DiagnosticArea.VPN, "stopped")
-        state = VpnEngineState.STOPPED
+        setState(VpnEngineState.STOPPED)
         enqueueProtectionHeartbeatNow(this, stateOverride = "STOPPED")
         reason = ""
         stopAll()
@@ -1157,7 +1165,7 @@ class DnsSinkholeVpnService : VpnService() {
 
     private fun fail(why: String) {
         diagnostics?.record(DiagnosticArea.VPN, "failed", why)
-        state = VpnEngineState.FAILED
+        setState(VpnEngineState.FAILED)
         enqueueProtectionHeartbeatNow(this)
         reason = why
         stopAll()

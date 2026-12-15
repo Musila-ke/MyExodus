@@ -66,6 +66,8 @@ class MonitoringSnapshotRecorder(
     private val capabilities: () -> Set<MonitoringCapability>?,
     /** Why ACCESSIBILITY is missing, when it just dropped; null when unverifiable or held. */
     private val accessibilityCause: () -> AccessibilityGapCause?,
+    /** Global category blocking is on — the tunnel has work even with no website rule. */
+    private val categoriesEnabled: () -> Boolean = { false },
     private val diagnostics: DiagnosticsRecorder,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -86,7 +88,25 @@ class MonitoringSnapshotRecorder(
         // Grants are only claimed from a confirmed live reading; an absent or stale service
         // says nothing about permissions, and must not read as "all revoked".
         val confirmed = reading is MonitoringLiveness.Confirmed
-        val caps = if (confirmed) capabilities() else null
+        val nowMs = now()
+        // 2026-12-15: the tunnel rests off when nothing needs it (no live website rule and
+        // no enabled category set), so an absent WEBSITE_FILTER there is the designed
+        // resting state, not a lost grant. Reporting it held keeps a rule-less device from
+        // flapping the grant on every process start — and from raising a false gap for a
+        // partner's app-only batch rule, which needs every capability.
+        val caps = if (confirmed) {
+            capabilities()?.let { observed ->
+                if (MonitoringCapability.WEBSITE_FILTER in observed ||
+                    hasLiveWebsiteRuleAt(store, nowMs) || categoriesEnabled()
+                ) {
+                    observed
+                } else {
+                    observed + MonitoringCapability.WEBSITE_FILTER
+                }
+            }
+        } else {
+            null
+        }
         // Recorded before the debounce gate: a probe failure is a diagnostic event even when
         // it journals nothing, and the flip guard keeps it to one row per outage.
         if (caps == null) {
@@ -97,7 +117,6 @@ class MonitoringSnapshotRecorder(
         } else {
             lastProbeFailed = false
         }
-        val nowMs = now()
         val state = protectionState(reading, caps, store, nowMs)
         val changed = previous?.lastState != state.wire
         val capsChanged = caps != null && caps != lastCapabilities
