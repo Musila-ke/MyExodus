@@ -42,10 +42,19 @@ internal object CategorySync {
         ageVerified: Boolean,
         protectionSharing: Boolean,
         categories: List<Pair<Int, Boolean>>,
+        recipients: CategoryRecipients?,
     ): String = (if (ageVerified) "1" else "0") + "|" +
         (if (protectionSharing) "1" else "0") + "|" +
         categories.sortedBy { it.first }
-            .joinToString(";") { (id, share) -> "$id=${if (share) 1 else 0}" }
+            .joinToString(";") { (id, share) -> "$id=${if (share) 1 else 0}" } + "|" +
+        // Recipient mapping (owner directive 2026-12-15): a rule change that moves a partner
+        // between categories changes the wire state even when the toggles did not. Null =
+        // classification unavailable — recipient fields omitted, server keeps its stored map.
+        (recipients?.let { map ->
+            map.categoryPairIds.toSortedMap().entries.joinToString(";") { (id, pairs) ->
+                "$id=" + pairs.sorted().joinToString(",")
+            } + "|" + map.protectionPairIds.sorted().joinToString(",")
+        } ?: "-")
 
     fun sentConsent(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -78,6 +87,7 @@ internal suspend fun retainCategoryEvents(
         dao.countUnsentBefore(cutoff, sharedCategoryIds)
     }
     dao.deleteUploadedOrExpiredBefore(cutoff)
+    dao.deleteCategorySitesBefore(cutoff)
     if (lost > 0) diagnostics.record(DiagnosticArea.DOMAIN_INTEL, "queue_expired", lost.toString())
 }
 

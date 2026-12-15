@@ -1515,6 +1515,77 @@ class AppRulesStoreMigrationTest {
         context.deleteDatabase("domain-intel-tables-test.db")
     }
 
+    /**
+     * v37 adds the per-day distinct-site dedupe ledger (owner directive 2026-12-15, website
+     * counting). Additive: the legacy request-basis event row survives untouched in both
+     * directions, the ledger is usable with PK dedupe, the rollback drops only the ledger.
+     */
+    @Test
+    fun migration36to37AndBack_createsTheCategorySiteLedger_andKeepsEveryRow() {
+        val scratchPath = context.getDatabasePath("category-site-ledger-test.db").absolutePath
+        AndroidSQLiteDriver().open(scratchPath).use { conn ->
+            conn.prepare("CREATE TABLE sentinel_table (id INTEGER NOT NULL, PRIMARY KEY(id))").use { it.step() }
+            conn.prepare("INSERT INTO sentinel_table (id) VALUES (1)").use { it.step() }
+            conn.prepare(
+                "CREATE TABLE device_daily_category_event (device_installation_id TEXT NOT NULL, " +
+                    "category_id INTEGER NOT NULL, utc_date TEXT NOT NULL, taxonomy_version INTEGER NOT NULL, " +
+                    "blocked_count INTEGER NOT NULL, first_observed_at INTEGER NOT NULL, " +
+                    "last_observed_at INTEGER NOT NULL, policy_generation INTEGER NOT NULL, " +
+                    "dataset_sequence INTEGER NOT NULL, app_version TEXT NOT NULL, " +
+                    "schema_version INTEGER NOT NULL, upload_state TEXT NOT NULL, submitted_at INTEGER, " +
+                    "PRIMARY KEY(device_installation_id, category_id, utc_date))",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT INTO device_daily_category_event VALUES " +
+                    "('dev-1', 2, '2026-12-14', 1, 518, 10, 20, 1, 2, '1.1.68', 1, 'CLOSED', NULL)",
+            ).use { it.step() }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_36_37.migrate(conn) }
+
+            assertEquals(
+                listOf(
+                    "device_installation_id", "category_id", "utc_date", "site_hash",
+                    "first_observed_at",
+                ),
+                columnNames(conn, "device_daily_category_site"),
+            )
+            conn.prepare(
+                "INSERT INTO device_daily_category_site (device_installation_id, category_id, " +
+                    "utc_date, site_hash, first_observed_at) VALUES ('dev-1', 2, '2026-12-15', 'hash-a', 100)",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT OR IGNORE INTO device_daily_category_site (device_installation_id, " +
+                    "category_id, utc_date, site_hash, first_observed_at) " +
+                    "VALUES ('dev-1', 2, '2026-12-15', 'hash-a', 200)",
+            ).use { it.step() }
+            val duplicateRows = conn.prepare("SELECT changes()").use { c -> c.step(); c.getLong(0) }
+            assertEquals("duplicate site is ignored by the composite PK", 0L, duplicateRows)
+            conn.prepare("SELECT blocked_count FROM device_daily_category_event").use { stmt ->
+                assertTrue("legacy request-basis row survives the upgrade", stmt.step())
+                assertEquals(518L, stmt.getLong(0))
+                assertFalse(stmt.step())
+            }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_37_36.migrate(conn) }
+
+            assertTrue(
+                "the ledger is dropped on rollback",
+                columnNames(conn, "device_daily_category_site").isEmpty(),
+            )
+            conn.prepare("SELECT blocked_count FROM device_daily_category_event").use { stmt ->
+                assertTrue("event rows survive the rollback", stmt.step())
+                assertEquals(518L, stmt.getLong(0))
+                assertFalse(stmt.step())
+            }
+            conn.prepare("SELECT id FROM sentinel_table").use { stmt ->
+                assertTrue("nothing else is touched on either direction", stmt.step())
+                assertEquals(1L, stmt.getLong(0))
+                assertFalse(stmt.step())
+            }
+        }
+        context.deleteDatabase("category-site-ledger-test.db")
+    }
+
     private fun columnNames(conn: androidx.sqlite.SQLiteConnection, table: String): List<String> {
         val names = mutableListOf<String>()
         conn.prepare("PRAGMA table_info($table)").use { stmt ->

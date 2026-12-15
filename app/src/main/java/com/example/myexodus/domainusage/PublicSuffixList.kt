@@ -27,6 +27,28 @@ class PublicSuffixList private constructor(
         return dot > 0 && n.substring(dot + 1) in wildcardParents
     }
 
+    /**
+     * eTLD+1 per the PSL: `login.jumia.co.ke` -> `jumia.co.ke`, `www.4hu31v.com` -> `4hu31v.com`.
+     * Null when [host] is a bare public suffix (`co.ke`), a single label, or empty — nothing a
+     * website can live on. An IP literal is returned as-is (its labels are not a domain).
+     */
+    fun registrableDomain(host: String): String? {
+        val h = host.lowercase().trimEnd('.')
+        if (h.isEmpty()) return null
+        if (h.startsWith("[") || h.contains(':')) return h
+        val labels = h.split('.')
+        if (labels.any { it.isEmpty() }) return null
+        if (labels.all { label -> label.all(Char::isDigit) }) return h
+        for (i in labels.indices) {
+            val candidate = labels.subList(i, labels.size).joinToString(".")
+            if (candidate in exceptions) return candidate
+            if (isPublicSuffix(candidate)) {
+                return if (i == 0) null else labels.subList(i - 1, labels.size).joinToString(".")
+            }
+        }
+        return if (labels.size < 2) null else labels.takeLast(2).joinToString(".")
+    }
+
     companion object {
         const val ASSET_NAME = "public_suffix_list.dat"
 

@@ -10,6 +10,7 @@ import com.example.myexodus.applock.crypto.VaultEnvelopeStore
 import com.example.myexodus.applock.crypto.VaultKeyManager
 import com.example.myexodus.blocking.RulesRepository
 import com.example.myexodus.blocking.RulesSnapshotPublisher
+import com.example.myexodus.domainintel.enqueueCategorySyncNow
 import com.example.myexodus.data.db.ActivityLogKeyManager
 import com.example.myexodus.data.db.ActivityLogStore
 import com.example.myexodus.data.db.AndroidDatabaseKeyManager
@@ -151,6 +152,9 @@ object DatabaseModule {
         onJournaled = {
             com.example.myexodus.accountability.sync.PartnerSyncSignals.ruleChangesJournaled.tryEmit(Unit)
             enqueuePartnerSyncNow(context)
+            // Owner directive 2026-12-15: category-report recipients follow rule assignment —
+            // a rule change must re-mirror the recipient map without waiting for the 6 h pass.
+            enqueueCategorySyncNow(context)
         },
         labelOf = { _, target -> com.example.myexodus.ui.appLabel(context, target) },
         featureTelemetry = { event, outcome, reason ->

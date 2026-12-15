@@ -12,6 +12,9 @@ data class CategoryDigestReport(
     val categories: List<CategoryCount>,
     val generatedAtMs: Long,
     val source: String,
+    /** Server-reported basis of [CategoryCount.count]: "websites" (schema v2, distinct blocked
+     *  websites) or "requests" (legacy schema 1, raw DNS requests). */
+    val countBasis: String = "requests",
 )
 
 data class CategoryCount(val categoryId: Int, val count: Long)
@@ -76,23 +79,44 @@ object CategoryInboxClient {
     const val RESULT_NOT_SHARED = "NOT_SHARED"
     const val REASON_RETENTION_EXPIRED = "RETENTION_EXPIRED"
 
+    /**
+     * Owner directive 2026-12-15: [categoryRecipients] scopes each category to the partners
+     * assigned to enabled unexpired website rules of that category (pair ids); [protectionPairIds]
+     * scopes the protection status to partners assigned to any enabled unexpired website rule.
+     * Non-null values are always sent — an empty list means "no eligible partner", not
+     * "everyone". Both null (classification unavailable) omits the fields so the server keeps
+     * its stored mapping while the toggle/consent flags still sync.
+     */
     suspend fun setConsent(
         functions: FirebaseFunctions,
         categories: List<Pair<Int, Boolean>>,
         ageVerified: Boolean,
         protectionSharing: Boolean,
         consentVersion: Int,
+        categoryRecipients: Map<Int, List<String>>? = null,
+        protectionPairIds: List<String>? = null,
     ) {
-        functions.getHttpsCallable("setCategoryConsent").call(
-            mapOf(
-                "categories" to categories.map { (categoryId, share) ->
+        val payload = buildMap<String, Any> {
+            put(
+                "categories",
+                categories.map { (categoryId, share) ->
                     mapOf("categoryId" to categoryId, "shareWithPartner" to share)
                 },
-                "ageVerified" to ageVerified,
-                "protectionSharing" to protectionSharing,
-                "consentVersion" to consentVersion,
-            ),
-        ).await()
+            )
+            put("ageVerified", ageVerified)
+            put("protectionSharing", protectionSharing)
+            put("consentVersion", consentVersion)
+            if (categoryRecipients != null && protectionPairIds != null) {
+                put(
+                    "categoryRecipients",
+                    categoryRecipients.toSortedMap().map { (categoryId, pairIds) ->
+                        mapOf("categoryId" to categoryId, "pairIds" to pairIds.sorted())
+                    },
+                )
+                put("protectionPairIds", protectionPairIds.sorted())
+            }
+        }
+        functions.getHttpsCallable("setCategoryConsent").call(payload).await()
     }
 
     /** Results are index-aligned with [events] (the handler pushes one verdict per event). */
@@ -142,6 +166,7 @@ object CategoryInboxClient {
                     },
                     generatedAtMs = (map["generatedAtMs"] as? Number)?.toLong() ?: 0L,
                     source = map["source"] as? String ?: "device_reported",
+                    countBasis = map["countBasis"] as? String ?: "requests",
                 )
             },
             protectionStatus = protectionStatus.mapNotNull { entry ->
@@ -178,23 +203,31 @@ object CategoryInboxClient {
         )
     }
 
-    /** §4.10 wire shape — the exact field names `functions/category-inbox-logic.js` validates. */
+    /**
+     * §4.10 wire shape — the exact field names `functions/category-inbox-logic.js` validates.
+     * Schema v2 (owner directive 2026-12-15) sends `blockedWebsiteCount`; a legacy schema-1
+     * row still uploads its `blockedDnsRequestCount` so pre-upgrade days keep their basis.
+     */
     fun wireEvent(
         installationId: String,
         row: DeviceDailyCategoryEvent,
         submittedAt: Long,
-    ): Map<String, Any> = mapOf(
-        "eventId" to "${installationId}_${row.categoryId}_${row.utcDate}",
-        "categoryId" to row.categoryId,
-        "taxonomyVersion" to row.taxonomyVersion,
-        "schemaVersion" to row.schemaVersion,
-        "utcDate" to row.utcDate,
-        "blockedDnsRequestCount" to row.blockedCount,
-        "firstObservedAt" to row.firstObservedAt,
-        "lastObservedAt" to row.lastObservedAt,
-        "policyGeneration" to row.policyGeneration,
-        "datasetSequence" to row.datasetSequence,
-        "appVersion" to row.appVersion,
-        "submittedAt" to submittedAt,
-    )
+    ): Map<String, Any> = buildMap {
+        put("eventId", "${installationId}_${row.categoryId}_${row.utcDate}")
+        put("categoryId", row.categoryId)
+        put("taxonomyVersion", row.taxonomyVersion)
+        put("schemaVersion", row.schemaVersion)
+        put("utcDate", row.utcDate)
+        if (row.schemaVersion >= 2) {
+            put("blockedWebsiteCount", row.blockedCount)
+        } else {
+            put("blockedDnsRequestCount", row.blockedCount)
+        }
+        put("firstObservedAt", row.firstObservedAt)
+        put("lastObservedAt", row.lastObservedAt)
+        put("policyGeneration", row.policyGeneration)
+        put("datasetSequence", row.datasetSequence)
+        put("appVersion", row.appVersion)
+        put("submittedAt", submittedAt)
+    }
 }

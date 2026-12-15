@@ -34,6 +34,7 @@ import com.example.myexodus.data.db.entity.AttemptMirrorLink
 import com.example.myexodus.data.db.entity.CoachingStep
 import com.example.myexodus.data.db.entity.DailyUsageTracker
 import com.example.myexodus.data.db.entity.DeviceDailyCategoryEvent
+import com.example.myexodus.data.db.entity.DeviceDailyCategorySite
 import com.example.myexodus.data.db.entity.DeviceLiveness
 import com.example.myexodus.data.db.entity.DomainDatasetActivation
 import com.example.myexodus.data.db.entity.DomainIntelConsentAudit
@@ -120,9 +121,10 @@ import com.example.myexodus.domainusage.RuleUsageDao
         ProtectionSharingPreference::class,
         DomainIntelConsentAudit::class,
         DeviceDailyCategoryEvent::class,
+        DeviceDailyCategorySite::class,
         DomainDatasetActivation::class,
     ],
-    version = 36,
+    version = 37,
     exportSchema = true,
 )
 abstract class AppRulesStore : RoomDatabase() {

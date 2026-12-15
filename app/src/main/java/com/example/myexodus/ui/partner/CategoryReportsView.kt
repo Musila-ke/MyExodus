@@ -137,8 +137,15 @@ internal fun CategoryReportsView(pairId: String, onLoad: suspend (String) -> Par
                 } else {
                     DigestHero(inbox.digests.first())
                     if (inbox.digests.size > 1) EarlierDigests(inbox.digests.drop(1))
+                    val note = when {
+                        inbox.digests.all { it.countBasis == "websites" } ->
+                            R.string.partner_reports_source_note_websites
+                        inbox.digests.none { it.countBasis == "websites" } ->
+                            R.string.partner_reports_source_note
+                        else -> R.string.partner_reports_source_note_mixed
+                    }
                     Text(
-                        stringResource(R.string.partner_reports_source_note),
+                        stringResource(note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -405,24 +412,30 @@ private fun DigestHero(digest: CategoryDigestReport) {
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    pluralStringResource(
-                        R.plurals.partner_reports_blocked_count,
-                        total.toInt(),
-                        total,
-                    ),
+                    blockedCountLabel(digest.countBasis, total),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            digest.categories.forEach { category -> CategoryBar(category, maxCount) }
+            digest.categories.forEach { category -> CategoryBar(category, maxCount, digest.countBasis) }
         }
     }
 }
 
+/** Schema-v2 digests count distinct blocked websites; legacy schema-1 digests counted DNS
+ *  requests — each keeps its own unit so a day's number is never mislabeled. */
 @Composable
-private fun CategoryBar(category: CategoryCount, maxCount: Long) {
+private fun blockedCountLabel(countBasis: String, count: Long): String = pluralStringResource(
+    if (countBasis == "websites") R.plurals.partner_reports_blocked_websites
+    else R.plurals.partner_reports_blocked_count,
+    count.toInt(),
+    count,
+)
+
+@Composable
+private fun CategoryBar(category: CategoryCount, maxCount: Long, countBasis: String) {
     val fraction = if (maxCount > 0) {
         (category.count.toFloat() / maxCount).coerceIn(0.04f, 1f)
     } else {
@@ -440,11 +453,7 @@ private fun CategoryBar(category: CategoryCount, maxCount: Long) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                pluralStringResource(
-                    R.plurals.partner_reports_blocked_count,
-                    category.count.toInt(),
-                    category.count,
-                ),
+                blockedCountLabel(countBasis, category.count),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -509,11 +518,7 @@ private fun EarlierDayRow(digest: CategoryDigestReport) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                pluralStringResource(
-                    R.plurals.partner_reports_blocked_count,
-                    total.toInt(),
-                    total,
-                ),
+                blockedCountLabel(digest.countBasis, total),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

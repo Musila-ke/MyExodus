@@ -39,9 +39,9 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-14):** `policy-000043` (sequence 43, OFFER 70/1.1.68, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v70` is the matching APK; publisher state
-`{highestPolicySequence: 43, highestVersionCode: 70}`. Dated publication records appear inline
+**Current head (2026-12-15):** `policy-000044` (sequence 44, OFFER 71/1.1.69, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v71` is the matching APK; publisher state
+`{highestPolicySequence: 44, highestVersionCode: 71}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
 
 **Publication record, 2026-12-14 (v68/1.1.66).** Built with the permanent release identity
@@ -130,6 +130,34 @@ blocked category sites still raise the card and it lifts on Close/different-site
 v69 → v70 through the live channel was not run (the device already ran v70): the anonymous
 channel verification above covers manifest/signature/artifact integrity, and the update
 path itself is unchanged from v69.
+
+**Publication record, 2026-12-15 (v71/1.1.69).** Category reports count distinct blocked
+websites per day (schema 2, page-host-confirmed site ledger) and category reports/protection
+status follow partner rule assignment (`app/docs/domain-intelligence.md`, ADR #335). Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 71 / versionName 1.1.69,
+APK 53,430,009 bytes, SHA-256
+`fa51bd31fb3536167f5794312414192b5d9bd4b7b21f6218401ecaf60ed4860c`, `BUILD_CONFIG`
+`UPDATE_RELEASE_REPOSITORY` value `Musila-ke/MyExodus-Releases` present in the dex, signed by
+the release identity (certificate SHA-256 `8f881880…854b`). `artifact-v71` published as an
+immutable prerelease (`app-release.apk`); `policy-000044` published as latest with
+`update-manifest.json` (1,226 B, SHA-256
+`8b474ed4c7476cb710125905ea9a16189948050561ecf6b4f6259e160af35724`, payload `policySequence`
+44, cohort salt `13f4e7fc0d279c63d671ea65b2943ced`, rollout 100) plus the four
+`dataset-*.json` assets byte-identical to `policy-000043`'s. Verified anonymously: the
+`latest/download/update-manifest.json` hashes to `8b474ed4…` and decodes to sequence 44,
+OFFER 71/1.1.69 at rollout 100 with the signed notes ("v71 (1.1.69): category reports now
+count the distinct blocked websites you visited each day instead of raw DNS requests, and
+category reports and protection status now reach only the accountability partners assigned to
+your rules for that category."); the anonymous APK download is 53,430,009 bytes with SHA-256
+`fa51bd31…`; all four dataset assets match the sequence-3 record; `/releases/latest`
+redirects to `policy-000044`. **X6532 device leg:** v71 installed over v70 with `install -r`
+at 16:15 EAT (data preserved, app process stayed alive, accessibility bound, VPN up;
+5 distinct Shopping hosts counted 1→5 with duplicates not incrementing; unlisted example.com
+not counted; production consent sync scoped to Arsene's pair and scrubbed Alpha's digests
+silently) — `app/docs/device-evidence-2026-12-15-category-website-counting.md`. The in-app
+self-update v70 → v71 through the live channel was not run (the device already ran v71): the
+anonymous channel verification above covers manifest/signature/artifact integrity, and the
+update path itself is unchanged from v70.
 
 **Publication record, 2026-12-14 (dataset sequence 3, policy-000040).** Release `dataset-v3`
 published as an immutable prerelease with `domain_dataset_3.db.gz` (13,559,089 bytes,

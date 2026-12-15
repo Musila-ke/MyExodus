@@ -48,6 +48,29 @@ unblocked (device-proven 2026-12-11: porntrex.com, betway120.com). Plan: `app/pl
 Domain Intelligence and Accountability -implementation-plan.md`. Device proof:
 `device-evidence-2026-12-11-domain-intelligence.md`. Decisions: ADR #331.*
 
+**v71/1.1.69 (published 2026-12-15, policy-000044): reports count distinct blocked websites,
+and recipients follow rule assignment** (owner directives 2026-12-15).
+- *Website counting (schema 2).* The daily count is now **distinct blocked websites** per
+  category per UTC day, not raw DNS requests ("if I visit five websites I should see five
+  websites — not 518 blocked requests"). A site counts only when the browser's page host
+  itself matched the blocked category (the v70 page-host confirmation point), deduped by PSL
+  registrable domain (eTLD+1) in the new local `device_daily_category_site` ledger (SHA-256
+  site hash, never uploaded, pruned with the 30-day sweep). Request counting at the DNS
+  QNAME is gone from `DnsSinkholeVpnService`. The server accepts schema 2
+  (`blockedWebsiteCount`) alongside legacy schema-1 request-basis events, never mixes bases
+  in one event or digest, and returns `countBasis` per digest so each day renders in its own
+  unit (website plurals, basis-specific source note, mixed note when days differ).
+- *Partner scoping.* Category reports and the protection status reach only the partners
+  assigned enabled, unexpired WEBSITE rules of that category: `CategoryRecipients.compute`
+  maps category → live pairings of assigned rules and rides the consent mirror as
+  `categoryRecipients` + `protectionPairIds` (optional; omitted when classification is
+  unavailable so the server keeps its stored map). The server scopes digest reads/creation,
+  sharing events, the protection status and the live sharing state per pairing (legacy
+  docs without the fields keep the all-active-partners visibility), scrubs digests/events a
+  partner may no longer see, and treats a recipient-map-only change (rule reassignment) as
+  silent — no toggle wake — while an explicit toggle wakes only the assigned pairs.
+  ADR #335; device proof `device-evidence-2026-12-15-category-website-counting.md`.
+
 ## What ships
 
 Global category blocking for plain DNS (UDP port 53) on top of the existing DNS sinkhole, plus
@@ -69,7 +92,17 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   chains pass through with a diagnostic, SVCB/HTTPS targets are never walked.
 - `domainintel/DomainIntelRuntime.kt` — serialized, generation-aware policy publication; the
   60 s decision cache keyed by qname+qtype+policy/dataset/local-rule generations; the daily
-  aggregate writer; consent/preference writes; `DomainIntelGate` publication.
+  aggregate writer; consent/preference writes; `DomainIntelGate` publication. Since v71 the
+  count is written by `noteCategorySite(pageHost)` — called by `BlockerAccessibilityService`
+  only at the two page-host-confirmed points (card match and deferred URL-scan match) — which
+  normalises the host, takes its PSL registrable domain, hashes it and runs the
+  `recordCategorySite` transaction (duplicate site or closed day → null; first site of a day
+  replaces an OPEN schema-1 row and starts a schema-2 day at 1; legacy schema-1 rows keep
+  their request basis and upload as `blockedDnsRequestCount`).
+- `domainintel/CategoryRecipients.kt` — `compute(rules, nowUtcMs, livePairIds, classifyAny)`:
+  enabled, unexpired `targetType == "WEBSITE"` rules assigned to a live pairing contribute
+  their host's dataset categories (verification excluded) to `categoryPairIds` and their
+  pairing to `protectionPairIds`. App rules never contribute.
 - `domainintel/DomainDataset.kt` — read-only SQLite dataset (reversed-domain indexed), lease
   based so a rebuild cannot close a handle mid-query. No native code.
 - `domainintel/DomainPolicySnapshot.kt` — UTS #46 normalization → reversed suffix candidates →
@@ -136,16 +169,20 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   first block (device-measured: first card 925 ms → 71 ms). Device proof:
   `device-evidence-2026-12-14-category-card-scoping.md`.
 
-## Data model (Room v36, additive)
+## Data model (Room v37, additive)
 
 `global_category_preference`, `protection_sharing_preference`,
 `domain_intel_consent_audit` (local consent audit), `device_daily_category_event`
 (PK device+category+utc_date; only whole, closed UTC days upload; a past day never mutates),
+`device_daily_category_site` (PK device+category+utc_date+site_hash — the schema-v2
+distinct-site dedupe ledger; SHA-256 of the registrable domain, local only, never uploaded,
+pruned with the 30-day sweep; a deliberate deviation from plan §4.10's no-domain-HMAC rule),
 `domain_dataset_activation` (pointer + anti-rollback high-water in one transaction).
 Migration `MIGRATION_34_35` is create-only; `MIGRATION_35_36` adds the activation row's
 `state_mac` Keystore-MAC column (blank default, re-sealed by the first successful signed
-check); `MIGRATION_35_34` (D-33) drops only these five tables. Both directions pinned by
-`AppRulesStoreMigrationTest` and the coverage guard.
+check); `MIGRATION_35_34` (D-33) drops only these five tables; `MIGRATION_36_37` creates
+`device_daily_category_site` (additive) and `MIGRATION_37_36` drops it. Both directions
+pinned by `AppRulesStoreMigrationTest` and the coverage guard.
 
 ## Backend (Firebase us-central1 / Firestore — owner rescission recorded below)
 
@@ -170,6 +207,25 @@ self-heal and a 5 s minimum accept interval) — callables; `categoryNotifyTrigg
 the owner directive 2026-12-12 — taxonomy ids only, never names/counts/subject names; the app
 renders the category label locally, including on the lock screen by explicit owner override);
 `categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day server retention.
+
+**v71 server changes (deployed 2026-12-15, byte-diffed identical from the GCS source bucket).**
+*Schema 2 dual basis.* `validateEvent` accepts schema 1 (`blockedDnsRequestCount`) and
+schema 2 (`blockedWebsiteCount`), refuses an event carrying the other basis's field
+(`SCHEMA_MISMATCH`), and records `countBasis` on the event/aggregate/digest (`categoryBasis`
+map per category); `getCategoryInbox` returns `countBasis: 'websites'` for a digest only when
+every visible category is website-basis, `'requests'` otherwise. *Recipient scoping.*
+`validateConsentInput` accepts optional `categoryRecipients` (`[{categoryId, pairIds[]}]`)
+and `protectionPairIds`; `visibleCategoriesForPair` = shared ∩ pair assigned to that
+category; `protectionVisibleForPair` = protectionSharing on and pair in the stored map
+(legacy consent docs without either field keep the old all-active-partners visibility).
+Applied on digest creation, inbox reads (digests, protection status, live sharing state,
+sharing events), and outbox dispatch. `setCategoryConsent` computes `protectionChanged` from
+the explicit flag (not the map), emits sharing events only when added/revoked/category or
+protection visibility actually changed for the pair, scrubs digests and sharing events the
+map no longer covers (`scrubInvisibleDigestCategories`, `scrubInvisibleSharingEvents`, which
+also deletes the paired outbox rows), so a rule reassignment is silent and the losing partner
+keeps nothing while an explicit toggle still wakes only the assigned pairs.
+
 Collections are Admin-SDK-only per `firestore.rules`: `categoryDeviceEvents`,
 `categoryDailyAggregates`, `categoryConsentAudit`, `categorySharingConsent`,
 `partnerCategoryDigests`, `partnerSharingEvents`, `categoryNotifyOutbox`, `protectionStatus`
@@ -180,7 +236,7 @@ hears a post-split change); wake vocabulary mirrors the client parser:
 CATEGORY, the comma-joined taxonomy ids — the partner app renders the local category label
 and fetches the detail over the authenticated inbox callable. Legacy payloads without
 specifics keep the generic copy.
-Logic lives in `functions/category-inbox-logic.js` (16 `node --test` cases),
+Logic lives in `functions/category-inbox-logic.js` (20 `node --test` cases),
 `functions/category-inbox.js`, and for FR-17 `functions/protection-heartbeat-logic.js`
 (9 `node --test` cases) + `functions/protection-heartbeat.js`. Deployed source was proven
 byte-identical to the repo by downloading each function's deployed zip from the GCS source
@@ -188,7 +244,9 @@ bucket and diffing (re-proven for the partner-pipeline deploy, 2026-12-11, and f
 share-toggle deploy, 2026-12-12: all seven category functions — `setCategoryConsent`,
 `submitCategoryEvents`, `getCategoryInbox`, `deleteMyCategoryData`, `categoryNotifyTrigger`,
 `categoryNotifySweep`, `categoryRetentionSweep` — whole file set identical; the new
-`partnerSharingEvents` composite index (partnerUid ASC, atMs DESC) deployed and READY).
+`partnerSharingEvents` composite index (partnerUid ASC, atMs DESC) deployed and READY; the
+v71 deploy re-proven the same way for `setCategoryConsent`, `getCategoryInbox` and
+`categoryNotifyTrigger`).
 
 Consent rules: sharing is independent of blocking and never implied; sensitive categories
 (Adult/Betting) require the 18+ acknowledgement; revocation syncs immediately (expedited
@@ -257,7 +315,8 @@ consent revoked); the status × engine matrix test pins it.
   renders the label locally. Owner override 2026-12-12: the share-toggle notification may show
   that label on the lock screen ("Adult content sharing turned on"); the digest notification
   stays generic, and the inbox callable remains the only place counts and detail are returned.
-- Every partner-visible row is labelled device-reported blocked DNS requests, never intent.
+- Every partner-visible row is labelled device-reported — schema-v2 days count distinct
+  blocked websites, legacy schema-1 days keep "blocked DNS requests", never intent.
 - Diagnostics are a closed vocabulary (`DiagnosticsRecorder`), sanitized, 30-day local ledger;
   no category values in `domain_intel` diagnostics (counts and codes only).
 

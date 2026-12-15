@@ -6,6 +6,7 @@ import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
 import com.example.myexodus.data.db.entity.DeviceDailyCategoryEvent
+import com.example.myexodus.data.db.entity.DeviceDailyCategorySite
 import com.example.myexodus.data.db.entity.DomainDatasetActivation
 import com.example.myexodus.data.db.entity.DomainIntelConsentAudit
 import com.example.myexodus.data.db.entity.GlobalCategoryPreference
@@ -237,6 +238,93 @@ abstract class DomainIntelDao {
 
     @Query("UPDATE device_daily_category_event SET upload_state = 'CLOSED' WHERE upload_state = 'OPEN' AND utc_date < :todayUtc")
     abstract suspend fun closeStaleOpenDays(todayUtc: String)
+
+    // ---- distinct-site dedupe (schema v2) ----
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract suspend fun insertSite(site: DeviceDailyCategorySite): Long
+
+    @Query(
+        "SELECT * FROM device_daily_category_event " +
+            "WHERE device_installation_id = :installationId AND category_id = :categoryId " +
+            "AND utc_date = :utcDate",
+    )
+    protected abstract suspend fun dailyEvent(
+        installationId: String,
+        categoryId: Int,
+        utcDate: String,
+    ): DeviceDailyCategoryEvent?
+
+    @Query(
+        "INSERT OR REPLACE INTO device_daily_category_event " +
+            "(device_installation_id, category_id, utc_date, taxonomy_version, blocked_count, " +
+            "first_observed_at, last_observed_at, policy_generation, dataset_sequence, app_version, " +
+            "schema_version, upload_state, submitted_at) " +
+            "VALUES (:installationId, :categoryId, :utcDate, :taxonomyVersion, 1, :now, :now, " +
+            ":policyGeneration, :datasetSequence, :appVersion, :schemaVersion, 'OPEN', NULL)",
+    )
+    protected abstract suspend fun startWebsiteBasisDay(
+        installationId: String,
+        categoryId: Int,
+        utcDate: String,
+        taxonomyVersion: Int,
+        now: Long,
+        policyGeneration: Long,
+        datasetSequence: Long,
+        appVersion: String,
+        schemaVersion: Int,
+    )
+
+    /**
+     * Schema v2 (owner directive 2026-12-15): counts one distinct blocked website. Returns the
+     * new day count, or null when this website was already counted today or the day is closed.
+     * The first site of a day replaces an OPEN legacy schema-1 row — request counts and
+     * website counts are different bases and are never summed.
+     */
+    @Transaction
+    open suspend fun recordCategorySite(
+        installationId: String,
+        categoryId: Int,
+        utcDate: String,
+        siteHash: String,
+        taxonomyVersion: Int,
+        now: Long,
+        policyGeneration: Long,
+        datasetSequence: Long,
+        appVersion: String,
+        schemaVersion: Int,
+    ): Long? {
+        val existing = dailyEvent(installationId, categoryId, utcDate)
+        if (existing != null && existing.uploadState != "OPEN") return null
+        val inserted = insertSite(
+            DeviceDailyCategorySite(
+                deviceInstallationId = installationId,
+                categoryId = categoryId,
+                utcDate = utcDate,
+                siteHash = siteHash,
+                firstObservedAt = now,
+            ),
+        )
+        if (inserted == -1L) return null
+        if (existing == null || existing.schemaVersion < 2) {
+            startWebsiteBasisDay(
+                installationId, categoryId, utcDate, taxonomyVersion, now,
+                policyGeneration, datasetSequence, appVersion, schemaVersion,
+            )
+            return 1L
+        }
+        incrementDaily(
+            installationId, categoryId, utcDate, taxonomyVersion, now,
+            policyGeneration, datasetSequence, appVersion, schemaVersion,
+        )
+        return existing.blockedCount + 1
+    }
+
+    @Query("DELETE FROM device_daily_category_site WHERE utc_date < :cutoffUtc")
+    abstract suspend fun deleteCategorySitesBefore(cutoffUtc: String)
+
+    @Query("SELECT * FROM device_daily_category_site")
+    abstract suspend fun allSites(): List<DeviceDailyCategorySite>
 
     // ---- dataset pointer + anti-rollback ----
 

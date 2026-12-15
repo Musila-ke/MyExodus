@@ -2510,6 +2510,30 @@ class AppRulesStoreFactory(
             }
         }
 
+        /**
+         * Owner directive 2026-12-15: the per-day distinct-site dedupe ledger behind schema-v2
+         * website counting (`device_daily_category_site`). Additive — request-basis rows of
+         * schema 1 are untouched and still upload as request basis.
+         */
+        val MIGRATION_36_37 = object : Migration(36, 37) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `device_daily_category_site` (" +
+                        "`device_installation_id` TEXT NOT NULL, `category_id` INTEGER NOT NULL, " +
+                        "`utc_date` TEXT NOT NULL, `site_hash` TEXT NOT NULL, " +
+                        "`first_observed_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`device_installation_id`, `category_id`, `utc_date`, `site_hash`))",
+                ).use { it.step() }
+            }
+        }
+
+        /** Reverse of 36→37: the dedupe ledger is local-only; dropping it loses no report. */
+        val MIGRATION_37_36 = object : Migration(37, 36) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare("DROP TABLE IF EXISTS `device_daily_category_site`").use { it.step() }
+            }
+        }
+
         /** D-33 rollback path: drops only this feature's tables; everything else survives. */
         val MIGRATION_35_34 = object : Migration(35, 34) {
             override suspend fun migrate(connection: SQLiteConnection) {
@@ -2554,6 +2578,7 @@ class AppRulesStoreFactory(
             MIGRATION_32_33, MIGRATION_33_32, MIGRATION_33_34, MIGRATION_34_33,
             MIGRATION_34_35, MIGRATION_35_34,
             MIGRATION_35_36, MIGRATION_36_35,
+            MIGRATION_36_37, MIGRATION_37_36,
         )
     }
 }

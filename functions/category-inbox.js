@@ -48,6 +48,8 @@ const {
   validateEvent,
   sharedCategoriesOf,
   validateConsentInput,
+  visibleCategoriesForPair,
+  protectionVisibleForPair,
   visibleDigestCategories,
   buildCategoryWakeData,
   buildSharingWakeData,
@@ -61,6 +63,7 @@ const REGION = 'us-central1';
 const MAX_PAIRINGS_PER_USER = 50;
 const MAX_INSTALLS_PER_SUBJECT = 20;
 const MAX_SUBJECT_DIGESTS_PER_SCRUB = 90;
+const MAX_SHARING_EVENTS_PER_SCRUB = 500;
 const CLEANUP_BATCH = 200;
 const RETENTION_COLLECTIONS = [
   'categoryDeviceEvents',
@@ -80,11 +83,13 @@ async function assertNotDeleting(db, uid) {
 // setCategoryConsent
 
 /**
- * Removes revoked categories from every digest of the past retention window and cancels the
- * pending wake when nothing shared remains. A later re-grant cannot resurrect scrubbed data.
+ * Removes every category a partner pairing may no longer see from its digests of the past
+ * retention window and cancels the pending wake when nothing visible remains. Owner directive
+ * 2026-12-15: visibility is per pairing (consent AND recipient assignment), so a rule
+ * reassignment scrubs the losing partner's digest silently, exactly like a revocation, and a
+ * later re-grant cannot resurrect scrubbed data.
  */
-async function scrubRevokedCategories({ db, uid, revoked, nowMs }) {
-  if (!revoked.length) return;
+async function scrubInvisibleDigestCategories({ db, uid, consentData, nowMs }) {
   const cutoff = retentionCutoffUtcDate(nowMs, RETENTION_DAYS);
   const snap = await db.collection('partnerCategoryDigests')
     .where('subjectUid', '==', uid)
@@ -93,10 +98,13 @@ async function scrubRevokedCategories({ db, uid, revoked, nowMs }) {
     .get();
   for (const doc of snap.docs) {
     const categories = { ...(doc.get('categories') || {}) };
+    const categoryBasis = { ...(doc.get('categoryBasis') || {}) };
+    const visible = visibleCategoriesForPair(consentData, doc.get('pairId'));
     let changed = false;
-    for (const categoryId of revoked) {
-      if (categoryId in categories) {
-        delete categories[categoryId];
+    for (const key of Object.keys(categories)) {
+      if (!visible.has(Number(key))) {
+        delete categories[key];
+        delete categoryBasis[key];
         changed = true;
       }
     }
@@ -109,11 +117,50 @@ async function scrubRevokedCategories({ db, uid, revoked, nowMs }) {
       await batch.commit();
       continue;
     }
-    await doc.ref.update({ categories, updatedAtMs: nowMs });
+    await doc.ref.update({ categories, categoryBasis, updatedAtMs: nowMs });
     const outboxSnap = await outboxRef.get();
     if (outboxSnap.exists && outboxSnap.get('status') === 'PENDING') {
       await outboxRef.set({ status: 'CANCELLED', cancelReason: 'CONSENT_REVOKED', updatedAtMs: nowMs }, { merge: true });
     }
+  }
+}
+
+/**
+ * Owner directive 2026-12-15: a partner who loses a category (or protection visibility)
+ * through a rule reassignment must not keep seeing it in the recent-changes history either —
+ * the same silent scrub as the digest. Genuinely revoked categories stay: their CATEGORY_OFF
+ * event is the revocation feedback the partner is owed (2026-12-11). The PROTECTION event is
+ * dropped only while the sharing flag stays on and the recipient map removed the pairing.
+ */
+async function scrubInvisibleSharingEvents({ db, uid, consentData }) {
+  const shared = sharedCategoriesOf(consentData);
+  const protectionShared = !!(consentData && consentData.protectionSharing === true);
+  const snap = await db.collection('partnerSharingEvents')
+    .where('subjectUid', '==', uid)
+    .limit(MAX_SHARING_EVENTS_PER_SCRUB)
+    .get();
+  for (const doc of snap.docs) {
+    const event = doc.data();
+    const isProtection = event.kind === 'PROTECTION_ON' || event.kind === 'PROTECTION_OFF';
+    const hadIds = Array.isArray(event.categoryIds) ? event.categoryIds : [];
+    let keepIds = hadIds;
+    let remove = false;
+    if (isProtection) {
+      remove = protectionShared && !protectionVisibleForPair(consentData, event.pairId);
+    } else {
+      const visible = visibleCategoriesForPair(consentData, event.pairId);
+      keepIds = hadIds.filter((id) => visible.has(id) || !shared.has(id));
+      remove = keepIds.length === 0;
+    }
+    if (!remove && keepIds.length === hadIds.length) continue;
+    const batch = db.batch();
+    if (remove) {
+      batch.delete(doc.ref);
+      batch.delete(db.doc(`categoryNotifyOutbox/${doc.id}`));
+    } else {
+      batch.update(doc.ref, { categoryIds: keepIds });
+    }
+    await batch.commit();
   }
 }
 
@@ -135,24 +182,41 @@ async function activePartnersOf(db, uid) {
 }
 
 /**
- * Owner directive 2026-12-11: the partner hears the toggle flip. One event per changed
- * direction per active partner — consent is subject-global, so every active partner gains or
- * loses visibility at once and every one of them is told; an inactive pairing never is. The
- * event feeds the partner inbox; the outbox row reuses the generic wake dispatch, and the
- * push itself stays category-free (AR-07).
+ * Owner directive 2026-12-11: the partner hears the toggle flip. Owner directive 2026-12-15:
+ * only partners the category actually reaches hear it — CATEGORY_ON goes to pairs eligible
+ * under the new recipient map, CATEGORY_OFF to pairs that were eligible under the previous
+ * one. A recipient-map-only change (rule reassignment) is scrubbed silently, never announced —
+ * announcing a category to a partner who was never assigned it would itself be the leak; the
+ * same holds for protection visibility, so PROTECTION_ON/OFF fire only when the explicit
+ * sharing flag flipped, never when a rule reassignment changed the recipient map. An inactive
+ * pairing never gets an event. The outbox row reuses the generic wake dispatch (AR-07).
  */
-async function emitSharingEvents({ db, subjectUid, partners, added, revoked, protectionChanged, protectionSharing, at }) {
+async function emitSharingEvents({
+  db, subjectUid, partners, added, revoked, protectionChanged,
+  previousConsent, nextConsent, at,
+}) {
   if (!partners.length) return 0;
-  const changes = [];
-  if (added.length) changes.push({ kind: 'CATEGORY_ON', categoryIds: added });
-  if (revoked.length) changes.push({ kind: 'CATEGORY_OFF', categoryIds: revoked });
-  if (protectionChanged) {
-    changes.push({ kind: protectionSharing ? 'PROTECTION_ON' : 'PROTECTION_OFF', categoryIds: [] });
-  }
-  if (!changes.length) return 0;
   const batch = db.batch();
   let created = 0;
   for (const partner of partners) {
+    const changes = [];
+    if (added.length) {
+      const nextVisible = visibleCategoriesForPair(nextConsent, partner.pairId);
+      const onIds = added.filter((categoryId) => nextVisible.has(categoryId)).sort((a, b) => a - b);
+      if (onIds.length) changes.push({ kind: 'CATEGORY_ON', categoryIds: onIds });
+    }
+    if (revoked.length) {
+      const previousVisible = visibleCategoriesForPair(previousConsent, partner.pairId);
+      const offIds = revoked.filter((categoryId) => previousVisible.has(categoryId)).sort((a, b) => a - b);
+      if (offIds.length) changes.push({ kind: 'CATEGORY_OFF', categoryIds: offIds });
+    }
+    if (protectionChanged) {
+      const beforeProtection = protectionVisibleForPair(previousConsent, partner.pairId);
+      const afterProtection = protectionVisibleForPair(nextConsent, partner.pairId);
+      if (beforeProtection !== afterProtection) {
+        changes.push({ kind: afterProtection ? 'PROTECTION_ON' : 'PROTECTION_OFF', categoryIds: [] });
+      }
+    }
     for (const change of changes) {
       const id = randomUUID();
       batch.set(db.doc(`partnerSharingEvents/${id}`), {
@@ -178,7 +242,7 @@ async function emitSharingEvents({ db, subjectUid, partners, added, revoked, pro
       created += 1;
     }
   }
-  await batch.commit();
+  if (created > 0) await batch.commit();
   return created;
 }
 
@@ -195,23 +259,34 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
     const nowMs = now();
     const partners = await activePartnersOf(db, auth.uid);
     const consentRef = db.doc(`categorySharingConsent/${auth.uid}`);
+    let previousConsent = null;
+    let nextConsent = null;
     let revoked = [];
     let added = [];
     let protectionChanged = false;
-    let protectionSharing = false;
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(consentRef);
-      const previous = snap.exists ? [...sharedCategoriesOf(snap.data())] : [];
+      previousConsent = snap.exists ? snap.data() : null;
+      const previous = previousConsent ? [...sharedCategoriesOf(previousConsent)] : [];
       revoked = previous.filter((categoryId) => !validation.shared.includes(categoryId));
       // FR-17: an omitted flag (older client) keeps the stored value; an explicit false is a
       // revocation and kills the protection-status row in the same transaction so a revoked
       // status can never render from a cached app state, let alone be refreshed later.
-      const previousProtection = snap.exists && snap.get('protectionSharing') === true;
-      protectionSharing = validation.protectionSharingProvided
+      const previousProtection = !!previousConsent && previousConsent.protectionSharing === true;
+      const protectionSharing = validation.protectionSharingProvided
         ? validation.protectionSharing
         : previousProtection;
       protectionChanged = previousProtection !== protectionSharing;
-      tx.set(consentRef, {
+      // Owner directive 2026-12-15: an omitted recipient field (old client, or a device whose
+      // dataset is not loaded yet) keeps the stored mapping; an explicit empty list means
+      // "nobody is assigned", never "everyone".
+      const categoryRecipients = validation.categoryRecipientsProvided
+        ? validation.categoryRecipients
+        : (previousConsent ? previousConsent.categoryRecipients : undefined);
+      const protectionPairIds = validation.protectionPairIdsProvided
+        ? validation.protectionPairIds
+        : (previousConsent ? previousConsent.protectionPairIds : undefined);
+      nextConsent = {
         uid: auth.uid,
         shared: validation.shared,
         ageVerified: validation.ageVerified,
@@ -219,7 +294,10 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
         consentVersion: validation.consentVersion,
         updatedAtMs: nowMs,
         expireAt: expiryFrom(nowMs, AUDIT_RETENTION_DAYS),
-      });
+      };
+      if (categoryRecipients !== undefined) nextConsent.categoryRecipients = categoryRecipients;
+      if (protectionPairIds !== undefined) nextConsent.protectionPairIds = protectionPairIds;
+      tx.set(consentRef, nextConsent);
       if (previousProtection && !protectionSharing) {
         tx.delete(db.doc(`protectionStatus/${auth.uid}`));
       }
@@ -239,7 +317,8 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
         });
       }
     });
-    await scrubRevokedCategories({ db, uid: auth.uid, revoked, nowMs });
+    await scrubInvisibleDigestCategories({ db, uid: auth.uid, consentData: nextConsent, nowMs });
+    await scrubInvisibleSharingEvents({ db, uid: auth.uid, consentData: nextConsent });
     await emitSharingEvents({
       db,
       subjectUid: auth.uid,
@@ -247,7 +326,8 @@ function createSetCategoryConsentHandler({ db, now = () => Date.now() }) {
       added,
       revoked,
       protectionChanged,
-      protectionSharing,
+      previousConsent,
+      nextConsent,
       at: nowMs,
     });
     return { ok: true, shared: validation.shared };
@@ -274,23 +354,44 @@ async function processCategoryEvent({ db, uid, installationId, event, at }) {
   const aggregateRef = db.doc(`categoryDailyAggregates/${aggregateDocId(uid, event.categoryId, event.utcDate)}`);
   return db.runTransaction(async (tx) => {
     const [eventSnap, aggregateSnap] = await Promise.all([tx.get(eventRef), tx.get(aggregateRef)]);
-    const priorCount = aggregateSnap.exists ? Number(aggregateSnap.get('count')) || 0 : 0;
+    // Aggregates written before the owner directive 2026-12-15 kept only a request `count`;
+    // treat them as request basis. A mixed-basis day (mid-upgrade devices) stays labelled
+    // requests — the conservative unit, never silently mislabelled websites.
+    const hasBasisFields = aggregateSnap.exists &&
+      (aggregateSnap.get('websiteCount') !== undefined || aggregateSnap.get('requestCount') !== undefined);
+    const priorWebsite = hasBasisFields ? Number(aggregateSnap.get('websiteCount')) || 0 : 0;
+    const priorRequests = aggregateSnap.exists
+      ? (hasBasisFields ? Number(aggregateSnap.get('requestCount')) || 0 : Number(aggregateSnap.get('count')) || 0)
+      : 0;
+    const priorCount = priorWebsite + priorRequests;
     if (eventSnap.exists) {
-      return { result: { eventId: event.eventId, code: RESULT.DUPLICATE }, total: priorCount };
+      return {
+        result: { eventId: event.eventId, code: RESULT.DUPLICATE },
+        total: priorCount,
+        countBasis: priorRequests > 0 ? 'requests' : (priorWebsite > 0 ? 'websites' : 'requests'),
+      };
     }
-    const total = priorCount + event.blockedDnsRequestCount;
+    const isWebsite = event.countBasis === 'websites';
+    const websiteCount = priorWebsite + (isWebsite ? event.blockedWebsiteCount : 0);
+    const requestCount = priorRequests + (isWebsite ? 0 : event.blockedDnsRequestCount);
+    const total = websiteCount + requestCount;
+    const countBasis = requestCount > 0 ? 'requests' : (websiteCount > 0 ? 'websites' : 'requests');
     tx.set(eventRef, { uid, installationId, ...event, receivedAtMs: at, expireAt: expiryFrom(at) });
     tx.set(aggregateRef, {
       uid,
       categoryId: event.categoryId,
       utcDate: event.utcDate,
       count: total,
+      websiteCount,
+      requestCount,
+      countBasis,
       updatedAtMs: at,
       expireAt: expiryFrom(at),
     }, { merge: true });
     return {
       result: { eventId: event.eventId, code: RESULT.ACCEPTED, categoryId: event.categoryId, utcDate: event.utcDate },
       total,
+      countBasis,
     };
   });
 }
@@ -300,7 +401,7 @@ async function processCategoryEvent({ db, uid, installationId, event, at }) {
  * has reached the threshold (§8.14). The outbox row is written in the same transaction as a
  * new digest, so a crash can never leave an unsent digest without its wake.
  */
-async function ensureDigest({ db, uid, partnerUid, pairId, categoryId, utcDate, total, at }) {
+async function ensureDigest({ db, uid, partnerUid, pairId, categoryId, utcDate, total, countBasis, at }) {
   const id = digestDocId(uid, partnerUid, utcDate);
   const digestRef = db.doc(`partnerCategoryDigests/${id}`);
   const outboxRef = db.doc(`categoryNotifyOutbox/${id}`);
@@ -308,7 +409,8 @@ async function ensureDigest({ db, uid, partnerUid, pairId, categoryId, utcDate, 
     const snap = await tx.get(digestRef);
     if (snap.exists) {
       const categories = { ...(snap.get('categories') || {}), [categoryId]: total };
-      tx.update(digestRef, { categories, pairId, updatedAtMs: at });
+      const categoryBasis = { ...(snap.get('categoryBasis') || {}), [categoryId]: countBasis };
+      tx.update(digestRef, { categories, categoryBasis, pairId, updatedAtMs: at });
       return 0;
     }
     const notificationId = randomUUID();
@@ -318,6 +420,7 @@ async function ensureDigest({ db, uid, partnerUid, pairId, categoryId, utcDate, 
       pairId,
       utcDate,
       categories: { [categoryId]: total },
+      categoryBasis: { [categoryId]: countBasis },
       notificationId,
       createdAtMs: at,
       updatedAtMs: at,
@@ -348,7 +451,7 @@ function pairStartMs(data) {
   return null;
 }
 
-async function createDigestsForTouched({ db, uid, touched, shared, at }) {
+async function createDigestsForTouched({ db, uid, touched, consentData, at }) {
   const pairsSnap = await db.collection('pairings')
     .where('members', 'array-contains', uid)
     .limit(MAX_PAIRINGS_PER_USER)
@@ -365,14 +468,17 @@ async function createDigestsForTouched({ db, uid, touched, shared, at }) {
   }
   if (!partners.length) return 0;
   let created = 0;
-  for (const { categoryId, utcDate, total } of touched.values()) {
-    if (!shared.has(categoryId) || total < THRESHOLD) continue;
+  for (const { categoryId, utcDate, total, countBasis } of touched.values()) {
+    if (total < THRESHOLD) continue;
     for (const partner of partners) {
+      // Owner directive 2026-12-15: a digest reaches a partner only when the category is
+      // shared AND this pairing is assigned to it (legacy consent docs: all pairs).
+      if (!visibleCategoriesForPair(consentData, partner.pairId).has(categoryId)) continue;
       // AR-09: a partner linked after the event day never receives queued historical
       // activity. Unknown pair age (legacy doc without stamps) is treated as pre-existing.
       if (partner.startedOn && utcDate < partner.startedOn) continue;
       created += await ensureDigest({
-        db, uid, partnerUid: partner.partnerUid, pairId: partner.pairId, categoryId, utcDate, total, at,
+        db, uid, partnerUid: partner.partnerUid, pairId: partner.pairId, categoryId, utcDate, total, countBasis, at,
       });
     }
   }
@@ -405,7 +511,8 @@ function createSubmitCategoryEventsHandler({ db, now = () => Date.now() }) {
     if (!allowed) throw new HttpsError('resource-exhausted', 'RATE_LIMITED');
 
     const consentSnap = await db.doc(`categorySharingConsent/${auth.uid}`).get();
-    const shared = sharedCategoriesOf(consentSnap.exists ? consentSnap.data() : null);
+    const consentData = consentSnap.exists ? consentSnap.data() : null;
+    const shared = sharedCategoriesOf(consentData);
 
     const results = [];
     const touched = new Map();
@@ -427,6 +534,7 @@ function createSubmitCategoryEventsHandler({ db, now = () => Date.now() }) {
         if (outcome.total >= THRESHOLD) {
           touched.set(`${event.categoryId}|${event.utcDate}`, {
             categoryId: event.categoryId, utcDate: event.utcDate, total: outcome.total,
+            countBasis: outcome.countBasis,
           });
         }
       } catch (e) {
@@ -438,7 +546,7 @@ function createSubmitCategoryEventsHandler({ db, now = () => Date.now() }) {
     }
 
     const digestsCreated = touched.size
-      ? await createDigestsForTouched({ db, uid: auth.uid, touched, shared, at })
+      ? await createDigestsForTouched({ db, uid: auth.uid, touched, consentData, at })
       : 0;
     return { results, digestsCreated };
   };
@@ -542,28 +650,31 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
       }
       return [uid, latest];
     }));
-    const sharedBySubject = new Map(subjectUids.map((uid) => [
-      uid, sharedCategoriesOf(consentBySubject.get(uid)),
-    ]));
-
     const digests = [];
     for (const doc of snap.docs) {
       const digest = doc.data();
       const relationship = relationshipByPairId.get(digest.pairId);
       if (!relationship || relationship.subjectUid !== digest.subjectUid) continue;
+      // Owner directive 2026-12-15: shared AND assigned to this pairing (legacy: shared).
       const visible = visibleDigestCategories(
         digest.categories,
-        sharedBySubject.get(digest.subjectUid) || new Set(),
+        visibleCategoriesForPair(consentBySubject.get(digest.subjectUid), digest.pairId),
       );
       const categories = Object.entries(visible)
         .map(([key, count]) => ({ categoryId: Number(key), count }))
         .sort((a, b) => a.categoryId - b.categoryId);
       if (!categories.length) continue;
+      const basisMap = digest.categoryBasis || {};
+      // One unit per digest: "websites" only when every visible category is website-basis;
+      // a mixed or legacy digest stays conservatively "requests" so no count is mislabelled.
+      const countBasis = categories.every(({ categoryId }) => basisMap[String(categoryId)] === 'websites')
+        ? 'websites' : 'requests';
       digests.push({
         utcDate: digest.utcDate,
         notificationId: digest.notificationId,
         subjectUid: digest.subjectUid,
         categories,
+        countBasis,
         generatedAtMs: digest.createdAtMs,
         source: 'device_reported', // AR-08: never presented as independently verified
       });
@@ -571,14 +682,17 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
 
     // FR-17 §4.12: the missed-check-in window is computed against server time on every read;
     // consent is revalidated here, so a revoked status never renders even from a stale page.
+    // Owner directive 2026-12-15: only a pairing assigned website rules sees the status.
     const nowMs = now();
     const seenSubjects = new Set();
     const protectionStatus = [];
     for (const relationship of relationships) {
+      const consent = consentBySubject.get(relationship.subjectUid);
+      if (!protectionVisibleForPair(consent, relationship.pairId)) continue;
       if (seenSubjects.has(relationship.subjectUid)) continue;
       seenSubjects.add(relationship.subjectUid);
       const entry = visibleProtectionStatus(
-        consentBySubject.get(relationship.subjectUid),
+        consent,
         statusBySubject.get(relationship.subjectUid),
         nowMs,
         lastCheckInBySubject.get(relationship.subjectUid),
@@ -587,18 +701,16 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
     }
 
     // Owner directive 2026-12-11: the partner sees what is shared right now and every recent
-    // toggle change. Both readings are server-authoritative and filtered to live pairs.
-    const seenSharingSubjects = new Set();
+    // toggle change. Both readings are server-authoritative and filtered to live pairs;
+    // owner directive 2026-12-15: the sharing state is per pairing, so a partner learns only
+    // what actually reaches it.
     const sharing = [];
     for (const relationship of relationships) {
-      if (seenSharingSubjects.has(relationship.subjectUid)) continue;
-      seenSharingSubjects.add(relationship.subjectUid);
       const consent = consentBySubject.get(relationship.subjectUid);
       sharing.push({
         subjectUid: relationship.subjectUid,
-        categories: [...(sharedBySubject.get(relationship.subjectUid) || new Set())]
-          .sort((a, b) => a - b),
-        protectionSharing: !!(consent && consent.protectionSharing === true),
+        categories: [...visibleCategoriesForPair(consent, relationship.pairId)].sort((a, b) => a - b),
+        protectionSharing: protectionVisibleForPair(consent, relationship.pairId),
       });
     }
     const sharingEvents = [];
@@ -606,10 +718,25 @@ function createGetCategoryInboxHandler({ db, now = () => Date.now() }) {
       const event = doc.data();
       const relationship = relationshipByPairId.get(event.pairId);
       if (!relationship || relationship.subjectUid !== event.subjectUid) continue;
+      // Owner directive 2026-12-15: same per-pair visibility as the scrub — a rule
+      // reassignment never leaves an event naming a category the pair may not see, while a
+      // revoked category's CATEGORY_OFF event stays as the revocation feedback.
+      const consent = consentBySubject.get(event.subjectUid);
+      const isProtection = event.kind === 'PROTECTION_ON' || event.kind === 'PROTECTION_OFF';
+      let categoryIds = Array.isArray(event.categoryIds) ? event.categoryIds : [];
+      if (isProtection) {
+        if (consent && consent.protectionSharing === true &&
+            !protectionVisibleForPair(consent, event.pairId)) continue;
+      } else {
+        const visible = visibleCategoriesForPair(consent, event.pairId);
+        const shared = sharedCategoriesOf(consent);
+        categoryIds = categoryIds.filter((id) => visible.has(id) || !shared.has(id));
+        if (!categoryIds.length) continue;
+      }
       sharingEvents.push({
         subjectUid: event.subjectUid,
         kind: event.kind,
-        categoryIds: Array.isArray(event.categoryIds) ? event.categoryIds : [],
+        categoryIds,
         atMs: event.atMs,
       });
     }
@@ -733,8 +860,11 @@ async function dispatchOutboxEntry({ db, digestId, send, at }) {
       pairSnap.get('members').includes(digest.partnerUid);
     if (relationActive) {
       const consentSnap = await db.doc(`categorySharingConsent/${digest.subjectUid}`).get();
-      const shared = sharedCategoriesOf(consentSnap.exists ? consentSnap.data() : null);
-      visible = visibleDigestCategories(digest.categories, shared);
+      const consentData = consentSnap.exists ? consentSnap.data() : null;
+      visible = visibleDigestCategories(
+        digest.categories,
+        visibleCategoriesForPair(consentData, digest.pairId),
+      );
     }
   }
   if (!digestSnap.exists || !relationActive || Object.keys(visible).length === 0) {

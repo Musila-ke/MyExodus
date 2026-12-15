@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.myexodus.accountability.enrollment.EnrollmentDao
 import com.example.myexodus.accountability.sync.PushInstallationRegistrar
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.VaultLockedException
@@ -40,6 +41,8 @@ class CategorySyncWorker @AssistedInject constructor(
     private val registrar: PushInstallationRegistrar,
     private val functions: com.google.firebase.functions.FirebaseFunctions,
     private val diagnostics: DiagnosticsRecorder,
+    private val enrollmentDao: EnrollmentDao,
+    private val domainIntel: DomainIntelRuntime,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = try {
@@ -69,13 +72,26 @@ class CategorySyncWorker @AssistedInject constructor(
             return Result.retry()
         }
         val fid = PushInstallationRegistrar.installationIdOf() ?: return Result.retry()
-        val dao = storeFactory.open()?.domainIntelDao() ?: return Result.retry()
+        val store = storeFactory.open() ?: return Result.retry()
+        val dao = store.domainIntelDao()
 
         val categories = dao.preferences().map { it.categoryId to it.shareWithPartner }
         val sharing = dao.protectionSharing()
         val ageVerified = sharing?.ageVerified == true
         val protectionSharing = sharing?.enabled == true
-        val consentState = CategorySync.consentState(ageVerified, protectionSharing, categories)
+        // Owner directive 2026-12-15: who may see what follows rule assignment — partner
+        // scoping rides the consent mirror. A missing dataset leaves the map null (fields
+        // omitted → server keeps its stored map) rather than sending an empty "nobody" map.
+        domainIntel.awaitPolicy()
+        val recipients = if (domainIntel.classificationReady) {
+            CategoryRecipients.compute(
+                rules = store.restrictionRuleDao().getActiveRules(),
+                nowUtcMs = System.currentTimeMillis(),
+                livePairIds = enrollmentDao.all().map { it.pairId }.toSet(),
+                classifyAny = domainIntel::classifyAny,
+            )
+        } else null
+        val consentState = CategorySync.consentState(ageVerified, protectionSharing, categories, recipients)
         if (consentState != CategorySync.sentConsent(applicationContext)) {
             CategoryInboxClient.setConsent(
                 functions,
@@ -83,6 +99,8 @@ class CategorySyncWorker @AssistedInject constructor(
                 ageVerified = ageVerified,
                 protectionSharing = protectionSharing,
                 consentVersion = DomainIntelRuntime.CONSENT_VERSION,
+                categoryRecipients = recipients?.categoryPairIds,
+                protectionPairIds = recipients?.protectionPairIds,
             )
             // Recorded only after the server acknowledges. A toggle made during the call
             // leaves a different local state, so the next pass resends; a crash before this

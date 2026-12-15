@@ -536,7 +536,8 @@ class DnsSinkholeVpnService : VpnService() {
             val reply = DnsMessages.buildCategoryNxDomain(query, packet, udp.payloadOffset)
             val out = VpnPacket.buildUdpPacket(ip.dst, ip.src, udp.dstPort, udp.srcPort, reply)
             val written = writeTun(out)
-            domainIntel.noteCategoryBlock(matched) // §4.10 daily aggregate
+            // §4.10 daily count moved to BlockerAccessibilityService.noteCategorySite: one per
+            // distinct website the user navigated to, not per matched DNS QNAME.
             showCategoryBlockCard(query.qname, matched)
             // A-04/INV-7: qname is user DNS data — debug diagnostics only.
             if (BuildConfig.DEBUG) {
@@ -718,7 +719,6 @@ class DnsSinkholeVpnService : VpnService() {
                                     pending.dnsIp, pending.deviceIp, 53, pending.devicePort, reply,
                                 ),
                             )
-                            domainIntel.noteCategoryBlock(verdict.categoryIds)
                             showCategoryBlockCard(query.qname, verdict.categoryIds)
                             // A-04/INV-7: qname is user DNS data — debug diagnostics only.
                             if (BuildConfig.DEBUG) Log.i(TAG, "category cname block ${query.qname} cats=${verdict.categoryIds.size}")

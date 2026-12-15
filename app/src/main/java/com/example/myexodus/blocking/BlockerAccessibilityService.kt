@@ -23,6 +23,7 @@ import com.example.myexodus.MainActivity
 import com.example.myexodus.R
 import com.example.myexodus.registerSystemReceiver
 import com.example.myexodus.domainintel.CategoryTaxonomy
+import com.example.myexodus.domainintel.DomainIntelRuntime
 import com.example.myexodus.domainintel.DomainNormalizer
 import com.example.myexodus.ui.settings.categoryNameRes
 import java.net.IDN
@@ -74,6 +75,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     /** Website daily-limit totals (S9.3); the URL path's quota input. */
     @Inject lateinit var domainUsageEngine: DomainUsageEngine
     @Inject lateinit var diagnostics: DiagnosticsRecorder
+    @Inject lateinit var domainIntel: DomainIntelRuntime
 
     /** Per-bind foreground state + overlay (plan §12: recreated on re-bind; app-scoped
      *  singletons would carry stale generation/overlay state across a Hiber disconnect —
@@ -1223,6 +1225,10 @@ class BlockerAccessibilityService : AccessibilityService() {
             Log.i(TAG, "category card skip host=$host fg=$packageName pageHost=$pageHost reason=not-page-host")
             return
         }
+        // §4.10 schema v2: the address bar proves the user's page IS the blocked site — count
+        // it (distinct websites per category per day, deduped in the runtime). Before the
+        // scene-up skip: a new blocked site navigated under a standing card still counts.
+        domainIntel.noteCategorySite(pageHost)
         val displayId = windowFor(root.windowId)?.displayIdOrDefault() ?: Display.DEFAULT_DISPLAY
         if (overlay.currentContent(displayId) != null) {
             Log.i(TAG, "category card skip host=$host reason=scene-up")
@@ -1250,6 +1256,8 @@ class BlockerAccessibilityService : AccessibilityService() {
         pendingCategoryBlocks.removeAll { now - it.atMs > CATEGORY_CARD_PENDING_MS }
         val match = pendingCategoryBlocks.firstOrNull { sameSite(it.host, canonical.hostUnicode) } ?: return null
         pendingCategoryBlocks.remove(match)
+        // §4.10 schema v2: the navigation's own URL scan commits the blocked page — count it.
+        domainIntel.noteCategorySite(canonical.hostUnicode)
         return OverlayContent.CategoryBlocked(
             host = displayHost(match.host),
             categoryLabel = categoryLabel(match.categoryIds),

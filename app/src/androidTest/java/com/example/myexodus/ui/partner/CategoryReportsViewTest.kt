@@ -169,6 +169,83 @@ class CategoryReportsViewTest {
         compose.onNodeWithText(day("2026-12-10")).assertIsDisplayed()
     }
 
+    /** Owner directive 2026-12-15: schema-v2 digests count distinct blocked websites — the
+     *  hero and the category row state websites, and the note explains that basis. */
+    @Test
+    fun websiteBasisDigest_showsWebsites_notRequests() {
+        render {
+            PartnerInbox(
+                digests = listOf(
+                    CategoryDigestReport(
+                        utcDate = "2026-12-15",
+                        notificationId = "0f0f0f0f-0000-4000-8000-000000000002",
+                        subjectUid = "subject",
+                        categories = listOf(CategoryCount(CategoryTaxonomy.ADULT, 5)),
+                        generatedAtMs = 0,
+                        source = "device_reported",
+                        countBasis = "websites",
+                    ),
+                ),
+                protectionStatus = emptyList(),
+            )
+        }
+
+        compose.onAllNodesWithText(
+            compose.activity.resources.getQuantityString(
+                R.plurals.partner_reports_blocked_websites, 5, 5,
+            ),
+        ).assertCountEquals(2)
+        compose.onNodeWithText(
+            compose.activity.resources.getQuantityString(
+                R.plurals.partner_reports_blocked_count, 5, 5,
+            ),
+        ).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.partner_reports_source_note_websites)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_source_note)).assertDoesNotExist()
+    }
+
+    /** Mixed history: a legacy request-basis day and a website-basis day each keep their own
+     *  unit, and the note explains both instead of mislabeling either day. */
+    @Test
+    fun mixedBasisDigests_eachDayKeepsItsOwnUnit() {
+        render {
+            PartnerInbox(
+                digests = listOf(
+                    CategoryDigestReport(
+                        utcDate = "2026-12-15",
+                        notificationId = "0f0f0f0f-0000-4000-8000-000000000003",
+                        subjectUid = "subject",
+                        categories = listOf(CategoryCount(CategoryTaxonomy.ADULT, 4)),
+                        generatedAtMs = 0,
+                        source = "device_reported",
+                        countBasis = "websites",
+                    ),
+                    CategoryDigestReport(
+                        utcDate = "2026-12-14",
+                        notificationId = "0f0f0f0f-0000-4000-8000-000000000004",
+                        subjectUid = "subject",
+                        categories = listOf(CategoryCount(CategoryTaxonomy.ADULT, 518)),
+                        generatedAtMs = 0,
+                        source = "device_reported",
+                    ),
+                ),
+                protectionStatus = emptyList(),
+            )
+        }
+
+        compose.onAllNodesWithText(
+            compose.activity.resources.getQuantityString(
+                R.plurals.partner_reports_blocked_websites, 4, 4,
+            ),
+        ).assertCountEquals(2)
+        compose.onAllNodesWithText(
+            compose.activity.resources.getQuantityString(
+                R.plurals.partner_reports_blocked_count, 518, 518,
+            ),
+        ).assertCountEquals(1)
+        compose.onNodeWithText(str(R.string.partner_reports_source_note_mixed)).assertIsDisplayed()
+    }
+
     /** Owner directive 2026-12-12: older days compress into one card under the newest-day hero. */
     @Test
     fun multipleDigests_olderDays_compressUnderTheHero() {

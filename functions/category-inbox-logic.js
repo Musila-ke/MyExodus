@@ -10,7 +10,13 @@
 
 const { Timestamp } = require('firebase-admin/firestore');
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
+const LEGACY_SCHEMA_VERSION = 1;
+// Owner directive 2026-12-15: schema 2 events carry distinct blocked-website counts; a legacy
+// schema 1 bundle still uploads its raw request count and keeps that basis.
+const COUNT_FIELD_BY_SCHEMA = Object.freeze({ 1: 'blockedDnsRequestCount', 2: 'blockedWebsiteCount' });
+const COUNT_BASIS_BY_SCHEMA = Object.freeze({ 1: 'requests', 2: 'websites' });
+const MAX_PAIR_ID_LENGTH = 128;
 const TAXONOMY_VERSION = 1;
 const SHAREABLE_CATEGORIES = [1, 2, 3, 4, 5, 6];
 const AGE_GATED_CATEGORIES = [2, 3]; // ADULT, BETTING — FR-01 18+ gate
@@ -95,13 +101,19 @@ function validateEvent(wire, installationId, nowMs) {
   const categoryId = wire.categoryId;
   if (!isShareableCategory(categoryId)) return { ok: false, reason: 'INVALID_CATEGORY' };
   if (wire.taxonomyVersion !== TAXONOMY_VERSION) return { ok: false, reason: 'TAXONOMY_MISMATCH' };
-  if (wire.schemaVersion !== SCHEMA_VERSION) return { ok: false, reason: 'SCHEMA_MISMATCH' };
+  if (wire.schemaVersion !== LEGACY_SCHEMA_VERSION && wire.schemaVersion !== SCHEMA_VERSION) {
+    return { ok: false, reason: 'SCHEMA_MISMATCH' };
+  }
+  const countField = COUNT_FIELD_BY_SCHEMA[wire.schemaVersion];
+  const otherCountField = wire.schemaVersion === SCHEMA_VERSION ? 'blockedDnsRequestCount' : 'blockedWebsiteCount';
+  // A schema-2 event must not smuggle a request count (and vice versa): one event, one basis.
+  if (wire[otherCountField] !== undefined) return { ok: false, reason: 'SCHEMA_MISMATCH' };
   if (!isUtcDate(wire.utcDate)) return { ok: false, reason: 'INVALID_DATE' };
   const ageDays = daysSinceUtcDate(wire.utcDate, nowMs);
   if (ageDays < 1) return { ok: false, reason: 'DAY_NOT_CLOSED' };
   if (ageDays > RETENTION_DAYS) return { ok: false, reason: 'RETENTION_EXPIRED' };
-  if (!Number.isInteger(wire.blockedDnsRequestCount) ||
-      wire.blockedDnsRequestCount < 1 || wire.blockedDnsRequestCount > MAX_DAILY_COUNT) {
+  if (!Number.isInteger(wire[countField]) ||
+      wire[countField] < 1 || wire[countField] > MAX_DAILY_COUNT) {
     return { ok: false, reason: 'COUNT_OUT_OF_BOUNDS' };
   }
   if (!Number.isInteger(wire.firstObservedAt) || wire.firstObservedAt < 0) {
@@ -135,7 +147,8 @@ function validateEvent(wire, installationId, nowMs) {
       categoryId,
       taxonomyVersion: wire.taxonomyVersion,
       utcDate: wire.utcDate,
-      blockedDnsRequestCount: wire.blockedDnsRequestCount,
+      [countField]: wire[countField],
+      countBasis: COUNT_BASIS_BY_SCHEMA[wire.schemaVersion],
       firstObservedAt: wire.firstObservedAt,
       lastObservedAt: wire.lastObservedAt,
       policyGeneration: wire.policyGeneration,
@@ -154,9 +167,26 @@ function sharedCategoriesOf(consentData) {
   return new Set(shared.filter(isShareableCategory));
 }
 
+/** Sorted unique pairing ids, or null when malformed (owner directive 2026-12-15). */
+function normalizePairIds(value) {
+  if (!Array.isArray(value)) return null;
+  const out = [];
+  for (const pairId of value) {
+    if (typeof pairId !== 'string' || pairId.length < 1 || pairId.length > MAX_PAIR_ID_LENGTH) {
+      return null;
+    }
+    if (!out.includes(pairId)) out.push(pairId);
+  }
+  return out.sort();
+}
+
 /**
  * Validates a consent sync (§8.2/AR-01): every listed category is shareable, flags are
  * booleans, and sharing an age-gated category requires the 18+ attestation.
+ *
+ * Owner directive 2026-12-15: optional `categoryRecipients` ([{categoryId, pairIds[]}]) and
+ * `protectionPairIds` (string[]) scope each share to the partners assigned rules. Both are
+ * optional so older clients stay valid — omitted means "keep the stored mapping".
  */
 function validateConsentInput(data) {
   if (data === null || typeof data !== 'object') return { ok: false, reason: 'INVALID_REQUEST' };
@@ -181,6 +211,28 @@ function validateConsentInput(data) {
   if (data.protectionSharing !== undefined && typeof data.protectionSharing !== 'boolean') {
     return { ok: false, reason: 'INVALID_PROTECTION_FLAG' };
   }
+  let categoryRecipients = null;
+  if (data.categoryRecipients !== undefined) {
+    if (!Array.isArray(data.categoryRecipients) ||
+        data.categoryRecipients.length > SHAREABLE_CATEGORIES.length) {
+      return { ok: false, reason: 'INVALID_RECIPIENTS' };
+    }
+    categoryRecipients = {};
+    for (const entry of data.categoryRecipients) {
+      if (entry === null || typeof entry !== 'object' || !isShareableCategory(entry.categoryId) ||
+          categoryRecipients[entry.categoryId] !== undefined) {
+        return { ok: false, reason: 'INVALID_RECIPIENTS' };
+      }
+      const pairIds = normalizePairIds(entry.pairIds);
+      if (pairIds === null) return { ok: false, reason: 'INVALID_RECIPIENTS' };
+      if (pairIds.length) categoryRecipients[entry.categoryId] = pairIds;
+    }
+  }
+  let protectionPairIds = null;
+  if (data.protectionPairIds !== undefined) {
+    protectionPairIds = normalizePairIds(data.protectionPairIds);
+    if (protectionPairIds === null) return { ok: false, reason: 'INVALID_RECIPIENTS' };
+  }
   const shared = [...share.entries()]
     .filter(([, enabled]) => enabled)
     .map(([categoryId]) => categoryId)
@@ -195,7 +247,44 @@ function validateConsentInput(data) {
     consentVersion: data.consentVersion,
     protectionSharing: data.protectionSharing === true,
     protectionSharingProvided: data.protectionSharing !== undefined,
+    categoryRecipientsProvided: data.categoryRecipients !== undefined,
+    categoryRecipients: categoryRecipients || {},
+    protectionPairIdsProvided: data.protectionPairIds !== undefined,
+    protectionPairIds: protectionPairIds || [],
   };
+}
+
+/**
+ * Owner directive 2026-12-15: categories a partner pairing may see right now — shared AND
+ * the pair is listed in the category's recipient map (partners assigned enabled website rules
+ * of that category). A consent doc written before the recipient fields existed (no
+ * `categoryRecipients`) keeps the legacy all-active-partners visibility.
+ */
+function visibleCategoriesForPair(consentData, pairId) {
+  const shared = sharedCategoriesOf(consentData);
+  const recipients = consentData && consentData.categoryRecipients &&
+    typeof consentData.categoryRecipients === 'object' && !Array.isArray(consentData.categoryRecipients)
+    ? consentData.categoryRecipients
+    : null;
+  if (!recipients) return shared;
+  const visible = new Set();
+  for (const categoryId of shared) {
+    const pairs = recipients[String(categoryId)];
+    if (Array.isArray(pairs) && pairs.includes(pairId)) visible.add(categoryId);
+  }
+  return visible;
+}
+
+/**
+ * Owner directive 2026-12-15: the protection status reaches only partners assigned any
+ * enabled website rule (`protectionPairIds`). Legacy docs without the field keep the old
+ * all-active-partners behavior while the subject has protection sharing on.
+ */
+function protectionVisibleForPair(consentData, pairId) {
+  if (!consentData || consentData.protectionSharing !== true) return false;
+  const pairs = consentData.protectionPairIds;
+  if (!Array.isArray(pairs)) return true;
+  return pairs.includes(pairId);
 }
 
 /** Categories a partner may see right now: still shared and above the daily threshold. */
@@ -239,6 +328,9 @@ function buildSharingWakeData(notificationId, active, scope, categoryIds) {
 
 module.exports = {
   SCHEMA_VERSION,
+  LEGACY_SCHEMA_VERSION,
+  COUNT_FIELD_BY_SCHEMA,
+  COUNT_BASIS_BY_SCHEMA,
   TAXONOMY_VERSION,
   SHAREABLE_CATEGORIES,
   AGE_GATED_CATEGORIES,
@@ -268,6 +360,8 @@ module.exports = {
   validateEvent,
   sharedCategoriesOf,
   validateConsentInput,
+  visibleCategoriesForPair,
+  protectionVisibleForPair,
   visibleDigestCategories,
   buildCategoryWakeData,
   buildSharingWakeData,

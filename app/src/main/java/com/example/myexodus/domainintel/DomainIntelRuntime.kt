@@ -7,6 +7,7 @@ import android.util.Log
 import com.example.myexodus.BuildConfig
 import com.example.myexodus.blocking.RulesSnapshotPublisher
 import com.example.myexodus.data.db.AppRulesStoreFactory
+import com.example.myexodus.domainusage.PublicSuffixList
 import com.example.myexodus.data.db.entity.DomainDatasetActivation
 import com.example.myexodus.data.db.entity.GlobalCategoryPreference
 import androidx.core.content.edit
@@ -44,8 +45,9 @@ import kotlinx.coroutines.withContext
  * Concurrency model: `dnsExecutor` is the only place the request-path database work runs
  * (plan §8: "Run database queries on a bounded IO executor, not on the VPN packet reader
  * thread"). The engine hands each `NO_MATCH` DNS query to it while any category is
- * enforceable; `classify` and [noteCategoryBlock] may be called from its threads or from the
- * sinkhole's DNS receive threads, both of which are off the TUN pump thread.
+ * enforceable; `classify` may be called from its threads or from the sinkhole's DNS receive
+ * threads, both of which are off the TUN pump thread. [noteCategorySite] is called from the
+ * accessibility service only after the visited page host is confirmed.
  *
  * The signed dataset channel's transport lives in [DatasetUpdater]; this class only consumes
  * its persisted results (kill switch, clock trust, metadata expiry) when building the policy.
@@ -59,6 +61,7 @@ class DomainIntelRuntime @Inject constructor(
     private val diagnostics: DiagnosticsRecorder,
     private val updateState: DatasetUpdateState,
     private val activationMac: DatasetStateMac,
+    private val psl: PublicSuffixList,
 ) {
 
     companion object {
@@ -68,8 +71,9 @@ class DomainIntelRuntime @Inject constructor(
         /** Scope-confirmation copy version the UI must have shown before an opt-in is stored. */
         const val CONSENT_VERSION = 1
 
-        /** §4.10 event schema version written with every daily aggregate. */
-        const val EVENT_SCHEMA_VERSION = 1
+        /** §4.10 event schema version written with every daily aggregate. v2 = the count is
+         *  distinct blocked websites, not DNS requests (owner directive 2026-12-15). */
+        const val EVENT_SCHEMA_VERSION = 2
 
         /** §4.7 "configured short TTL" for the classification decision cache. */
         const val DECISION_TTL_MS = 60_000L
@@ -134,6 +138,18 @@ class DomainIntelRuntime @Inject constructor(
     /** Cheap volatile gate the sinkhole checks per query; false = forward as before. */
     val enforceableNow: Boolean
         get() = snapshot.let { it != null && it.hasEnabledCategories && it.datasetUsable }
+
+    /** True when a dataset snapshot is published — raw classification is possible. */
+    val classificationReady: Boolean
+        get() = snapshot?.datasetUsable == true
+
+    /** Ensures the first policy build ran before a caller computes a recipient map from
+     *  [classifyAny]; one serialized round is enough even when it fails (a degraded snapshot
+     *  is still published). */
+    suspend fun awaitPolicy() {
+        ensureLoaded()
+        if (snapshot == null) withContext(Dispatchers.IO) { rebuildOnce() }
+    }
 
     fun datasetDir(): File = File(context.filesDir, DATASET_DIR)
 
@@ -323,21 +339,41 @@ class DomainIntelRuntime @Inject constructor(
     /** Raw classification for FR-03 suggestions (ignores opt-ins; dataset must be installed). */
     fun classifyAny(rawHost: String): IntArray = snapshot?.lookupAnyCategories(rawHost) ?: EMPTY
 
-    /** §4.10: one transactional increment per matched category on the DNS executor. */
-    fun noteCategoryBlock(matchedCategoryIds: IntArray) {
-        if (matchedCategoryIds.isEmpty()) return
+    /**
+     * Schema v2 (owner directive 2026-12-15): counts one distinct blocked website — the
+     * registrable domain of the confirmed page host — once per enabled category per UTC day.
+     * Called from the accessibility service only after the browser's page host matched the
+     * blocked query; raw DNS subresources never reach this. Nothing is uploaded here: the
+     * hostname is hashed into the local dedupe ledger only (AR-07).
+     */
+    fun noteCategorySite(rawPageHost: String) {
         val snap = snapshot ?: return
+        if (!snap.hasEnabledCategories || !snap.datasetUsable) return
+        val matched = snap.lookupEnabledCategories(rawPageHost)
+        if (matched.isEmpty()) return
+        val host = DomainNormalizer.normalize(rawPageHost) ?: return
+        val site = psl.registrableDomain(host) ?: return
+        val siteHash = MessageDigest.getInstance("SHA-256")
+            .digest(site.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val ids = matched.copyOf()
         val taxonomyVersion = snap.taxonomyVersion
         val policyGen = snap.policyGeneration
         val datasetSeq = snap.datasetSequence
-        val ids = matchedCategoryIds.copyOf()
         scope.launch(dnsDispatcher) {
-            runCatching { recordBlock(ids, taxonomyVersion, policyGen, datasetSeq) }
-                .onFailure { Log.w(TAG, "daily aggregate write failed: ${it.javaClass.simpleName}") }
+            runCatching { recordSite(ids, site, siteHash, taxonomyVersion, policyGen, datasetSeq) }
+                .onFailure { Log.w(TAG, "site count write failed: ${it.javaClass.simpleName}") }
         }
     }
 
-    private suspend fun recordBlock(ids: IntArray, taxonomyVersion: Int, policyGen: Long, datasetSeq: Long) {
+    private suspend fun recordSite(
+        ids: IntArray,
+        site: String,
+        siteHash: String,
+        taxonomyVersion: Int,
+        policyGen: Long,
+        datasetSeq: Long,
+    ) {
         val dao = storeFactory.open()?.domainIntelDao() ?: return
         val today = LocalDate.now(ZoneOffset.UTC).toString()
         val epochDay = LocalDate.parse(today).toEpochDay()
@@ -349,11 +385,13 @@ class DomainIntelRuntime @Inject constructor(
         }
         val now = System.currentTimeMillis()
         val installationId = installationId()
+        var count: Long? = null
         for (id in ids) {
-            dao.incrementDaily(
+            val stored = dao.recordCategorySite(
                 installationId = installationId,
                 categoryId = id,
                 utcDate = today,
+                siteHash = siteHash,
                 taxonomyVersion = taxonomyVersion,
                 now = now,
                 policyGeneration = policyGen,
@@ -361,7 +399,13 @@ class DomainIntelRuntime @Inject constructor(
                 appVersion = BuildConfig.VERSION_NAME,
                 schemaVersion = EVENT_SCHEMA_VERSION,
             )
+            if (stored != null) count = stored
         }
+        Log.i(
+            TAG,
+            "category site host=$site cats=${ids.joinToString(",")} day=$today " +
+                "count=${count ?: "duplicate"}",
+        )
     }
 
     /**

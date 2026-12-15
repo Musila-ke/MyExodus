@@ -76,7 +76,10 @@ beforeEach(async () => {
   await db.doc(`pairings/${PAIR_ID}`).set({ members: [ALICE, BOB], status: 'active' });
 });
 
-const setConsent = (categories, { uid = ALICE, ageVerified = true, protectionSharing } = {}) =>
+const setConsent = (
+  categories,
+  { uid = ALICE, ageVerified = true, protectionSharing, categoryRecipients, protectionPairIds } = {},
+) =>
   createSetCategoryConsentHandler({ db, now: () => clockMs })({
     auth: { uid },
     data: {
@@ -84,6 +87,8 @@ const setConsent = (categories, { uid = ALICE, ageVerified = true, protectionSha
       ageVerified,
       consentVersion: 1,
       ...(protectionSharing === undefined ? {} : { protectionSharing }),
+      ...(categoryRecipients === undefined ? {} : { categoryRecipients }),
+      ...(protectionPairIds === undefined ? {} : { protectionPairIds }),
     },
   });
 
@@ -101,6 +106,21 @@ const event = (overrides = {}) => ({
   policyGeneration: 2,
   datasetSequence: 1,
   appVersion: '1.1.55',
+  submittedAt: Date.UTC(2026, 9, 20, 1, 0, 0),
+  ...overrides,
+});
+
+const eventV2 = (overrides = {}) => ({
+  categoryId: 2,
+  taxonomyVersion: 1,
+  schemaVersion: 2,
+  utcDate: DAY,
+  blockedWebsiteCount: 3,
+  firstObservedAt: Date.UTC(2026, 9, 19, 6, 0, 0),
+  lastObservedAt: Date.UTC(2026, 9, 19, 18, 0, 0),
+  policyGeneration: 2,
+  datasetSequence: 1,
+  appVersion: '1.1.69',
   submittedAt: Date.UTC(2026, 9, 20, 1, 0, 0),
   ...overrides,
 });
@@ -642,12 +662,257 @@ test('an account marked deleting cannot upload or be read', async () => {
 
 test('event doc carries the plan formula and no hostname-shaped field (AR-07)', async () => {
   await share(2);
-  await upload([event()]);
+  await upload([eventV2({ blockedWebsiteCount: 5 })]);
   const snap = await db.doc(`categoryDeviceEvents/${eventDocId(ALICE, eventIdOf(ALICE_INSTALL, 2, DAY))}`).get();
   assert.strictEqual(snap.get('eventId'), eventIdOf(ALICE_INSTALL, 2, DAY));
   assert.strictEqual(snap.get('utcDate'), DAY);
   assert.ok(Number.isInteger(snap.get('receivedAtMs')));
-  assert.strictEqual(snap.get('schemaVersion'), 1);
+  assert.strictEqual(snap.get('schemaVersion'), 2);
+  assert.strictEqual(snap.get('blockedWebsiteCount'), 5);
+  assert.strictEqual(snap.get('countBasis'), 'websites');
   const serialized = JSON.stringify(snap.data());
   assert.ok(!/host|domain|url/i.test(serialized), 'event row must not carry host-shaped fields');
+});
+
+test('schema 2: digest, aggregate and inbox carry the website basis (owner 2026-12-15)', async () => {
+  await share(2);
+  const first = await upload([eventV2({ blockedWebsiteCount: 5 })]);
+  assert.strictEqual(first.results[0].code, 'ACCEPTED');
+  assert.strictEqual(first.digestsCreated, 1);
+  const aggregate = await db.doc(`categoryDailyAggregates/${aggregateDocId(ALICE, 2, DAY)}`).get();
+  assert.strictEqual(aggregate.get('count'), 5);
+  assert.strictEqual(aggregate.get('websiteCount'), 5);
+  assert.strictEqual(aggregate.get('requestCount'), 0);
+  assert.strictEqual(aggregate.get('countBasis'), 'websites');
+  const digest = await db.doc(`partnerCategoryDigests/${digestDocId(ALICE, BOB, DAY)}`).get();
+  assert.strictEqual(digest.get('categories')['2'], 5);
+  assert.strictEqual(digest.get('categoryBasis')['2'], 'websites');
+  const result = await inbox(BOB);
+  assert.strictEqual(result.digests[0].countBasis, 'websites');
+  assert.deepStrictEqual(result.digests[0].categories, [{ categoryId: 2, count: 5 }]);
+});
+
+test('legacy schema 1 days keep the request basis in digest and inbox', async () => {
+  await share(2);
+  await upload([event({ blockedDnsRequestCount: 4 })]);
+  const result = await inbox(BOB);
+  assert.strictEqual(result.digests[0].countBasis, 'requests');
+  const digest = await db.doc(`partnerCategoryDigests/${digestDocId(ALICE, BOB, DAY)}`).get();
+  assert.strictEqual(digest.get('categoryBasis')['2'], 'requests');
+});
+
+test('mixed-basis day stays conservatively labelled requests, never mislabelled websites', async () => {
+  await share(2);
+  await upload([event({ blockedDnsRequestCount: 3 })]);
+  await upload([eventV2({ blockedWebsiteCount: 2 })], { installationId: ALICE_INSTALL_2 });
+  const aggregate = await db.doc(`categoryDailyAggregates/${aggregateDocId(ALICE, 2, DAY)}`).get();
+  assert.strictEqual(aggregate.get('count'), 5);
+  assert.strictEqual(aggregate.get('websiteCount'), 2);
+  assert.strictEqual(aggregate.get('requestCount'), 3);
+  assert.strictEqual(aggregate.get('countBasis'), 'requests');
+  const result = await inbox(BOB);
+  assert.strictEqual(result.digests[0].countBasis, 'requests');
+  assert.deepStrictEqual(result.digests[0].categories, [{ categoryId: 2, count: 5 }]);
+});
+
+test('consent recipients stored per pairing; omitted fields preserve the stored mapping', async () => {
+  await share(2);
+  await setConsent([{ categoryId: 2, shareWithPartner: true }], {
+    categoryRecipients: [{ categoryId: 2, pairIds: [PAIR_ID] }],
+    protectionPairIds: [PAIR_ID],
+  });
+  let consent = await db.doc(`categorySharingConsent/${ALICE}`).get();
+  assert.deepStrictEqual(consent.get('categoryRecipients'), { 2: [PAIR_ID] });
+  assert.deepStrictEqual(consent.get('protectionPairIds'), [PAIR_ID]);
+
+  // A legacy client sync (no recipient fields) keeps the stored mapping while flags sync.
+  clockMs += 60_000;
+  await setConsent([
+    { categoryId: 2, shareWithPartner: true },
+    { categoryId: 4, shareWithPartner: true },
+  ]);
+  consent = await db.doc(`categorySharingConsent/${ALICE}`).get();
+  assert.deepStrictEqual(consent.get('categoryRecipients'), { 2: [PAIR_ID] });
+  assert.deepStrictEqual(consent.get('protectionPairIds'), [PAIR_ID]);
+  assert.deepStrictEqual(consent.get('shared'), [2, 4]);
+});
+
+test('recipient scoping: digests, sharing state, events and protection reach only assigned partners', async () => {
+  const CAROL_PAIR = 'pair-alice-carol';
+  await db.doc(`pairings/${CAROL_PAIR}`).set({ members: [ALICE, CAROL], status: 'active' });
+  await setConsent([
+    { categoryId: 2, shareWithPartner: true },
+    { categoryId: 4, shareWithPartner: true },
+  ], {
+    protectionSharing: true,
+    categoryRecipients: [
+      { categoryId: 2, pairIds: [PAIR_ID] },
+      { categoryId: 4, pairIds: [CAROL_PAIR] },
+    ],
+    protectionPairIds: [PAIR_ID],
+  });
+  await upload([eventV2({ categoryId: 2, blockedWebsiteCount: 3 })]);
+  await upload([eventV2({ categoryId: 4, blockedWebsiteCount: 4 })]);
+
+  const bobInbox = await inbox(BOB);
+  assert.strictEqual(bobInbox.digests.length, 1);
+  assert.deepStrictEqual(bobInbox.digests[0].categories, [{ categoryId: 2, count: 3 }]);
+  assert.deepStrictEqual(bobInbox.sharing, [
+    { subjectUid: ALICE, categories: [2], protectionSharing: true },
+  ]);
+
+  const carolInbox = await inbox(CAROL);
+  assert.strictEqual(carolInbox.digests.length, 1);
+  assert.deepStrictEqual(carolInbox.digests[0].categories, [{ categoryId: 4, count: 4 }]);
+  assert.deepStrictEqual(carolInbox.sharing, [
+    { subjectUid: ALICE, categories: [4], protectionSharing: false },
+  ]);
+
+  // Protection status: only Bob's pairing is assigned any website rule.
+  await db.doc(`protectionStatus/${ALICE}`).set({
+    state: 'ACTIVE', freshness: 'FRESH', datasetSequence: 2, lastReceivedAtMs: clockMs,
+  });
+  assert.strictEqual((await inbox(BOB)).protectionStatus.length, 1);
+  assert.strictEqual((await inbox(CAROL)).protectionStatus.length, 0);
+
+  // Sharing events: Adult ON and PROTECTION_ON only to Bob; the other category only to Carol.
+  const eventRows = (await db.collection('partnerSharingEvents').get()).docs.map((doc) => ({
+    partnerUid: doc.get('partnerUid'),
+    label: `${doc.get('kind')}:${(doc.get('categoryIds') || []).join(',')}`,
+  }));
+  assert.deepStrictEqual(
+    eventRows.filter((e) => e.partnerUid === BOB).map((e) => e.label).sort(),
+    ['CATEGORY_ON:2', 'PROTECTION_ON:'],
+  );
+  assert.deepStrictEqual(
+    eventRows.filter((e) => e.partnerUid === CAROL).map((e) => e.label).sort(),
+    ['CATEGORY_ON:4'],
+  );
+});
+
+test('rule reassignment silently scrubs the losing partner digest, with no CATEGORY_OFF leak', async () => {
+  const CAROL_PAIR = 'pair-alice-carol';
+  await db.doc(`pairings/${CAROL_PAIR}`).set({ members: [ALICE, CAROL], status: 'active' });
+  await setConsent([{ categoryId: 2, shareWithPartner: true }], {
+    protectionSharing: true,
+    categoryRecipients: [{ categoryId: 2, pairIds: [PAIR_ID, CAROL_PAIR] }],
+    protectionPairIds: [PAIR_ID, CAROL_PAIR],
+  });
+  await upload([eventV2({ blockedWebsiteCount: 4 })]);
+  assert.strictEqual((await inbox(CAROL)).digests.length, 1);
+
+  // Adult reassigned to Bob only (Carol removed from every Adult rule); consent still shared.
+  clockMs += 60_000;
+  await setConsent([{ categoryId: 2, shareWithPartner: true }], {
+    protectionSharing: true,
+    categoryRecipients: [{ categoryId: 2, pairIds: [PAIR_ID] }],
+    protectionPairIds: [PAIR_ID],
+  });
+  assert.deepStrictEqual((await inbox(CAROL)).digests, []);
+  assert.strictEqual(
+    (await db.doc(`partnerCategoryDigests/${digestDocId(ALICE, CAROL, DAY)}`).get()).exists,
+    false,
+  );
+  assert.strictEqual(
+    (await db.doc(`categoryNotifyOutbox/${digestDocId(ALICE, CAROL, DAY)}`).get()).exists,
+    false,
+  );
+  assert.strictEqual((await inbox(BOB)).digests.length, 1);
+  // Carol's protection visibility flipped too, but a rule reassignment is silent for both
+  // scopes: no PROTECTION_OFF wake, and her earlier CATEGORY_ON/PROTECTION_ON events are
+  // scrubbed with the digest so her history stops naming the categories she lost.
+  const carolEvents = (await db.collection('partnerSharingEvents').get()).docs
+    .filter((doc) => doc.get('partnerUid') === CAROL);
+  assert.strictEqual(carolEvents.length, 0);
+  const carolInbox = await inbox(CAROL);
+  assert.deepStrictEqual(carolInbox.sharingEvents, []);
+  assert.strictEqual(carolInbox.sharing[0].protectionSharing, false);
+  assert.deepStrictEqual(carolInbox.sharing[0].categories, []);
+  // Bob's events survive: he still sees the category and protection.
+  const bobKinds = (await db.collection('partnerSharingEvents').get()).docs
+    .filter((doc) => doc.get('partnerUid') === BOB)
+    .map((doc) => doc.get('kind'))
+    .sort();
+  assert.deepStrictEqual(bobKinds, ['CATEGORY_ON', 'PROTECTION_ON']);
+});
+
+test('explicit protection toggle with a recipient map wakes only assigned pairs', async () => {
+  const CAROL_PAIR = 'pair-alice-carol';
+  await db.doc(`pairings/${CAROL_PAIR}`).set({ members: [ALICE, CAROL], status: 'active' });
+  const consentArgs = {
+    protectionSharing: true,
+    categoryRecipients: [{ categoryId: 2, pairIds: [PAIR_ID] }],
+    protectionPairIds: [PAIR_ID],
+  };
+  await setConsent([{ categoryId: 2, shareWithPartner: true }], consentArgs);
+  const kindsOf = async (uid) => (await db.collection('partnerSharingEvents').get()).docs
+    .filter((doc) => doc.get('partnerUid') === uid)
+    .map((doc) => doc.get('kind'))
+    .sort();
+  assert.deepStrictEqual(await kindsOf(BOB), ['CATEGORY_ON', 'PROTECTION_ON']);
+  assert.deepStrictEqual(await kindsOf(CAROL), []);
+
+  // The owner flips the protection-sharing flag off: only the assigned pair hears it, and
+  // the OFF event stays readable as revocation feedback.
+  clockMs += 60_000;
+  await setConsent([{ categoryId: 2, shareWithPartner: true }], {
+    ...consentArgs, protectionSharing: false,
+  });
+  assert.deepStrictEqual(await kindsOf(BOB), ['CATEGORY_ON', 'PROTECTION_OFF', 'PROTECTION_ON']);
+  assert.deepStrictEqual(await kindsOf(CAROL), []);
+  const bobInbox = await inbox(BOB);
+  assert.ok(bobInbox.sharingEvents.some((e) => e.kind === 'PROTECTION_OFF'));
+});
+
+test('partial re-scoping keeps visible categories, drops the basis key and cancels the pending wake', async () => {
+  await setConsent([
+    { categoryId: 2, shareWithPartner: true },
+    { categoryId: 4, shareWithPartner: true },
+  ], {
+    categoryRecipients: [
+      { categoryId: 2, pairIds: [PAIR_ID] },
+      { categoryId: 4, pairIds: [PAIR_ID] },
+    ],
+  });
+  await upload([eventV2({ categoryId: 2, blockedWebsiteCount: 3 })]);
+  await upload([eventV2({ categoryId: 4, blockedWebsiteCount: 4 })]);
+  assert.strictEqual((await inbox(BOB)).digests[0].categories.length, 2);
+
+  clockMs += 60_000;
+  await setConsent([
+    { categoryId: 2, shareWithPartner: true },
+    { categoryId: 4, shareWithPartner: true },
+  ], {
+    categoryRecipients: [{ categoryId: 4, pairIds: [PAIR_ID] }],
+  });
+  const result = await inbox(BOB);
+  assert.deepStrictEqual(result.digests[0].categories, [{ categoryId: 4, count: 4 }]);
+  assert.strictEqual(result.digests[0].countBasis, 'websites');
+  const digestDoc = await db.doc(`partnerCategoryDigests/${digestDocId(ALICE, BOB, DAY)}`).get();
+  assert.strictEqual(digestDoc.get('categoryBasis')['2'], undefined);
+  assert.strictEqual(digestDoc.get('categoryBasis')['4'], 'websites');
+  const outbox = await db.doc(`categoryNotifyOutbox/${digestDocId(ALICE, BOB, DAY)}`).get();
+  assert.strictEqual(outbox.get('status'), 'CANCELLED');
+});
+
+test('dispatch: per-pair scoping revalidated — a reassigned partner is never woken', async () => {
+  await setConsent([{ categoryId: 2, shareWithPartner: true }], {
+    categoryRecipients: [{ categoryId: 2, pairIds: [PAIR_ID] }],
+  });
+  await upload([eventV2({ blockedWebsiteCount: 3 })]);
+  // Stored consent without the pairing (e.g., a crash between consent write and scrub).
+  await db.doc(`categorySharingConsent/${ALICE}`).set({
+    uid: ALICE, shared: [2], ageVerified: true, protectionSharing: false,
+    consentVersion: 1, categoryRecipients: {}, protectionPairIds: [],
+    updatedAtMs: clockMs, expireAt: Timestamp.fromMillis(clockMs + 90 * 24 * 60 * 60 * 1000),
+  });
+  const sends = [];
+  const outcome = await dispatchOutboxEntry({
+    db,
+    digestId: digestDocId(ALICE, BOB, DAY),
+    send: async (installation, data) => sends.push({ installation, data }),
+    at: clockMs,
+  });
+  assert.strictEqual(outcome.status, 'CANCELLED');
+  assert.strictEqual(sends.length, 0);
 });

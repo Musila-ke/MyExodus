@@ -1000,11 +1000,11 @@
          detail, and the not-shared body explains the setting and where to find it. -->
     <string name="partner_checkins_intro">Protection is what their app last reported. Check-ins show whether the app is still reaching the server.</string>
     <!-- Plan §8.14: the partner's server-authoritative category digests. Copy contract:
-         device-reported blocked DNS requests only; background requests may contribute, and
-         nothing claims an intentional visit. The wake carries only an opaque id, so the
-         notification names no category, count, or person. -->
+         device-reported blocked websites per category and day (owner directive 2026-12-15;
+         schema-v2 digests; legacy request-basis days keep their own wording). The wake
+         carries only an opaque id, so the notification names no category, count, or person. -->
     <string name="partner_tile_reports">Category reports</string>
-    <string name="partner_tile_reports_body">Device-reported blocked requests by category</string>
+    <string name="partner_tile_reports_body">Device-reported blocked websites by category</string>
     <string name="partner_category_report_title">Category report</string>
     <string name="partner_category_report_text">Your partner shared a new category summary. Open MyExodus to view it.</string>
     <!-- Owner directive 2026-12-11: the share-toggle change wakes the partner. Owner
@@ -1039,7 +1039,7 @@
     </plurals>
     <string name="partner_reports_loading">Loading category reports…</string>
     <string name="partner_reports_empty_title">No reports yet</string>
-    <string name="partner_reports_empty_body">When your partner shares a category and their device blocks enough requests in it, the day’s summary shows up here. Background requests may count, and a report never shows what was intentionally opened.</string>
+    <string name="partner_reports_empty_body">When your partner shares a category with you and blocks enough websites in it, the day’s summary shows up here — how many distinct websites were blocked, never which ones.</string>
     <string name="partner_reports_error_title">Couldn’t load reports</string>
     <string name="partner_reports_error_body">The server didn’t answer. Check your connection and try again.</string>
     <string name="partner_reports_retry">Try again</string>
@@ -1049,9 +1049,15 @@
         <item quantity="other">Show all %1$d days</item>
     </plurals>
     <string name="partner_reports_source_note">Device-reported blocked DNS requests. Background requests may contribute; this is not a list of sites someone visited.</string>
+    <string name="partner_reports_source_note_websites">Device-reported count of distinct blocked websites per category and day. No website names, URLs, or page content are ever shared.</string>
+    <string name="partner_reports_source_note_mixed">Recent days count distinct blocked websites; earlier days count blocked DNS requests. No website names, URLs, or page content are ever shared.</string>
     <plurals name="partner_reports_blocked_count">
         <item quantity="one">%1$d blocked request</item>
         <item quantity="other">%1$d blocked requests</item>
+    </plurals>
+    <plurals name="partner_reports_blocked_websites">
+        <item quantity="one">%1$d website</item>
+        <item quantity="other">%1$d websites</item>
     </plurals>
     <!-- FR-17 partner-visible protection status (plan §4.12). The unknown sentence is the
          plan's verbatim copy: silence must read as unknown, never as deliberate disabling. -->
@@ -2233,9 +2239,9 @@
     <string name="categories_cancel">Cancel</string>
     <string name="categories_share_title">Share with partner</string>
     <string name="categories_share_subtitle">Daily blocked count for %1$s</string>
-    <string name="categories_share_preview">Your partner sees only how many requests were blocked in %1$s, per day. No websites, domain names, URLs, or page content are ever shared.</string>
+    <string name="categories_share_preview">Only partners assigned to your rules in %1$s receive it, and they see only how many websites were blocked per day. No website names, domain names, URLs, or page content are ever shared.</string>
     <string name="categories_sensitive_title">Share sensitive categories?</string>
-    <string name="categories_sensitive_body">You are about to share that this device blocked adult or betting requests. Confirm you are 18 or older.</string>
+    <string name="categories_sensitive_body">You are about to share that this device blocked adult or betting websites. Confirm you are 18 or older.</string>
     <string name="categories_sensitive_confirm">I am 18 or older</string>
     <string name="categories_protection_share_title">Share protection status</string>
     <string name="categories_protection_share_subtitle">Lets your partner see whether category blocking is active on this device</string>

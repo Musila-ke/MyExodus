@@ -15,6 +15,8 @@ const {
   validateEvent,
   validateConsentInput,
   sharedCategoriesOf,
+  visibleCategoriesForPair,
+  protectionVisibleForPair,
   visibleDigestCategories,
   buildCategoryWakeData,
   buildSharingWakeData,
@@ -86,7 +88,7 @@ test('30-day retention window: day 30 accepted, day 31 refused (§8.13)', () => 
 });
 
 test('schema, taxonomy, category and count bounds are enforced', () => {
-  assert.strictEqual(validateEvent(goodEvent({ schemaVersion: 2 }), INSTALL, NOW).reason, 'SCHEMA_MISMATCH');
+  assert.strictEqual(validateEvent(goodEvent({ schemaVersion: 3 }), INSTALL, NOW).reason, 'SCHEMA_MISMATCH');
   assert.strictEqual(validateEvent(goodEvent({ taxonomyVersion: 2 }), INSTALL, NOW).reason, 'TAXONOMY_MISMATCH');
   assert.strictEqual(validateEvent(goodEvent({ categoryId: 99 }), INSTALL, NOW).reason, 'INVALID_CATEGORY');
   assert.strictEqual(validateEvent(goodEvent({ blockedDnsRequestCount: 0 }), INSTALL, NOW).reason, 'COUNT_OUT_OF_BOUNDS');
@@ -94,6 +96,35 @@ test('schema, taxonomy, category and count bounds are enforced', () => {
   assert.strictEqual(validateEvent(goodEvent({ blockedDnsRequestCount: 1.5 }), INSTALL, NOW).reason, 'COUNT_OUT_OF_BOUNDS');
   assert.strictEqual(validateEvent(goodEvent({ lastObservedAt: 1 }), INSTALL, NOW).reason, 'INVALID_TIMES');
   assert.strictEqual(validateEvent(null, INSTALL, NOW).reason, 'INVALID_EVENT');
+});
+
+test('schema 2 events count distinct blocked websites; schema 1 stays request-basis (owner 2026-12-15)', () => {
+  const v2 = validateEvent(goodEvent({
+    schemaVersion: 2, blockedDnsRequestCount: undefined, blockedWebsiteCount: 5,
+  }), INSTALL, NOW);
+  assert.strictEqual(v2.ok, true);
+  assert.strictEqual(v2.event.countBasis, 'websites');
+  assert.strictEqual(v2.event.blockedWebsiteCount, 5);
+  assert.strictEqual(v2.event.blockedDnsRequestCount, undefined);
+
+  const v1 = validateEvent(goodEvent(), INSTALL, NOW);
+  assert.strictEqual(v1.ok, true);
+  assert.strictEqual(v1.event.countBasis, 'requests');
+  assert.strictEqual(v1.event.blockedDnsRequestCount, 5);
+});
+
+test('one event, one basis: a wrong-basis count field is refused, never mixed', () => {
+  // Schema 2 still carrying the legacy request field (the base fixture supplies it).
+  assert.strictEqual(validateEvent(goodEvent({ schemaVersion: 2 }), INSTALL, NOW).reason, 'SCHEMA_MISMATCH');
+  // Schema 1 smuggling a website count.
+  assert.strictEqual(validateEvent(goodEvent({ blockedWebsiteCount: 5 }), INSTALL, NOW).reason, 'SCHEMA_MISMATCH');
+  // Schema 2 without a website count.
+  assert.strictEqual(validateEvent(goodEvent({
+    schemaVersion: 2, blockedDnsRequestCount: undefined,
+  }), INSTALL, NOW).reason, 'COUNT_OUT_OF_BOUNDS');
+  assert.strictEqual(validateEvent(goodEvent({
+    schemaVersion: 2, blockedDnsRequestCount: undefined, blockedWebsiteCount: 0,
+  }), INSTALL, NOW).reason, 'COUNT_OUT_OF_BOUNDS');
 });
 
 test('clock anomalies are flagged, never used to rewrite the event date', () => {
@@ -125,6 +156,8 @@ test('consent sync: explicit booleans, no duplicates, sorted shared set', () => 
   assert.deepStrictEqual(ok, {
     ok: true, shared: [2, 4], ageVerified: true, consentVersion: 1,
     protectionSharing: false, protectionSharingProvided: false,
+    categoryRecipientsProvided: false, categoryRecipients: {},
+    protectionPairIdsProvided: false, protectionPairIds: [],
   });
 
   assert.strictEqual(validateConsentInput({
@@ -181,6 +214,86 @@ test('sharedCategoriesOf drops non-shareable values from stored consent', () => 
   assert.deepStrictEqual([...sharedCategoriesOf({ shared: [1, 2, 99, 'x', null] })], [1, 2]);
   assert.deepStrictEqual([...sharedCategoriesOf(null)], []);
   assert.deepStrictEqual([...sharedCategoriesOf({})], []);
+});
+
+test('consent recipients: pair lists normalized; malformed or duplicate entries refused', () => {
+  const ok = validateConsentInput({
+    categories: [{ categoryId: 2, shareWithPartner: true }],
+    ageVerified: true,
+    consentVersion: 1,
+    categoryRecipients: [
+      { categoryId: 2, pairIds: ['pair-b', 'pair-a', 'pair-a'] },
+      { categoryId: 4, pairIds: [] },
+    ],
+    protectionPairIds: ['pair-b', 'pair-a'],
+  });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.categoryRecipientsProvided, true);
+  assert.deepStrictEqual(ok.categoryRecipients, { 2: ['pair-a', 'pair-b'] });
+  assert.strictEqual(ok.protectionPairIdsProvided, true);
+  assert.deepStrictEqual(ok.protectionPairIds, ['pair-a', 'pair-b']);
+
+  // Explicit empty lists mean "nobody assigned" and are preserved as provided.
+  const nobody = validateConsentInput({
+    categories: [{ categoryId: 2, shareWithPartner: true }],
+    ageVerified: true, consentVersion: 1, categoryRecipients: [], protectionPairIds: [],
+  });
+  assert.strictEqual(nobody.categoryRecipientsProvided, true);
+  assert.deepStrictEqual(nobody.categoryRecipients, {});
+  assert.strictEqual(nobody.protectionPairIdsProvided, true);
+  assert.deepStrictEqual(nobody.protectionPairIds, []);
+
+  const base = { categories: [], ageVerified: false, consentVersion: 1 };
+  assert.strictEqual(validateConsentInput({ ...base, categoryRecipients: 'all' }).reason, 'INVALID_RECIPIENTS');
+  assert.strictEqual(validateConsentInput({
+    ...base, categoryRecipients: [{ categoryId: 2, pairIds: [''] }],
+  }).reason, 'INVALID_RECIPIENTS');
+  assert.strictEqual(validateConsentInput({
+    ...base, categoryRecipients: [{ categoryId: 2, pairIds: 'pair-a' }],
+  }).reason, 'INVALID_RECIPIENTS');
+  assert.strictEqual(validateConsentInput({
+    ...base, categoryRecipients: [{ categoryId: 99, pairIds: ['pair-a'] }],
+  }).reason, 'INVALID_RECIPIENTS');
+  assert.strictEqual(validateConsentInput({
+    ...base,
+    categoryRecipients: [
+      { categoryId: 2, pairIds: ['pair-a'] }, { categoryId: 2, pairIds: ['pair-b'] },
+    ],
+  }).reason, 'INVALID_RECIPIENTS');
+  assert.strictEqual(validateConsentInput({ ...base, protectionPairIds: [7] }).reason, 'INVALID_RECIPIENTS');
+});
+
+test('partner visibility: legacy consent reaches every partner; recipient map scopes per pair', () => {
+  const legacy = { shared: [2, 4], protectionSharing: true };
+  assert.deepStrictEqual([...visibleCategoriesForPair(legacy, 'pair-x')].sort((a, b) => a - b), [2, 4]);
+  assert.strictEqual(protectionVisibleForPair(legacy, 'pair-x'), true);
+
+  const scoped = {
+    shared: [2, 4],
+    protectionSharing: true,
+    categoryRecipients: { 2: ['pair-arsene'], 4: [] },
+    protectionPairIds: ['pair-arsene'],
+  };
+  assert.deepStrictEqual([...visibleCategoriesForPair(scoped, 'pair-arsene')], [2]);
+  assert.deepStrictEqual([...visibleCategoriesForPair(scoped, 'pair-alpha')], []);
+  assert.strictEqual(protectionVisibleForPair(scoped, 'pair-arsene'), true);
+  assert.strictEqual(protectionVisibleForPair(scoped, 'pair-alpha'), false);
+
+  // Shared category with no recipient entry reaches nobody; revocation beats the map.
+  assert.strictEqual(visibleCategoriesForPair({ shared: [2], categoryRecipients: {} }, 'pair-arsene').has(2), false);
+  assert.deepStrictEqual(
+    [...visibleCategoriesForPair({ shared: [], categoryRecipients: { 2: ['pair-arsene'] } }, 'pair-arsene')],
+    [],
+  );
+  assert.strictEqual(
+    protectionVisibleForPair({ protectionSharing: false, protectionPairIds: ['pair-arsene'] }, 'pair-arsene'),
+    false,
+  );
+  assert.strictEqual(
+    protectionVisibleForPair({ protectionSharing: true, protectionPairIds: [] }, 'pair-arsene'),
+    false,
+  );
+  assert.strictEqual(protectionVisibleForPair(null, 'pair-arsene'), false);
 });
 
 test('partner-visible categories: shared AND at/above the threshold (§8.14)', () => {

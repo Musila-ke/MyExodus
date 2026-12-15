@@ -46,4 +46,44 @@ class CategoryInboxClientTest {
             CategoryInboxClient.wireEvent("fid-1", row, 1_760_000_120_000L),
         )
     }
+
+    /** Schema v2 (owner directive 2026-12-15): the count field is blockedWebsiteCount and the
+     *  legacy request field is absent — the server keys the aggregate basis off schemaVersion. */
+    @Test
+    fun wireEvent_schema2_sendsBlockedWebsiteCountOnly() {
+        val row = DeviceDailyCategoryEvent(
+            deviceInstallationId = "device-row-key",
+            categoryId = 2,
+            utcDate = "2026-12-15",
+            taxonomyVersion = 1,
+            blockedCount = 5,
+            firstObservedAt = 1_760_000_000_000,
+            lastObservedAt = 1_760_000_060_000,
+            policyGeneration = 3,
+            datasetSequence = 2,
+            appVersion = "1.1.69",
+            schemaVersion = 2,
+            uploadState = "CLOSED",
+            submittedAt = null,
+        )
+        val wire = CategoryInboxClient.wireEvent("fid-1", row, 1_760_000_120_000L)
+        assertEquals(
+            mapOf(
+                "eventId" to "fid-1_2_2026-12-15",
+                "categoryId" to 2,
+                "taxonomyVersion" to 1,
+                "schemaVersion" to 2,
+                "utcDate" to "2026-12-15",
+                "blockedWebsiteCount" to 5L,
+                "firstObservedAt" to 1_760_000_000_000L,
+                "lastObservedAt" to 1_760_000_060_000L,
+                "policyGeneration" to 3L,
+                "datasetSequence" to 2L,
+                "appVersion" to "1.1.69",
+                "submittedAt" to 1_760_000_120_000L,
+            ),
+            wire,
+        )
+        assertEquals("legacy field must not ride along", null, wire["blockedDnsRequestCount"])
+    }
 }
