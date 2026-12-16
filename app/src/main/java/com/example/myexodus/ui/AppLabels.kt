@@ -1,6 +1,8 @@
 package com.example.myexodus.ui
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -10,7 +12,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.runtime.snapshots.SnapshotApplyResult
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,7 +42,7 @@ fun appLabel(context: Context, target: String): String = runCatching {
     context.packageManager.getApplicationLabel(info).toString()
 }.getOrElse { target }
 
-// Resolved labels, shared process-wide. Snapshot-backed so a background write triggers
+// Resolved labels, shared process-wide. Snapshot-backed so a published write triggers
 // recomposition of every row reading it; a miss is instant (never a PackageManager binder
 // call on the main thread — the 4000-rule Home ANR was exactly that, task #13).
 private val labelCache = mutableStateMapOf<String, String>()
@@ -85,34 +86,27 @@ internal fun cachedAppIcon(
 internal val appLabelLoader: CoroutineScope =
     CoroutineScope(Dispatchers.IO.limitedParallelism(4))
 
-// Test-only read seam. A plain JVM thread has no GlobalSnapshotManager to advance the global
-// snapshot after a background apply, so flush apply notifications first (AppLabelsTest churn test).
+// Test-only read seam. Background publishes reach the cache via the main looper, so a test
+// idles the main looper first; apply notifications make the global-snapshot write visible.
 internal fun peekAppLabel(target: String): String? {
     Snapshot.sendApplyNotifications()
     return labelCache[target]
 }
 
-// A background snapshot apply that loses a race with the main thread's composition apply is
-// expected, not exceptional — Compose's contract is to retry. Throw-on-conflict here killed
-// the app three times in the app picker (task #75 device run, SnapshotApplyConflictException).
 internal fun publishLabel(target: String, label: String) {
     publish(labelCache, target, label)
 }
 
-// Shared by labels and icons: a background apply that loses the race with composition is
-// expected, so retry rather than throw (ADR #251).
+private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+// Shared by labels and icons. Compose state may only be written on the main thread: a
+// background snapshot write raced composition and threw "Reading a state that was created
+// after the snapshot was taken" on Partner → Rules & blocks (Crashlytics, 2026-12-16).
 private fun <T> publish(cache: SnapshotStateMap<String, T>, key: String, value: T) {
-    while (true) {
-        val snapshot = Snapshot.takeMutableSnapshot()
-        try {
-            snapshot.enter { cache[key] = value }
-        } catch (failure: Throwable) {
-            snapshot.dispose()
-            throw failure
-        }
-        val result = snapshot.apply()
-        if (result.succeeded) return
-        (result as SnapshotApplyResult.Failure).snapshot.dispose()
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+        cache[key] = value
+    } else {
+        mainHandler.post { cache[key] = value }
     }
 }
 
