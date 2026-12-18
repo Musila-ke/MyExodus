@@ -1565,6 +1565,18 @@ v31, live channel, 2026-11-13):**
   `Enabled services: {com.example.myexodus/…BlockerAccessibilityService}`, Home chip
   "Protecting". The ⋮ "Allow restricted settings" item in App Info is the owner-facing
   equivalent of the appop write.
+- **Restricted-settings complaint follow-up (2026-12-18, Arsene + Alpha — investigation
+  concluded; no new code).** Both testers' builds already carry the `PACKAGE_SOURCE_OTHER`
+  fix: Arsene 1.1.65/1.1.67 (SM-A135F, Android 34), Alpha 1.1.68/1.1.70 (SM-A546E,
+  Android 36) — the fix first shipped in v64/1.1.62 (commit c43ccb0), so the complaint is
+  not an old-version gap. The re-restriction they hit is the manual Drive sideload
+  (`LOCAL_FILE`/`DOWNLOADED_FILE` install source), which Android 13/14 AOSP re-restricts on
+  every install; an in-app update declares `PACKAGE_SOURCE_OTHER` and preserves the allow
+  (proof: the v65 → v66 X6532 leg at item 3 above, 2026-12-12). Next in-app update should
+  not re-restrict; if a tester is still blocked, check the build's `installerPackageName`
+  (Install source) rather than the version. Watch item: CVE-2026-58836 (fixed 2026-11-01
+  SPL) and the Android 15/16 Enhanced Confirmation Mode path — `PACKAGE_SOURCE_OTHER` stays.
+  BLOCKED: no device-side re-proof on Arsene's/Alpha's handsets (not in hand).
 
 **BLOCKED (owner-gated or hardware):**
 
