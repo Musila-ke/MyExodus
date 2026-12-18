@@ -50,11 +50,15 @@ class DnsUpstreamPolicyTest {
     }
 
     @Test
-    fun pick_roundRobinsAndWraps() {
+    fun pick_clampsAtTheLastCandidate() {
+        // With two candidates the third attempt used to wrap back to the primary that just
+        // failed to answer (ADR #339).
         val list = listOf(v4Primary, netV4a)
         assertEquals(v4Primary, DnsUpstreamPolicy.pick(list, 0))
         assertEquals(netV4a, DnsUpstreamPolicy.pick(list, 1))
-        assertEquals(v4Primary, DnsUpstreamPolicy.pick(list, 2))
+        assertEquals(netV4a, DnsUpstreamPolicy.pick(list, 2))
+        assertEquals(netV4a, DnsUpstreamPolicy.pick(list, 9))
+        assertEquals(v4Primary, DnsUpstreamPolicy.pick(list, -1))
         assertNull(DnsUpstreamPolicy.pick(emptyList(), 0))
     }
 

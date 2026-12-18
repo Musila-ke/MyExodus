@@ -135,6 +135,9 @@ class DnsSinkholeVpnService : VpnService() {
         /** Retry-watchdog tick; the per-query cadence is [DnsUpstreamPolicy.RETRY_INTERVAL_MS]. */
         const val DNS_RETRY_TICK_MS = 250L
 
+        /** Clean window before a down upstream family reads healthy again (ADR #339). */
+        const val UPSTREAM_RECOVERY_HOLD_MS = 30_000L
+
         /** Network-DNS fallback cache: DNS bursts must not repeat binder round-trips per query. */
         const val NETWORK_DNS_TTL_MS = 15_000L
 
@@ -181,9 +184,11 @@ class DnsSinkholeVpnService : VpnService() {
     private val pendingDns = ConcurrentHashMap<String, PendingDns>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Set when a query exhausted every upstream candidate; cleared by the next answer (ADR #318). */
+    /** Set when a query exhausted every upstream candidate; cleared after a clean recovery window (ADR #339). */
     @Volatile private var upstreamDown4 = false
     @Volatile private var upstreamDown6 = false
+    private val recoveryHold4 = UpstreamRecoveryHold(UPSTREAM_RECOVERY_HOLD_MS)
+    private val recoveryHold6 = UpstreamRecoveryHold(UPSTREAM_RECOVERY_HOLD_MS)
 
     private data class NetworkDns(val servers: List<InetAddress>, val v6Available: Boolean, val atMs: Long)
     @Volatile private var networkDnsCache: NetworkDns? = null
@@ -663,6 +668,14 @@ class DnsSinkholeVpnService : VpnService() {
                 pending.attempts++
                 sendPending(pending, key) // stamps lastSentAtMs
             }
+            if (upstreamDown4 && recoveryHold4.recovered(now)) {
+                upstreamDown4 = false
+                evaluateHealth()
+            }
+            if (upstreamDown6 && recoveryHold6.recovered(now)) {
+                upstreamDown6 = false
+                evaluateHealth()
+            }
         }
     }
 
@@ -675,11 +688,17 @@ class DnsSinkholeVpnService : VpnService() {
         // INV-7: family and attempt counts only — no addresses or names.
         Log.w(TAG, "dns upstream exhausted v${if (pending.isV6) 6 else 4} attempts=${pending.attempts} servfail-written=$written")
         val wasDown = if (pending.isV6) upstreamDown6 else upstreamDown4
-        if (pending.isV6) upstreamDown6 = true else upstreamDown4 = true
+        if (pending.isV6) {
+            upstreamDown6 = true
+            recoveryHold6.onExhaustion()
+        } else {
+            upstreamDown4 = true
+            recoveryHold4.onExhaustion()
+        }
         // Episode entry only (support report 2026-12-09): a dead upstream fails every query,
         // and a per-query row cycled the 500-entry ledger out within hours — erasing the
         // 30-day timeline the report promises. One row per family per outage; the family flag
-        // re-arms when an answer arrives (dnsReceiveLoop).
+        // clears only after a clean window with no exhaustion (ADR #339).
         if (!wasDown) {
             diagnostics?.record(DiagnosticArea.VPN, "dns_upstream_exhausted", "v${if (pending.isV6) 6 else 4}")
             evaluateHealth()
@@ -709,10 +728,12 @@ class DnsSinkholeVpnService : VpnService() {
                 val query = pending.query
                 if (!DnsMessages.matchesResponse(payload, query.qname, query.qtype, query.qclass)) continue
                 if (!pendingDns.remove(key, pending)) continue
-                // An answer proves this family's upstream path works again.
+                // An answer arms this family's recovery window (ADR #339): the flag clears in
+                // dnsRetryLoop only after a clean hold with no exhaustion, so a half-working
+                // upstream no longer flips health and the ledger per query.
                 if (if (isV6) upstreamDown6 else upstreamDown4) {
-                    if (isV6) upstreamDown6 = false else upstreamDown4 = false
-                    evaluateHealth()
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (isV6) recoveryHold6.onAnswer(nowMs) else recoveryHold4.onAnswer(nowMs)
                 }
                 engine.onDnsResponse(payload, payload.size) // §6.2: observe the real answer first
                 if (domainIntel.enforceableNow) {
@@ -1196,6 +1217,8 @@ class DnsSinkholeVpnService : VpnService() {
         }
         udpFlows.clear()
         pendingDns.clear()
+        recoveryHold4.reset()
+        recoveryHold6.reset()
         tunFd = null; tunOut = null; dnsSocket4 = null; dnsSocket6 = null
         // After engine.stop()'s flush has run: releases the two threads.
         tickExecutor.shutdown()

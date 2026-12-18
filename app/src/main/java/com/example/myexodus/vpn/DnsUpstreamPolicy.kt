@@ -41,9 +41,13 @@ object DnsUpstreamPolicy {
         return out.toList()
     }
 
-    /** Round-robin over candidates: attempt 0 -> first candidate, attempt 1 -> second, ... */
+    /**
+     * Candidates in order, clamped at the last: attempt 0 -> primary, attempt 1 -> first
+     * fallback, later attempts stay on the last candidate instead of wrapping back to a
+     * primary that already failed to answer (ADR #339).
+     */
     fun pick(candidates: List<InetAddress>, attempt: Int): InetAddress? =
-        if (candidates.isEmpty()) null else candidates[attempt % candidates.size]
+        if (candidates.isEmpty()) null else candidates[attempt.coerceIn(0, candidates.lastIndex)]
 
     /**
      * A dead v6 upstream is only a real outage when the network can actually route v6 across
