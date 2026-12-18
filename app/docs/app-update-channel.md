@@ -39,10 +39,52 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-16):** `policy-000046` (sequence 46, OFFER 73/1.1.71, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v73` is the matching APK; publisher state
-`{highestPolicySequence: 46, highestVersionCode: 73}`. Dated publication records appear inline
+**Current head (2026-12-18):** `policy-000047` (sequence 47, OFFER 74/1.1.72, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v74` is the matching APK; publisher state
+`{highestPolicySequence: 47, highestVersionCode: 74}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-18 (v74/1.1.72).** Carries the vibration alert channels (ADR
+#338), the DNS upstream clamp + 30-second recovery hold (ADR #339), and the installer-status
+message in update diagnostics (`inst` now carries a bounded `EXTRA_STATUS_MESSAGE` text —
+first on-device proof: this update's own `install_status` row below). Release notes "v74
+(1.1.72): partner alerts now vibrate properly on a phone in vibrate mode, and DNS recovery
+holds a clean 30-second window so a flaky network upstream no longer flickers protection
+health." Built with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode
+74 / versionName 1.1.72, APK 53,446,393 bytes, SHA-256
+`6f88098f6719f2b1261d5dd90eae4405970734b3b54d1e2dc5066f1bc724b576`, dexdump
+`UPDATE_RELEASE_REPOSITORY` value `Musila-ke/MyExodus-Releases` present in classes4.dex
+(also classes5.dex), signed by the release identity (certificate SHA-256 `8f881880…854b`).
+Gates before publish: JVM suite 321 classes / 3,094 tests / 0 failures / 0 errors / 0
+skipped; `:app:lintDebug` alone "No issues found."; Opengrep 7 rules / 626 files / 0
+findings; Gitleaks history 290 commits + worktree 0 leaks; Trivy app lockfile 46
+HIGH/CRITICAL (42H/4C, baseline-identical), functions 0; `UpdatePolicyTest` 27/27 after
+signing. `artifact-v74` published as an immutable prerelease (`app-release.apk`,
+53,446,393 B); `policy-000047` published as latest with `update-manifest.json` (1,150 B,
+SHA-256 `75c8c5e38d7786a97cacc90c53aea9a9cdf29843713669259e78f14f638c58e6`, payload
+`policySequence` 47, cohort salt `69f5a799f879753ec98a5022927c982d`, rollout 100) plus the
+four `dataset-*.json` assets byte-identical to `policy-000046`'s. Verified anonymously:
+`/releases/latest` redirects to `policy-000047`; the live manifest hashes to `75c8c5e3…`
+and decodes to sequence 47, OFFER 74/1.1.72 at rollout 100 with the signed notes; the
+anonymous APK download is 53,446,393 bytes with SHA-256 `6f88098f…`; all four dataset
+assets match byte-for-byte. **X6532 device leg:** in-app self-update v73 → v74 through the
+live channel (check_ok seq:47_OFFER_ver:74 at 21:14:27 EAT; download_enqueued →
+transfer_started 21:14:28; download_verified 53,446,393 B 21:17:15; install_committed
+21:17:25; Install tapped; Play Protect scanned; install completed 21:18:16 with
+`installerPackageName=com.example.myexodus`, versionCode=74 / versionName=1.1.72,
+`firstInstallTime` 2026-11-15 17:13:06 preserved). Post-install: the post-upgrade notice
+showed "MyExodus is now on version 1.1.72" with the signed v74 notes; Settings → Updates
+"Up to date, checked 1 minute ago", About "Version 1.1.72"; the Updates dialog read "You're
+on version 1.1.72, the latest version." / "Last installation succeeded."; the support report
+(header "App: 1.1.72 (74)") recorded the ledger chain ending `update: install_status
+(seq:47_ver:74_0_message_INSTALL_SUCCEEDED:Session_installed)` — the new
+`EXTRA_STATUS_MESSAGE` capture proven on device; notification channels
+`partner_accountability_events_v2` / `availability_alerts_v2` read `mVibrationEnabled=true`
+with both `_v1` ids tombstoned (`mDeleted=true`); VPN network 697 (tun0, sinkhole DNS
+192.0.2.53 / fd00:14:14::53) CONNECTED and validated, startup sequence `vpn: start →
+degraded (DNS_LOOP_DOWN) → active` (the documented start transition) with no further
+DEGRADED rows; blocker FGS ticks `degradation=null`; no FATAL, pid 30819 alive;
+`scripts/rotation-guard.sh` re-verified `accelerometer_rotation=0 user_rotation=0`.
 
 **Publication record, 2026-12-16 (v73/1.1.71).** The partner Rules & blocks crash fix (ADR
 #337: `AppLabels.publish()` dispatches all Compose-state writes to the main looper; release
