@@ -13,6 +13,9 @@ overlay, model, and accountability paths are NOT implemented and the classifier 
 disabled per plan §7 ("Do not begin the production capture/enforcement implementation
 until Stage 0 has produced a written go/no-go").**
 
+The §3.1 repository reconnaissance map and the §8.1 Stage 0 written decision (**NO-GO** —
+Stage 0 not yet executable) are recorded in the two sections below.
+
 What ships in this step (pure logic + unit tests only):
 
 | Module | File | Implements | Tests |
@@ -48,6 +51,192 @@ browsing session and alarmed the partner). Implementation shape: every `shouldEm
 from `DetectionCooldown` is one logical attempt for its package/window/category; repeated
 detections inside the cooldown window are suppressed and do not increment any counter.
 No report UI or digest field is wired yet — that lands only after the Stage 0 go/no-go.
+
+## Repository reconnaissance map (plan §3.1, inspected 2026-12-18)
+
+All names are the repository's actual names; line refs are against the tree at this commit.
+No file was renamed or reorganized for this map.
+
+1. **VPN entry point, DNS path, network callbacks.** `vpn/DnsSinkholeVpnService.kt`:
+   class L111; `onStartCommand` L240; `establish` L296-305 (`addAddress` TUN_V4 /32 + TUN_V6
+   /128, default routes `0.0.0.0/0` and `::/0`, `addDnsServer` DNS_V4/DNS_V6); protected DNS
+   sockets L310-311; TUN read loop ~L437; dispatch L463-467 (PROTO_UDP / PROTO_TCP); `handleUdp`
+   L488; `handleDns` L495; `sendPending` L602; DNS parse/build in `vpn/DnsMessages.kt`
+   (`parseQuery`, `buildQuery`, `buildCategoryNxDomain`, new `buildCname` L226, `buildNoData`
+   L259). UDP per-5-tuple flows ~L781-799; `udpReceiveLoop` L856. TCP: `handleTcp` L869 —
+   TCP/53 and TCP/853 ride the byte-for-byte transparent relay (`relayLoop` L1030) with **no
+   TCP-DNS parsing** (comment L103); `sweepLoop` L1138; `onDestroy` L1171. NetworkCallback
+   registrations elsewhere: `domainusage/PrivateDnsMonitor.kt` L31-34 (NetworkRequest INTERNET
+   + NOT_VPN, registered L64-65), `ui/partner/PartnerScreen.kt:3360-3369`,
+   `MyExodusApp.kt:579-586`.
+2. **Actual upstream networks, socket protection, LinkProperties difference.** Upstream DNS
+   candidates come from `ConnectivityManager.allNetworks` filtered by NET_CAPABILITY_INTERNET,
+   VPN transport skipped, `lp.dnsServers`, `hasGlobalV6Path` — `networkDns` L629-649 (no
+   `LinkProperties` of the VPN's own network is used as upstream). Outbound sockets are bound
+   with `protect(socket)` L963 (per UDP flow L799). Private DNS mode is read from
+   `Settings.Global` `private_dns_mode` via a ContentObserver (fields L165-166, observer
+   L231-232, registered L268-272, read L425-429; API < 28 → `unsupported(<28)`), **not** from
+   `LinkProperties`; `evaluateHealth` L399-420. `domainusage/PrivateDnsMonitor.kt` separately
+   reads `LinkProperties.isPrivateDnsActive && privateDnsServerName != null` per non-VPN
+   network L37-43 and keeps an any-strict flag.
+3. **AccessibilityService declaration and lifecycle.** Manifest L301-317: exported=false,
+   `isAccessibilityTool=false`, BIND_ACCESSIBILITY_SERVICE, meta-data targetApi 31.
+   `res/xml/accessibility_service_config.xml`: accessibilityEventTypes
+   `typeWindowStateChanged|typeWindowContentChanged`; notificationTimeout=0;
+   canRetrieveWindowContent=true; accessibilityFlags `flagRetrieveInteractiveWindows`;
+   **no** `packageNames` filter; **no** `canTakeScreenshot`. `blocking/BlockerAccessibilityService.kt`:
+   class L63; `onServiceConnected` L139; `onAccessibilityEvent` L190 (`windowFor(event.windowId)`
+   only for TYPE_WINDOW_STATE_CHANGED, content-changed uses event displayId); `windowFor`
+   L1363; `windowsOnAllDisplays` L1370; `onInterrupt` L383; `onDestroy` L385. No
+   `takeScreenshot` call exists anywhere in the app.
+4. **Overlay.** `blocking/OverlayController.kt`: class L43; one reused per-display window,
+   TYPE_ACCESSIBILITY_OVERLAY, touch-consuming, never FLAG_NOT_TOUCHABLE (comment L29-41);
+   `show` L98 (generation-gated); `refreshBounds` L140; `hide` L187; `hideAll` L196;
+   `displayBounds` L204; `detachAll` L302; `showDialog` L315; window flags L388-412 (`setType`
+   TYPE_ACCESSIBILITY_OVERLAY L412); `applyBounds` L419-424; OEM touch-passthrough exception
+   map L580-591 and L642 (Transsion XOS uses bare addView; stock uses a Dialog subclass).
+5. **Room entities, DAOs, migrations, SQLCipher.** Room 3 (`androidx.room3`).
+   `data/db/AppRulesStore.kt`: `@Database` L83, `version = 37`, `exportSchema = true` (L127-128),
+   abstract class L130. `data/db/AppRulesStoreFactory.kt`: Room builder + SQLCipher driver;
+   raw-SQL migrations incl. `device_liveness` table L1304, drop L1345. SQLCipher: raw-key
+   passphrase (`x'<hex>'`, Keystore-wrapped DEK) — `ActivityLogStore.kt` L14-18;
+   `KeyFetchingSQLCipherDriver.kt`, `KeystoreWrappedDekManager.kt`, `SqlCipherVaultKeys.kt`,
+   `RecoveryManager.kt`. Entities live in `data/db/entity/` (36 files) and DAOs in
+   `data/db/dao/` (26 files). Partner event outbox is the Room entity `PendingPartnerEvent`
+   (`pending_partner_events`, `ServiceOutboxEntities.kt` L46-71). A separate
+   `accountability/state/AccountabilityDatabase.kt` holds the legacy chain (ChainEvent, Outbox,
+   ProcessedEvent, SessionKeyManager).
+6. **Model/runtime dependencies and process ownership.** `app/build.gradle.kts` /
+   `app/gradle.lockfile` contain **no** LiteRT / TFLite / PyTorch / ONNX / ML Kit / camera
+   dependency — the classifier runtime would be a new dependency (Stage 0 item 9). All
+   components share the single app process (item 7).
+7. **`android:process` values.** None: `AndroidManifest.xml` contains no `android:process`
+   attribute, so `DnsSinkholeVpnService` (manifest ~L253-262), `BlockerAccessibilityService`
+   (L301-317), `EnforcementForegroundService` (specialUse FGS subtype
+   "app_blocking_and_daily_usage_limit_enforcement"), `PartnerMessagingService` and every
+   receiver run in the default process. The plan-mandated `:visual_ml` process does **not**
+   exist.
+8. **Friction, allowlist, override, partner approval.** Friction: per-rule recovery timer in
+   `blocking/recovery/RecoveryStateStore.kt` (class L16; `frictionSeconds` L26; `startRecovery`
+   L43-50 writes wall + elapsed-realtime deadlines; DEFAULT_FRICTION_SECONDS=60 L66;
+   DEFAULT_OVERRIDE_COOLDOWN_SECONDS=600 L67; MIN 60 L69; MAX 24h L70); UI
+   `ui/recovery/FrictionTimerScreen.kt`. Partner approval: `accountability/approval/ApprovalFlow.kt`
+   (class L29; `requestApproval` L58; `respond` L100; `onRequestAppended` L150; `applyResponse`
+   L192; `expireDue` L223; `consume` L229; entity `accountability/state/ApprovalRequest.kt`).
+   Emergency exclusions: `blocking/EmergencyExclusionManager.kt` L29, `isProtected` L76,
+   `isProtectedWindowType` L104 (protected system packages, not a user allowlist). There is
+   **no package allowlist** on the accessibility service — browser discovery replaced it
+   (comments `BlockerAccessibilityService.kt` L363, `BrowserUrlScanner.kt` L14,
+   `AccessibilityEventNormalizer.kt` L8). Partner rule-change approvals:
+   `accountability/rulecontrol/PartnerRuleChangeProjection.kt` L53 (kind
+   RULE_CHANGE_ATTEMPT, produced by `PartnerEventProducer.kt` L103).
+9. **E2EE event schema, encrypted vs readable fields, outbox, retry, dedup, who decrypts.**
+   - Outbox row: `PendingPartnerEvent` (`ServiceOutboxEntities.kt` L46-71) — event_id PK,
+     installation_id, owner_uid, sequence (unique per installation), schema_version, kind,
+     safe_metadata_json, recipient_envelopes_blob, temporary_local_ciphertext,
+     device_occurred_at_ms, elapsed_realtime_at_capture_ms, signed_envelope, signing_signature,
+     signing_key_id, status, recipient_key_revision, attempted_wire_digest, wire_outcome,
+     attempts, next_attempt_at_ms, lease_until_ms, last_error_code, created_local_at_ms,
+     acked_server_at_ms, terminal_at_ms, recipient_pair_id. Statuses PENDING / LEASED /
+     WAITING_FOR_RECIPIENT_KEY / ACKED / OWNER_AUTH_REQUIRED / REENROLL_REQUIRED /
+     PERMANENT_REJECTED; ACKED retention 7 days (L108).
+   - `ServiceEventOutbox.kt`: class L21; `enqueue` L89; `claimDue` L185 (lease);
+     `recordSignature` L208; `scheduleRetry` L215; `permanentReject` L225; `acknowledge`
+     L256; `cleanupAcked` L280; `health` L287.
+   - Protocol: `PartnerEventProtocol.kt` — `PartnerEventKind` L9-18: BLOCK_ATTEMPT, CHECK_IN,
+     RULE_CHANGE_ATTEMPT, ACCOUNTABILITY_UPDATE, MONITORING_UPDATE; envelope `RecipientEnvelopeV1`
+     L69; `PartnerEventV1` L77; `digest` L180; `deterministicEventId` L306; `validate` L185;
+     readable metadata is range-checked per kind by `metadataIssue` L224.
+   - Encryption: `ExistingE2eeRecipientEncryptor.kt` `encryptForAll` L51, AAD
+     `PartnerEventEnvelopeAad` L13-14 (eventId, senderInstallationId, senderOwnerUid, kind,
+     recipientKeyId); local at-rest `ServicePayloadProtector.kt` (interface L16,
+     KeystoreServicePayloadProtector L29); `accountability/crypto/EventCipher.kt` AES-GCM with
+     the pair CEK derived from the enrollment record.
+   - **Who decrypts:** the recipient partner **device** — `PartnerMailboxDecryptor.kt` L14-20
+     opens a mailbox document with the pair agreement key; the mailbox/server holds only the
+     opaque ciphertext envelopes plus the readable routing envelope (kind, eventId,
+     senderInstallationId, senderOwnerUid, recipientKeyId, pairId — read at L21-28 of the
+     decryptor). Server cannot decrypt the payload.
+   - Idempotency: `deterministicEventId` L306; wire outcomes include WIRE_ALREADY_ACCEPTED;
+     receiver-side processed-event tracking (`state/ProcessedEvent.kt`) and
+     `delivery/PartnerMailboxReceiver.kt` L125.
+10. **Streak reset/violation semantics and authoritative event.** `streaks/HabitRepository.kt`:
+    class L111; `logRelapse` L371; `RelapseResult` L256-271 (RolledOver,
+    RejectedBeforeStreakStart, DuplicateIgnored, NoActiveStreak, StoreUnavailable);
+    `relapseOnce` L917; `evaluate` L749; `evaluateDueStreaks` L768; milestone stamping L888.
+    Callers: `ui/AppShell.kt` L601/L724, `ui/streaks/StreaksViewModel.kt` L347-358, widget.
+    The authoritative shared event is `PartnerEventKind.ACCOUNTABILITY_UPDATE`, produced by
+    `accountability/sync/PartnerSyncCoordinator.kt` L544/L574/L608 and
+    `ui/settings/AccountViewModel.kt` L295; the partner-side projection is
+    `delivery/PartnerObservationProjection.kt` `onDelivered` L54 / `onAccountabilityUpdate`
+    L73. Legacy chain event creation: `accountability/EventCreator.kt` L30.
+11. **Heartbeat cadence, missed check-in, Doze, recovery notification.** Partner heartbeat:
+    `accountability/monitoring/PartnerHeartbeatClient.kt` — MIN_INTERVAL_MILLIS = 15 min
+    (L220), JITTER_MAX_MILLIS = 2 min (L223), STANDBY_INTERVAL_MILLIS = 6 h (L226), cadence
+    enforced L115, standby read L195; persisted in `data/db/entity/PartnerMonitoringCheckin.kt`
+    L13-19. Domain-intel protection heartbeat: `domainintel/ProtectionHeartbeat.kt` periodic
+    30 min L164 (unique work L169, WORK_NAME L104), worker `ProtectionHeartbeatWorker.kt`
+    L30/PASS_TIMEOUT_MS 60 s L103. Server-side missed check-in:
+    `device_liveness_alerts_v1_enabled` (Firestore `config/features`, **absent = OFF**;
+    `app/docs/partner-delivery-runbooks.md` L13, L111 — evaluated every 5 min only while true;
+    probe threshold 90 min stale contact, 20 min probe response window, partner-alert grace
+    240 min / 360 min in sleep windows; `functions/device-contact.js` returns
+    `LIVENESS_V1_OFF` when off). Recovery notification: availability alerts
+    ENFORCEMENT_DEGRADED / ENFORCEMENT_RESTORED over the E2EE partner push path
+    (`partner-delivery-phase-log.md` AC15).
+12. **Feature flags, remote kill-switch auth/signing, rollback.** Domain intel: signed
+    `KillSwitch` in the dataset metadata (`domainintel/DatasetMetadata.kt` L93, parsed
+    L292-326); state persisted in `DatasetUpdateState.kt` §8.11 L52/L115-117; applied in
+    `DatasetUpdater.kt` L126-138 (kill on active sequence stops enforcement now; on target
+    sequence blocks activation) and `DomainIntelRuntime.kt` L220-225. Update channel: signed
+    envelope `update/UpdateConfig.kt` MANIFEST_FORMAT "myexodus-update-envelope-v1" L12,
+    MANIFEST_KEY_ID "primary-v1" L13, CHANNEL "stable" L14, MANIFEST_PUBLIC_KEY_BASE64 L21;
+    `UpdateChecker.fetchPolicy` L125 → `verifyPolicyEnvelope` L131; APK signature
+    `ApkVerifier.kt` L15-32. Rollback: bad release = signed HALT + fix-forward higher
+    versionCode (Android refuses downgrade). No Firebase Remote Config usage exists
+    (grep: no RemoteConfig).
+13. **Logging, crash reporting, redaction, retention.** `telemetry/CrashReporting.kt`:
+    Crashlytics transport, Decision-12 metadata-only contract (event name, cause, OEM, API
+    level; never package names, durations or limits — header comment) and default-on opt-out;
+    `telemetry/DiagnosticsRecorder.kt`: closed `DiagnosticArea` enum (18 areas, L22-43),
+    retention 30 days (L183) capped at 500 entries (L181). Support export is user-initiated.
+14. **Supported API levels, target SDK, release channel.** `app/build.gradle.kts`: compileSdk
+    block L36, `minSdk = 26` L44, `targetSdk = 36` L45. Release channel: signed GitHub
+    Releases manifest (`manifest_format myexodus-update-envelope-v1`, channel "stable") + the
+    in-app update policy chain — no Play Store distribution (ADR #15); versionCode N maps to
+    versionName 1.1.(N-2).
+
+## Stage 0 feasibility gate — written decision (plan §8.1): **NO-GO (not yet run)**
+
+The §8.1 Stage 0 spike requires physical devices ("at least three physical devices spanning
+API 30–34+ ... including at least one low-cost device and one intended-market Tecno/Infinix/
+itel device where available") and a written GO / NARROWED GO / NO-GO exit gate with reviewer
+sign-off. No physical device is in hand for this work (owner: "testin emulators for now and
+ill bring back the physical device soon"), so **all 12 spikes are BLOCKED** and the decision
+is recorded now as **NO-GO**: visual classification stays disabled; no production capture,
+overlay, model or accountability path is implemented.
+
+| §8.1 spike | Status | Notes (repository evidence only, no device) |
+|---|---|---|
+| 1. `takeScreenshot()` latency/dimensions (API 30–33) | BLOCKED — physical device | no `takeScreenshot` call exists in the app today |
+| 2. `takeScreenshotOfWindow` latency/eligibility/rate-limit (API 34+) | BLOCKED — physical device | — |
+| 3. Whether screenshots include `TYPE_ACCESSIBILITY_OVERLAY` (API 30–33 vs window capture 34+) | BLOCKED — physical device | existing overlay is TYPE_ACCESSIBILITY_OVERLAY (`OverlayController.kt` L412) |
+| 4. Secure-window scope on both API ranges | BLOCKED — physical device | — |
+| 5. Window geometry/cropping fullscreen + split-screen | BLOCKED — physical device | — |
+| 6. IME/PiP/floating/secondary display capturability | BLOCKED — physical device | out of MVP unless individually validated |
+| 7. Overlay touch consumption/z-order/detach, incl. TalkBack and API 34 `SurfaceControlViewHost` | BLOCKED — physical device | existing overlay proven touch-consuming without TalkBack only |
+| 8. HardwareBuffer-to-tensor conversion path, memory/release | BLOCKED — physical device | — |
+| 9. LiteRT CompiledModel bake-off on labelled evaluation set | BLOCKED — physical device + dataset | no ML runtime dependency in the app today |
+| 10. VPN + Private DNS modes with UDP/53 and TCP/53 | BLOCKED — physical device | TCP/53 is relayed byte-for-byte, no DNS parse (`DnsSinkholeVpnService.kt` L103) |
+| 11. Mapped-name SVCB/HTTPS type 64/65 behaviour in target browsers | BLOCKED — physical device + browsers | NODATA builder exists (`buildNoData` L259) |
+| 12. Play AccessibilityService eligibility/disclosure path | BLOCKED — no Play distribution (ADR #15 makes this a dead path unless distribution changes) | — |
+
+Exit-gate requirements not met: working target-window isolation (none tested), mask touch
+consumption (unproven for the capture overlay), bounded HardwareBuffer conversion path
+(absent), viable model/localization candidate (none), VPN regression sign-off (pending the
+spike 10 leg), reviewer sign-off (not yet possible). Per plan §7 the production
+capture/enforcement work does not begin until Stage 0 produces a written GO or NARROWED GO.
+All 19 §16 open questions remain UNRESOLVED (owner/product/device evidence).
 
 ## Honest boundaries (what this step does NOT do)
 
