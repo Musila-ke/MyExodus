@@ -39,10 +39,51 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-18):** `policy-000047` (sequence 47, OFFER 74/1.1.72, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v74` is the matching APK; publisher state
-`{highestPolicySequence: 47, highestVersionCode: 74}`. Dated publication records appear inline
+**Current head (2026-12-18):** `policy-000048` (sequence 48, OFFER 76/1.1.74, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v76` is the matching APK; publisher state
+`{highestPolicySequence: 48, highestVersionCode: 76}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-18 (v76/1.1.74).** Carries the SafeSearch DNS tier (content-level
+plan FR-02 / §8.3; ADR #340): mapped A/AAAA queries are chased through the resolver (CNAME +
+relayed real A/AAAA, TTL ≤60 s), SVCB/HTTPS get NODATA, gated on the Adult category opt-in;
+v75/1.1.73 was an unpublished intermediate test build (same tier, installed by `install -r` for
+the v75 device proof) and v76 adds the owner-directed Yandex Search manifest entries
+(`yandex.ru`/`yandex.com` + `www.` → `familysearch.yandex.ru`, 14 entries / 5 providers).
+Release notes "v76 (1.1.74): browser search is now filtered when adult-content protection is
+on. Google, Bing, DuckDuckGo, YouTube and Yandex image and web search are locked to their
+strictest SafeSearch through the app's DNS protection." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 76 / versionName 1.1.74,
+APK 53,446,393 bytes, SHA-256
+`89a49de39441b20aff30ebedd4129e7bfa74e3b1386a059b1cdb6f42b9e9b737`, dexdump
+`UPDATE_RELEASE_REPOSITORY` value `Musila-ke/MyExodus-Releases` present in classes4.dex, signed
+by the release identity (certificate SHA-256 `8f881880…854b`). Gates before publish: JVM suite
+323 classes / 3,113 tests / 0 failures / 0 errors / 0 skipped; `:app:lintDebug` alone "No
+issues found."; Opengrep 7 rules / 630 files / 0 findings; Gitleaks history 291 commits
+(23.13 MB) + worktree (20.07 MB) 0 leaks; Trivy app lockfile 46 HIGH/CRITICAL (42H/4C,
+baseline-identical), functions 0; `UpdatePolicyTest` 27/27 after signing. `artifact-v76`
+published as an immutable prerelease (`app-release.apk`, 53,446,393 B); `policy-000048`
+published as latest with `update-manifest.json` (1,190 B, SHA-256
+`aa270e8a8eb879771bc06ce07470584c0887ebd251a9a277ab008c232073798d`, payload `policySequence`
+48, cohort salt `8cbd20072e8b08a24893e1ae69b7d1cf`, rollout 100) plus the four
+`dataset-*.json` assets byte-identical to `policy-000047`'s (`fd6ae602…`, `970202a4…`,
+`2ab95006…`, `f30b5479…`). Verified anonymously: `/releases/latest` redirects to
+`policy-000048`; the live manifest hashes to `aa270e8a…` and decodes to sequence 48, OFFER
+76/1.1.74 at rollout 100 with the signed notes; the anonymous APK download is 53,446,393 bytes
+with SHA-256 `89a49de3…`; all four dataset assets match byte-for-byte. **X6532 device leg:**
+v76 was installed over v75 with `install -r` before publication for the Yandex device proof
+(`lastUpdateTime` 2026-12-18 22:45:12, `firstInstallTime` 2026-11-15 17:13:06 preserved,
+versionCode=76 / versionName=1.1.74); the installed base.apk hashes to `89a49de3…` — identical
+to the published artifact. After publication the in-app channel check was driven on the phone:
+Updates dialog "You're on version 1.1.74, the latest version." / "Last verified update check:
+0 minutes ago" / "Last installation succeeded."; support report header "App: 1.1.74 (76)" with
+the ledger ending `update: check_ok (seq:48_OFFER_ver:76)` at 23:18:28 EAT (and `safesearch_on
+(udp53_only)` at 22:45:27 plus `safesearch_hit (yandex_search_cname_udp53)` /
+`yandex_search_nodata_udp53` rows); Settings → Updates row "Up to date, checked 0 minutes ago".
+Because the phone already ran v76 via `install -r`, the in-app self-update v75 → v76 transfer
+leg was not run — the update path was proven v73 → v74 on this device earlier the same day
+(record below). `scripts/rotation-guard.sh` re-verified `accelerometer_rotation=0
+user_rotation=0`.
 
 **Publication record, 2026-12-18 (v74/1.1.72).** Carries the vibration alert channels (ADR
 #338), the DNS upstream clamp + 30-second recovery hold (ADR #339), and the installer-status
