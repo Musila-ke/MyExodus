@@ -1,5 +1,6 @@
 package com.example.myexodus.vpn
 
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 
 /**
@@ -10,6 +11,9 @@ import java.nio.ByteBuffer
  * block (a plausible answer is answered FORMERR per the plan's error table).
  */
 object DnsMessages {
+
+    /** Plan §8.3: synthetic CNAME/NODATA TTL is capped at 60 s. */
+    const val MAX_SYNTHETIC_TTL_SECONDS = 60
 
     data class Query(
         val id: Int,
@@ -194,11 +198,7 @@ object DnsMessages {
         val edns = findEdns(packet, offset, query.questionEnd)
         val soaRdataLen = 1 + 1 + 5 * 4 // root MNAME, root RNAME, five 32-bit fields
         val buf = ByteBuffer.allocate(12 + questionLen + 12 + soaRdataLen + if (edns != null) 11 else 0)
-        buf.putShort(query.id.toShort())
-        val opcode = (query.flags shr 11) and 0xF
-        val flags = 0x8000 or (opcode shl 11) or (query.flags and 0x0100) or 0x0080 or
-            (query.flags and 0x0010) or 0x0003
-        buf.putShort(flags.toShort())
+        putReplyHeader(buf, query, rcode = 0x0003)
         buf.putShort(1) // QD
         buf.putShort(0) // AN
         buf.putShort(1) // NS — the negative-cache SOA
@@ -213,14 +213,110 @@ object DnsMessages {
         buf.put(0) // RNAME root
         buf.putInt(0); buf.putInt(0); buf.putInt(0); buf.putInt(0) // serial/refresh/retry/expire
         buf.putInt(5) // MINIMUM — negative TTL is 5 s
-        if (edns != null) {
-            buf.put(0) // root name
-            buf.putShort(41) // OPT
-            buf.putShort(1232) // our advertised UDP payload size
-            buf.putInt(if (edns.doBit) 0x8000 else 0) // version 0, DO preserved, no options
-            buf.putShort(0) // RDLENGTH
-        }
+        putEdnsOpt(buf, edns)
         return buf.array()
+    }
+
+    /**
+     * Plan §8.3 synthetic CNAME answer for a mapped SafeSearch owner name: question echoed
+     * verbatim, RCODE=0, one CNAME RR at the question name pointing at [target] with a TTL
+     * clamped to [MAX_SYNTHETIC_TTL_SECONDS]. The client follows [target] through the normal
+     * upstream path — no A/AAAA record is fabricated. EDNS OPT echoed when the request had it.
+     */
+    fun buildCname(
+        query: Query,
+        packet: ByteArray,
+        offset: Int,
+        target: String,
+        ttlSeconds: Int = MAX_SYNTHETIC_TTL_SECONDS,
+    ): ByteArray {
+        val rdata = encodeName(target) ?: throw IllegalArgumentException("unencodable CNAME target: $target")
+        val questionLen = query.questionEnd - (offset + 12)
+        val edns = findEdns(packet, offset, query.questionEnd)
+        val ttl = ttlSeconds.coerceIn(0, MAX_SYNTHETIC_TTL_SECONDS)
+        val buf = ByteBuffer.allocate(12 + questionLen + 12 + rdata.size + if (edns != null) 11 else 0)
+        putReplyHeader(buf, query, rcode = 0)
+        buf.putShort(1) // QD
+        buf.putShort(1) // AN — the synthesized CNAME
+        buf.putShort(0) // NS
+        buf.putShort(if (edns != null) 1 else 0)
+        buf.put(packet, offset + 12, questionLen)
+        buf.putShort(0xC00C.toShort()) // owner = question name
+        buf.putShort(5) // CNAME
+        buf.putShort(query.qclass.toShort())
+        buf.putInt(ttl)
+        buf.putShort(rdata.size.toShort())
+        buf.put(rdata)
+        putEdnsOpt(buf, edns)
+        return buf.array()
+    }
+
+    /**
+     * Plan §8.3 NODATA for a mapped owner name's SVCB (64) / HTTPS (65) query: question
+     * echoed, RCODE=0, ANCOUNT=0, one negative-caching SOA in authority whose TTL and
+     * MINIMUM are clamped to [MAX_SYNTHETIC_TTL_SECONDS]. EDNS OPT echoed when present.
+     */
+    fun buildNoData(
+        query: Query,
+        packet: ByteArray,
+        offset: Int,
+        ttlSeconds: Int = MAX_SYNTHETIC_TTL_SECONDS,
+    ): ByteArray {
+        val questionLen = query.questionEnd - (offset + 12)
+        val edns = findEdns(packet, offset, query.questionEnd)
+        val ttl = ttlSeconds.coerceIn(0, MAX_SYNTHETIC_TTL_SECONDS)
+        val soaRdataLen = 1 + 1 + 5 * 4
+        val buf = ByteBuffer.allocate(12 + questionLen + 12 + soaRdataLen + if (edns != null) 11 else 0)
+        putReplyHeader(buf, query, rcode = 0)
+        buf.putShort(1) // QD
+        buf.putShort(0) // AN — NODATA
+        buf.putShort(1) // NS — the negative-cache SOA
+        buf.putShort(if (edns != null) 1 else 0)
+        buf.put(packet, offset + 12, questionLen)
+        buf.putShort(0xC00C.toShort()) // owner = question name
+        buf.putShort(6) // SOA
+        buf.putShort(query.qclass.toShort())
+        buf.putInt(ttl)
+        buf.putShort(soaRdataLen.toShort())
+        buf.put(0) // MNAME root
+        buf.put(0) // RNAME root
+        buf.putInt(0); buf.putInt(0); buf.putInt(0); buf.putInt(0) // serial/refresh/retry/expire
+        buf.putInt(ttl) // MINIMUM
+        putEdnsOpt(buf, edns)
+        return buf.array()
+    }
+
+    /** QR=1, opcode/RD/CD copied, RA=1, AA=TC=AD=0, [rcode]. */
+    private fun putReplyHeader(buf: ByteBuffer, query: Query, rcode: Int) {
+        buf.putShort(query.id.toShort())
+        val opcode = (query.flags shr 11) and 0xF
+        val flags = 0x8000 or (opcode shl 11) or (query.flags and 0x0100) or 0x0080 or
+            (query.flags and 0x0010) or rcode
+        buf.putShort(flags.toShort())
+    }
+
+    /** Option-less OPT echoing the request's DO bit; writes nothing when the request had no EDNS. */
+    private fun putEdnsOpt(buf: ByteBuffer, edns: EdnsInfo?) {
+        if (edns == null) return
+        buf.put(0) // root name
+        buf.putShort(41) // OPT
+        buf.putShort(1232) // our advertised UDP payload size
+        buf.putInt(if (edns.doBit) 0x8000 else 0) // version 0, DO preserved, no options
+        buf.putShort(0) // RDLENGTH
+    }
+
+    /** Uncompressed wire name; null on an empty/oversized label, non-ASCII byte or >253 chars. */
+    private fun encodeName(name: String): ByteArray? {
+        if (name.isEmpty() || name.length > 253) return null
+        val out = ByteArrayOutputStream(name.length + 2)
+        for (label in name.split('.')) {
+            if (label.isEmpty() || label.length > 63) return null
+            if (label.any { it.code > 0x7F }) return null
+            out.write(label.length)
+            out.write(label.toByteArray(Charsets.US_ASCII))
+        }
+        out.write(0)
+        return out.toByteArray()
     }
 
     /** True when [payload] answers exactly [qname]/[qtype]/[qclass] (message at offset 0). */
