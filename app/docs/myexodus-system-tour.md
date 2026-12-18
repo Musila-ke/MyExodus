@@ -268,8 +268,8 @@ plan Appendix D.4.
   (`config/dms.dispatch_hold=true`) on fleet-wide late bursts. All callables enforce App Check.
 
 ### 6.7 Notifications
-`PartnerNotifications.kt` owns the immutable channels (`partner_accountability_events_v1`,
-`approval_requests`, `partner_nudges_v3`, `sync_status`, `availability_alerts_v1`; legacy ids
+`PartnerNotifications.kt` owns the immutable channels (`partner_accountability_events_v2`,
+`approval_requests`, `partner_nudges_v3`, `sync_status`, `availability_alerts_v2`; legacy ids
 exist only for cleanup/upgrade, and the retired `checkin_reminders_v1` is deleted at startup
 because check-in is a silent probe, ADR #223). Channel importance is immutable — a spec change
 needs a new channel id; the app-side surfaces follow the same rule (`streak_milestones_v2`,

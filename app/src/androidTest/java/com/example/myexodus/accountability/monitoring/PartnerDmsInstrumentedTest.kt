@@ -38,7 +38,7 @@ import org.junit.runner.RunWith
  * an active pairing accepts this member's consent write; the virtual partner's read — a
  * different authenticated identity — sees exactly what the client wrote (fail closed before,
  * true after, false after revocation); a pass with no local sharing row writes nothing; and
- * the `availability_alerts_v1` channel exists at HIGH importance from app startup. The
+ * the `availability_alerts_v2` channel exists at HIGH importance from app startup. The
  * cache/ack semantics (one callable per confirmed value, TTL boundary, failed-read
  * behaviour) and every server branch are covered by [PartnerDmsClientTest], the Firestore
  * emulator suite and the 100k soak.

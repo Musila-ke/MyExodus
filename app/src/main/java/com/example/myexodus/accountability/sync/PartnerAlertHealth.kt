@@ -25,7 +25,7 @@ object PartnerAlertHealth {
         /** POST_NOTIFICATIONS denied or app-level notifications off. */
         NOTIFICATIONS_OFF,
 
-        /** The `partner_accountability_events_v1` channel exists and its importance is NONE. */
+        /** The `partner_accountability_events_v2` channel exists and its importance is NONE. */
         CHANNEL_OFF,
 
         /** Google Play services is missing or unavailable — FCM cannot register on this device. */

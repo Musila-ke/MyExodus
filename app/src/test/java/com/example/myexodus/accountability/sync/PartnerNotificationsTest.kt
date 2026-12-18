@@ -38,11 +38,12 @@ import org.robolectric.annotation.Config
 /**
  * Plan §12 line 523 (notification-permission-denied path: banner appears, no crash when a
  * notification is attempted while denied) and the channel spec: Step 9's immutable
- * `partner_accountability_events_v1` HIGH (old `partner_alerts` retired), Step 8's
- * `availability_alerts_v1` HIGH, Step 16's `approval_requests` HIGH, `sync_status` LOW +
- * debug-only. `checkin_reminders_v1` is retired: check-in is silent (data-only probe,
- * ADR #223) and upgrades delete the dead channel at startup. The banner itself is a
- * composition; the device leg covers it — this pins the posting gate and channel shape.
+ * `partner_accountability_events_v2` HIGH + vibration (old `partner_alerts`/v1 retired),
+ * Step 8's `availability_alerts_v2` HIGH + vibration, Step 16's `approval_requests` HIGH,
+ * `sync_status` LOW + debug-only. `checkin_reminders_v1` is retired: check-in is silent
+ * (data-only probe, ADR #223) and upgrades delete the dead channel at startup. The banner
+ * itself is a composition; the device leg covers it — this pins the posting gate and
+ * channel shape.
  * Owner ruling 2026-09-29: every post names the partner it concerns and is keyed per pair
  * (§19.5), while the lockscreen public copy stays generic (FR-13) — all pinned here.
  */
@@ -690,8 +691,10 @@ class PartnerNotificationsTest {
     }
 
     /** Plan Step 9: the accountability-events channel is created at startup (not lazily on the
-     *  first post), HIGH, and the retired `partner_alerts` id is deleted in the same call so
-     *  system settings never lists two partner-activity channels. */
+     *  first post), HIGH, vibrates (owner report 2026-12-18: v1 had no vibration and the
+     *  vibrate-mode fallback pulse went unnoticed) — and the retired `partner_alerts` and
+     *  v1 ids are deleted in the same call so system settings never lists two
+     *  partner-activity channels. */
     @Test
     fun ensureAccountabilityEventsChannel_isHigh_andRetiresTheLegacyId() {
         manager.createNotificationChannel(
@@ -700,18 +703,43 @@ class PartnerNotificationsTest {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS_V1, "v1",
+                NotificationManager.IMPORTANCE_HIGH,
+            ),
+        )
 
         PartnerNotifications.ensureAccountabilityEventsChannel(context)
 
-        assertEquals(
-            NotificationManager.IMPORTANCE_HIGH,
-            manager.getNotificationChannel(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS)!!.importance,
-        )
+        val channel = manager.getNotificationChannel(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS)!!
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertTrue("vibration enabled on first creation", channel.shouldVibrate())
         assertNull(manager.getNotificationChannel(PartnerNotifications.CHANNEL_PARTNER_ALERTS_LEGACY))
+        assertNull(manager.getNotificationChannel(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS_V1))
         assertEquals(
             context.getString(R.string.partner_channel_activity_name),
-            manager.getNotificationChannel(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS)!!.name.toString(),
+            channel.name.toString(),
         )
+    }
+
+    /** Owner report 2026-12-18: the availability channel takes the same v2 shape — HIGH,
+     *  vibration enabled at creation — and the v1 id is deleted at startup. */
+    @Test
+    fun ensureAvailabilityAlertsChannel_isHigh_vibrates_andRetiresV1() {
+        manager.createNotificationChannel(
+            NotificationChannel(
+                PartnerNotifications.CHANNEL_AVAILABILITY_ALERTS_V1, "v1",
+                NotificationManager.IMPORTANCE_HIGH,
+            ),
+        )
+
+        PartnerNotifications.ensureAvailabilityAlertsChannel(context)
+
+        val channel = manager.getNotificationChannel(PartnerNotifications.CHANNEL_AVAILABILITY_ALERTS)!!
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertTrue("vibration enabled on first creation", channel.shouldVibrate())
+        assertNull(manager.getNotificationChannel(PartnerNotifications.CHANNEL_AVAILABILITY_ALERTS_V1))
     }
 
     /** Owner ruling 2026-10-28: check-in is automatic. The old tray-visible reminder channel

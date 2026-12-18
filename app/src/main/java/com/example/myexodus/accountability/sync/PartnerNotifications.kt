@@ -52,11 +52,16 @@ import java.util.Date
  */
 object PartnerNotifications {
 
-    /** Plan Step 9 / task #29: one of the three immutable channels. `_v1` (not the old
-     *  `partner_alerts` id) because an app can silently LOWER its own channel's importance
-     *  and never raise it — a fresh id takes HIGH on every skin, and the old id is deleted at
-     *  startup so the settings screen never lists both. */
-    const val CHANNEL_ACCOUNTABILITY_EVENTS = "partner_accountability_events_v1"
+    /** Plan Step 9 / task #29: one of the three immutable channels. `_v2` (owner report
+     *  2026-12-18): v1 was created without vibration, and createNotificationChannel ignores
+     *  every field except name/description/group/importance on an existing id, so vibration
+     *  cannot be turned on in place. In vibrate ringer mode the OS fallback then gave only
+     *  the 353 ms fallback pulse (and only while notification volume was 0) — the 03:25
+     *  relapse alert vibrated once and the owner slept through it. v2 enables vibration at
+     *  creation; v1 and the old `partner_alerts` id are deleted at startup so settings never
+     *  lists duplicates. */
+    const val CHANNEL_ACCOUNTABILITY_EVENTS = "partner_accountability_events_v2"
+    internal const val CHANNEL_ACCOUNTABILITY_EVENTS_V1 = "partner_accountability_events_v1"
     internal const val CHANNEL_PARTNER_ALERTS_LEGACY = "partner_alerts"
     const val NOTIF_PARTNER_EVENT = 2001
 
@@ -90,8 +95,10 @@ object PartnerNotifications {
     /** Plan Step 8 (§8.12): the availability notice channel. HIGH because the notice is
      *  user-visible and time-sensitive. Since the owner ruling 2026-11-12 the push is
      *  data-only and the app posts here itself, so this id no longer mirrors a server
-     *  constant — the server sends no channel at all. */
-    const val CHANNEL_AVAILABILITY_ALERTS = "availability_alerts_v1"
+     *  constant — the server sends no channel at all. `_v2`: vibration enabled at creation
+     *  (owner report 2026-12-18, same fix as the activity channel); v1 deleted at startup. */
+    const val CHANNEL_AVAILABILITY_ALERTS = "availability_alerts_v2"
+    internal const val CHANNEL_AVAILABILITY_ALERTS_V1 = "availability_alerts_v1"
     const val NOTIF_AVAILABILITY_NOTICE = 2007
 
     /** §8.7 probe transparency: the probe is a data-only high-priority push, and Android
@@ -173,12 +180,13 @@ object PartnerNotifications {
                     CHANNEL_ACCOUNTABILITY_EVENTS,
                     context.getString(R.string.partner_channel_activity_name),
                     NotificationManager.IMPORTANCE_HIGH,
-                ),
+                ).apply { enableVibration(true) },
             )
         }
-        // Retired id: no device should keep a second, dentable partner-activity channel in
+        // Retired ids: no device should keep a second, dentable partner-activity channel in
         // system settings beside the immutable one.
         manager.deleteNotificationChannel(CHANNEL_PARTNER_ALERTS_LEGACY)
+        manager.deleteNotificationChannel(CHANNEL_ACCOUNTABILITY_EVENTS_V1)
     }
 
     /** Plan Step 8: created at startup so the six-hour notice's channel exists before the
@@ -187,14 +195,16 @@ object PartnerNotifications {
      *  rewrite its importance. */
     fun ensureAvailabilityAlertsChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL_AVAILABILITY_ALERTS) != null) return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_AVAILABILITY_ALERTS,
-                context.getString(R.string.partner_channel_availability_name),
-                NotificationManager.IMPORTANCE_HIGH,
-            ),
-        )
+        if (manager.getNotificationChannel(CHANNEL_AVAILABILITY_ALERTS) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_AVAILABILITY_ALERTS,
+                    context.getString(R.string.partner_channel_availability_name),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply { enableVibration(true) },
+            )
+        }
+        manager.deleteNotificationChannel(CHANNEL_AVAILABILITY_ALERTS_V1)
     }
 
     /** Owner ruling 2026-10-28: check-in is automatic. The old server nudge told the user to
