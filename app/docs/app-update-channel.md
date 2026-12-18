@@ -39,10 +39,43 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-15):** `policy-000045` (sequence 45, OFFER 72/1.1.70, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v72` is the matching APK; publisher state
-`{highestPolicySequence: 45, highestVersionCode: 72}`. Dated publication records appear inline
+**Current head (2026-12-16):** `policy-000046` (sequence 46, OFFER 73/1.1.71, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v73` is the matching APK; publisher state
+`{highestPolicySequence: 46, highestVersionCode: 73}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-16 (v73/1.1.71).** The partner Rules & blocks crash fix (ADR
+#337: `AppLabels.publish()` dispatches all Compose-state writes to the main looper; release
+notes "v73 (1.1.71): fixed the crash when opening a partner's Rules & blocks page."). Built
+with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 73 / versionName
+1.1.71, APK 53,430,009 bytes, SHA-256
+`61f0416fe5ac73a3822f672d93014025836979c1ac4e897d876abc1e5edc0474`, dex `BUILD_CONFIG`
+`UPDATE_RELEASE_REPOSITORY` value `Musila-ke/MyExodus-Releases` present in classes4.dex,
+signed by the release identity (certificate SHA-256 `8f881880…854b`). Gates before publish:
+JVM suite 316 classes / 3,043 tests / 0 failures / 0 errors / 0 skipped; `:app:lintDebug`
+alone "No issues found."; Opengrep 7 rules / 621 files / 0 findings; Gitleaks history +
+worktree 0 leaks; Trivy app lockfile 46 HIGH/CRITICAL (42H/4C, baseline-identical guava/netty/
+bcprov tooling classpaths), functions 0. `artifact-v73` published as an immutable prerelease
+(`app-release.apk`); `policy-000046` published as latest with `update-manifest.json` (994 B,
+SHA-256 `fdbfed6002bd23ce68b7876908515f39b8a29721226db631f183e374f6c84d7a`, payload
+`policySequence` 46, cohort salt `3123cccf239d5850016a4896eaad9915`, rollout 100) plus the
+four `dataset-*.json` assets byte-identical to `policy-000045`'s. Verified anonymously:
+`/releases/latest` redirects to `policy-000046`; the `latest/download/update-manifest.json`
+hashes to `fdbfed60…` and decodes to sequence 46, OFFER 73/1.1.71 at rollout 100 with the
+signed notes; the anonymous APK download is 53,430,009 bytes with SHA-256 `61f0416f…`; all
+four dataset assets match the sequence-3 record. **X6532 device leg:** in-app self-update
+v72 → v73 through the live channel (Check again resolved "Version 1.1.71 is available",
+51.0 MB, signed notes; the download ran to "The download is verified. Android will show its
+install screen."; the Install tap showed "Waiting for the system installer. Follow its prompt
+to finish."; Play Protect raised "App scan recommended" and the scan ran; the replace
+completed at 15:15:35 EAT with `installerPackageName=com.example.myexodus`, versionCode=73 /
+versionName=1.1.71, `firstInstallTime` 2026-11-15 17:13:06 preserved). Post-install: the
+post-upgrade notice showed the signed v73 notes ("MyExodus is now on version 1.1.71");
+Settings → Updates shows "Up to date, checked 3 minutes ago", About "Version 1.1.71";
+Partner → Alpha → Rules & blocks opened 3× (incl. 2 open/close cycles) — 7 updates listed
+(TikTok Lite, instagram.com rows), labels resolved, pid 7936 unchanged, crash buffer empty,
+no FATAL/AndroidRuntime in logcat; `scripts/rotation-guard.sh` re-verified
+`accelerometer_rotation=0 user_rotation=0`.
 
 **Publication record, 2026-12-14 (v68/1.1.66).** Built with the permanent release identity
 (certificate SHA-256 `8f881880…854b`, versionCode 68 / versionName 1.1.66, APK 53,428,761
