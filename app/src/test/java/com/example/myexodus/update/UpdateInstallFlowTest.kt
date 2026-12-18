@@ -26,6 +26,26 @@ class UpdateInstallFlowTest {
     }
 
     @Test
+    fun installerStatusTextCarriesOnlyWhatTheSystemSent() {
+        assertEquals("3", UpdateInstallReceiver.installerStatusText(3, -1, null))
+        assertEquals("3", UpdateInstallReceiver.installerStatusText(3, -1, "  "))
+        assertEquals(
+            "3;message=INSTALL_FAILED_ABORTED: User rejected permissions",
+            UpdateInstallReceiver.installerStatusText(
+                3,
+                -1,
+                " INSTALL_FAILED_ABORTED: User rejected permissions ",
+            ),
+        )
+        assertEquals(
+            "2;verification=4",
+            UpdateInstallReceiver.installerStatusText(2, 4, null),
+        )
+        val long = UpdateInstallReceiver.installerStatusText(1, -1, "x".repeat(400))
+        assertEquals("1;message=" + "x".repeat(160), long)
+    }
+
+    @Test
     fun everyInstallerStatusMapsToOneStoredFailure() {
         assertEquals(
             AttemptError.INSTALL_FAILED,

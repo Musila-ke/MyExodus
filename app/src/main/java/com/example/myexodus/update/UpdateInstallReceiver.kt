@@ -26,6 +26,7 @@ internal class UpdateInstallReceiver : BroadcastReceiver() {
         }
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val verificationReason = intent.getIntExtra(EXTRA_DEVELOPER_VERIFICATION_REASON, -1)
+        val statusMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         val now = System.currentTimeMillis()
         val updated = when (status) {
             PackageInstaller.STATUS_SUCCESS -> {
@@ -81,11 +82,7 @@ internal class UpdateInstallReceiver : BroadcastReceiver() {
             code = "install_status",
             policySequence = attempt.policySequence,
             versionCode = attempt.versionCode,
-            installerStatus = if (verificationReason >= 0) {
-                "$status;verification=$verificationReason"
-            } else {
-                status.toString()
-            },
+            installerStatus = installerStatusText(status, verificationReason, statusMessage),
         )
     }
 
@@ -98,6 +95,20 @@ internal class UpdateInstallReceiver : BroadcastReceiver() {
         // literal so reading it on older releases is a harmless default miss.
         private const val EXTRA_DEVELOPER_VERIFICATION_REASON =
             "android.content.pm.extra.DEVELOPER_VERIFICATION_FAILURE_REASON"
+
+        /** Diagnostic `inst` value: the status, plus whatever reason the system sent with it. */
+        internal fun installerStatusText(
+            status: Int,
+            verificationReason: Int,
+            statusMessage: String?,
+        ): String = buildString {
+            append(status)
+            if (verificationReason >= 0) append(";verification=").append(verificationReason)
+            val message = statusMessage?.trim().orEmpty()
+            if (message.isNotEmpty()) append(";message=").append(message.take(STATUS_MESSAGE_MAX_CHARS))
+        }
+
+        private const val STATUS_MESSAGE_MAX_CHARS = 160
 
         internal fun failureFor(status: Int): AttemptError = when (status) {
             PackageInstaller.STATUS_FAILURE_ABORTED -> AttemptError.INSTALL_FAILED

@@ -873,7 +873,10 @@ when the installed version matches the offered release, otherwise generic copy.
 
 `UpdateDiagnostics` keeps at most 200 entries and 14 days in `update_diagnostics` prefs. Entries
 hold timestamp, error/event code, API level, policy sequence, mode, version code, bytes,
-coarse duration, and DownloadManager/installer status. They never hold cohort ID or hash,
+coarse duration, and DownloadManager/installer status. An `install_status` row's `inst` value is
+the raw installer status number plus, when the system sent them, the developer-verification
+reason and a bounded (160-char) `EXTRA_STATUS_MESSAGE` text:
+`inst=<status>[;verification=<n>][;message=<text>]`. They never hold cohort ID or hash,
 account or partner identity, screen activity, protection events, IP address or keys. The only
 egress is the user-initiated Copy diagnostic summary action.
 
