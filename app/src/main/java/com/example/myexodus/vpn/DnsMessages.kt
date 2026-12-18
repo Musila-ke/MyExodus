@@ -251,6 +251,102 @@ object DnsMessages {
         return buf.array()
     }
 
+    private class RelayedAnswer(val ownerWire: ByteArray, val type: Int, val ttl: Int, val rdata: ByteArray)
+
+    private const val MAX_CHASED_RECORDS = 8
+    private const val MAX_CHASED_MESSAGE_BYTES = 512
+
+    /**
+     * Plan §8.3 chase reply for a mapped SafeSearch owner's A/AAAA query: Bionic's getaddrinfo
+     * never follows a CNAME-only reply (it sets h_errno=NO_RECOVERY → EAI_FAIL), so the CNAME
+     * to [target] is followed by the records the real upstream returned for [target] — relayed
+     * verbatim in meaning (owner/rdata re-encoded uncompressed), never an address we invented.
+     * TTLs clamped to [MAX_SYNTHETIC_TTL_SECONDS]; at most [MAX_CHASED_RECORDS] relayed
+     * records and 512 bytes total. Non-zero upstream RCODE is relayed with an empty answer.
+     */
+    fun buildSafeSearchChase(
+        query: Query,
+        packet: ByteArray,
+        offset: Int,
+        target: String,
+        upstreamReply: ByteArray,
+        ttlSeconds: Int = MAX_SYNTHETIC_TTL_SECONDS,
+    ): ByteArray {
+        val targetRdata = encodeName(target) ?: throw IllegalArgumentException("unencodable CNAME target: $target")
+        val questionLen = query.questionEnd - (offset + 12)
+        val edns = findEdns(packet, offset, query.questionEnd)
+        val ttlCap = ttlSeconds.coerceIn(0, MAX_SYNTHETIC_TTL_SECONDS)
+        val upstreamRcode = if (upstreamReply.size >= 12) rcode(upstreamReply, 0) else 2
+        val wroteAnswer = upstreamRcode == 0
+        val relayed = if (wroteAnswer) relayedAnswers(upstreamReply) else emptyList()
+        val base = 12 + questionLen + (if (wroteAnswer) 12 + targetRdata.size else 0) +
+            if (edns != null) 11 else 0
+        val kept = ArrayList<RelayedAnswer>()
+        var total = base
+        for (answer in relayed) {
+            if (kept.size >= MAX_CHASED_RECORDS) break
+            val rr = answer.ownerWire.size + 10 + answer.rdata.size
+            if (total + rr > MAX_CHASED_MESSAGE_BYTES) break
+            kept.add(answer)
+            total += rr
+        }
+        val buf = ByteBuffer.allocate(total)
+        putReplyHeader(buf, query, upstreamRcode)
+        buf.putShort(1) // QD
+        buf.putShort((if (wroteAnswer) 1 + kept.size else 0).toShort()) // AN — CNAME + relayed records
+        buf.putShort(0) // NS
+        buf.putShort(if (edns != null) 1 else 0)
+        buf.put(packet, offset + 12, questionLen)
+        if (upstreamRcode == 0) {
+            buf.putShort(0xC00C.toShort()) // owner = question name
+            buf.putShort(5) // CNAME
+            buf.putShort(query.qclass.toShort())
+            buf.putInt(ttlCap)
+            buf.putShort(targetRdata.size.toShort())
+            buf.put(targetRdata)
+            for (answer in kept) {
+                buf.put(answer.ownerWire)
+                buf.putShort(answer.type.toShort())
+                buf.putShort(1) // IN
+                buf.putInt(answer.ttl)
+                buf.putShort(answer.rdata.size.toShort())
+                buf.put(answer.rdata)
+            }
+        }
+        putEdnsOpt(buf, edns)
+        return buf.array()
+    }
+
+    /** Answer-section CNAME/A/AAAA records of [reply], bounded; malformed input ends the walk. */
+    private fun relayedAnswers(reply: ByteArray): List<RelayedAnswer> {
+        val parsed = parseQuery(reply, 0) ?: return emptyList()
+        val ancount = readShort(reply, 6) and 0xFFFF
+        val out = ArrayList<RelayedAnswer>()
+        var i = parsed.questionEnd
+        repeat(ancount) {
+            if (out.size >= MAX_CHASED_RECORDS) return out
+            val (owner, afterOwner) = readName(reply, i) ?: return out
+            if (afterOwner + 10 > reply.size) return out
+            val type = readShort(reply, afterOwner) and 0xFFFF
+            val ttl = readInt(reply, afterOwner + 4)
+            val rdlen = readShort(reply, afterOwner + 8) and 0xFFFF
+            val rdataStart = afterOwner + 10
+            if (rdataStart + rdlen > reply.size) return out
+            val ownerWire = encodeName(owner)
+            val rdata: ByteArray? = when (type) {
+                5 -> readName(reply, rdataStart)?.first?.let { encodeName(it) }
+                1 -> if (rdlen == 4) reply.copyOfRange(rdataStart, rdataStart + 4) else null
+                28 -> if (rdlen == 16) reply.copyOfRange(rdataStart, rdataStart + 16) else null
+                else -> null
+            }
+            if (ownerWire != null && rdata != null) {
+                out.add(RelayedAnswer(ownerWire, type, ttl.coerceIn(0, MAX_SYNTHETIC_TTL_SECONDS), rdata))
+            }
+            i = rdataStart + rdlen
+        }
+        return out
+    }
+
     /**
      * Plan §8.3 NODATA for a mapped owner name's SVCB (64) / HTTPS (65) query: question
      * echoed, RCODE=0, ANCOUNT=0, one negative-caching SOA in authority whose TTL and

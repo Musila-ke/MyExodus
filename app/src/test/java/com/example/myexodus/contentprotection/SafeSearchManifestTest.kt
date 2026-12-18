@@ -8,13 +8,17 @@ import org.junit.Test
 class SafeSearchManifestTest {
 
     @Test
-    fun v1EntriesMatchThePlanMappingTable() {
+    fun entriesMatchTheManifestContract() {
         val expected = mapOf(
             "www.google.com" to "forcesafesearch.google.com",
             "www.google.co.ke" to "forcesafesearch.google.com",
             "www.bing.com" to "strict.bing.com",
             "edgeservices.bing.com" to "strict.bing.com",
             "duckduckgo.com" to "safe.duckduckgo.com",
+            "yandex.ru" to "familysearch.yandex.ru",
+            "www.yandex.ru" to "familysearch.yandex.ru",
+            "yandex.com" to "familysearch.yandex.ru",
+            "www.yandex.com" to "familysearch.yandex.ru",
             "www.youtube.com" to "restrict.youtube.com",
             "m.youtube.com" to "restrict.youtube.com",
             "youtubei.googleapis.com" to "restrict.youtube.com",
@@ -34,6 +38,9 @@ class SafeSearchManifestTest {
         assertNull(SafeSearchManifest.lookup("www.google.com.evil.net"))
         assertNull(SafeSearchManifest.lookup("m.bing.com"))
         assertNull(SafeSearchManifest.lookup("bing.com"))
+        assertNull(SafeSearchManifest.lookup("images.yandex.com"))
+        assertNull(SafeSearchManifest.lookup("yandex.net"))
+        assertEquals("familysearch.yandex.ru", SafeSearchManifest.lookup("Yandex.COM")?.canonicalTarget)
         assertNull(SafeSearchManifest.lookup(""))
     }
 

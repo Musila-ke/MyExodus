@@ -139,6 +139,15 @@ class DomainIntelRuntime @Inject constructor(
     val enforceableNow: Boolean
         get() = snapshot.let { it != null && it.hasEnabledCategories && it.datasetUsable }
 
+    /**
+     * Content-level plan §8.3 SafeSearch gate: the DNS SafeSearch mapping tier runs only
+     * while the user's explicit Adult content category opt-in is on (FR-01: existing
+     * user-selected categories; no inferred opt-in). Independent of dataset usability — the
+     * mapping manifest needs no dataset.
+     */
+    val safeSearchActive: Boolean
+        get() = snapshot?.isCategoryEnabled(CategoryTaxonomy.ADULT) == true
+
     /** True when a dataset snapshot is published — raw classification is possible. */
     val classificationReady: Boolean
         get() = snapshot?.datasetUsable == true

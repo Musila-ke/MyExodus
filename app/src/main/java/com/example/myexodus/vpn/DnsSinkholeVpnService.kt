@@ -23,6 +23,8 @@ import com.example.myexodus.R
 import com.example.myexodus.blocking.BlockerAccessibilityService
 import com.example.myexodus.blocking.RulesSnapshotPublisher
 import com.example.myexodus.blocking.SnapshotState
+import com.example.myexodus.contentprotection.NetworkSafeSearchController
+import com.example.myexodus.contentprotection.SafeSearchManifest
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.domainintel.DomainIntelRuntime
 import com.example.myexodus.domainintel.enqueueProtectionHeartbeatNow
@@ -83,7 +85,9 @@ import kotlinx.coroutines.launch
  *    device and hit handleDns. A query to a TUN's OWN address is delivered locally
  *    by the kernel and never traverses the TUN — and a local port-53 listener is
  *    EACCES on OEM builds with ip_unprivileged_port_start > 0 (XOS sets 1024).
- *  - UDP/53: blocked qnames answered locally with NXDOMAIN; all other queries forwarded to
+ *  - UDP/53: blocked qnames answered locally with NXDOMAIN; mapped SafeSearch owner names are
+ *    answered with a synthesized CNAME/NODATA while the Adult-category opt-in is on
+ *    (content-level plan §8.3); all other queries forwarded to
  *    upstream resolvers over protect()-ed sockets with network-DNS fallback, bounded retry
  *    and a local SERVFAIL on exhaustion (ADR #318); replies re-addressed and keyed by
  *    transaction id.
@@ -451,6 +455,11 @@ class DnsSinkholeVpnService : VpnService() {
 
     private var dnsQueriesSeen = 0
 
+    /** Content-level plan §8.3: transition latch for the SafeSearch mapping ledger rows. */
+    @Volatile private var safeSearchActiveLatched = false
+    /** §14.1: bounded per-provider-per-process hit latch; provider identifiers only, never qnames. */
+    private val safeSearchHitsSeen = java.util.Collections.synchronizedSet(HashSet<String>())
+
     private var pktLog = 0
     private var firstSegHex = true
 
@@ -524,6 +533,37 @@ class DnsSinkholeVpnService : VpnService() {
             Log.i(TAG, "dns shaped v${ip.version} len=${decision.length} written=${writeTun(out)}")
             return
         }
+        // Content-level plan §8.3 / FR-02: while the user's explicit Adult-category opt-in is
+        // on, exact mapped owner names get a synthesized SafeSearch CNAME/NODATA (the blocklist
+        // above stays authoritative; unmapped names fall through unchanged).
+        val safeSearchActive = domainIntel.safeSearchActive
+        if (safeSearchActive != safeSearchActiveLatched) {
+            safeSearchActiveLatched = safeSearchActive
+            diagnostics?.record(
+                DiagnosticArea.VPN,
+                if (safeSearchActive) "safesearch_on" else "safesearch_off",
+                if (safeSearchActive) "udp53_only" else null,
+            )
+        }
+        // A/AAAA cannot be answered with a bare CNAME (Bionic won't chase it): resolve the
+        // canonical target upstream through the normal pending machinery, then compose.
+        val chaseMapping = NetworkSafeSearchController.chaseMapping(query, safeSearchActive)
+        if (chaseMapping != null) {
+            noteSafeSearchHit(query)
+            // INV-7: qname is user DNS data — outcomes and types only.
+            if (BuildConfig.DEBUG) Log.i(TAG, "safesearch chase qtype=${query.qtype} v${ip.version}")
+            startSafeSearchChase(ip, udp, packet, query, chaseMapping.canonicalTarget)
+            return
+        }
+        val safeAnswer = NetworkSafeSearchController.answer(query, packet, udp.payloadOffset, safeSearchActive)
+        if (safeAnswer != null) {
+            val out = VpnPacket.buildUdpPacket(ip.dst, ip.src, udp.dstPort, udp.srcPort, safeAnswer)
+            val written = writeTun(out)
+            noteSafeSearchHit(query)
+            // INV-7: qname is user DNS data — outcomes and types only.
+            if (BuildConfig.DEBUG) Log.i(TAG, "safesearch qtype=${query.qtype} v${ip.version} written=$written")
+            return
+        }
         // Domain-intel §4.7 step 5: only NO_MATCH is classified, and the lookup (SQLite)
         // runs on the runtime's bounded executor — never on this TUN pump thread. With no
         // enforceable category the path below is byte-for-byte the pre-feature behaviour.
@@ -561,6 +601,21 @@ class DnsSinkholeVpnService : VpnService() {
         startPending(ip, udp, packet, query)
     }
 
+    /**
+     * §14.1: one ledger row per provider mapping + response type per process (bounded); the
+     * finite manifest provider identifier is recorded, never the queried hostname.
+     */
+    private fun noteSafeSearchHit(query: DnsMessages.Query) {
+        val provider = SafeSearchManifest.lookup(query.qname)?.provider ?: return
+        val kind = when (query.qtype) {
+            NetworkSafeSearchController.QTYPE_SVCB, NetworkSafeSearchController.QTYPE_HTTPS -> "nodata"
+            else -> "cname"
+        }
+        if (safeSearchHitsSeen.add("${provider}_$kind")) {
+            diagnostics?.record(DiagnosticArea.VPN, "safesearch_hit", "${provider}_${kind}_udp53")
+        }
+    }
+
     /** Owner-directed 2026-12-11: the browser's bare NXDOMAIN page explained nothing. The
      *  accessibility host shows the category block card when a discovered browser is the
      *  foreground app; unbound (Basic mode) or a non-browser foreground stays silent. */
@@ -588,6 +643,42 @@ class DnsSinkholeVpnService : VpnService() {
             // Offset-0 copy: the receive path rebuilds responses from queryBytes alone.
             query = query.copy(questionEnd = query.questionEnd - udp.payloadOffset),
             servFailBytes = DnsMessages.buildServFail(query, packet, udp.payloadOffset),
+        )
+        pendingDns[key] = pending
+        sendPending(pending, key)
+    }
+
+    /**
+     * Plan §8.3: query the canonical SafeSearch target upstream through the same pending/retry
+     * machinery under a fresh transaction id; the answer is composed onto the client's query
+     * in [dnsReceiveLoop]. Exhaustion answers SERVFAIL for the original query.
+     */
+    private fun startSafeSearchChase(
+        ip: VpnPacket.IpHeader,
+        udp: VpnPacket.UdpHeader,
+        packet: ByteArray,
+        query: DnsMessages.Query,
+        target: String,
+    ) {
+        var chaseId: Int
+        var key: String
+        var tries = 0
+        do {
+            chaseId = java.util.concurrent.ThreadLocalRandom.current().nextInt(0x10000)
+            key = "${ip.version}:$chaseId"
+        } while (pendingDns.containsKey(key) && ++tries < 64)
+        if (pendingDns.containsKey(key)) return // client retries
+        val chaseBytes = DnsMessages.buildQuery(target, chaseId, query.qtype)
+        val chaseQuery = DnsMessages.parseQuery(chaseBytes, 0) ?: return
+        val pending = PendingDns(
+            deviceIp = ip.src,
+            devicePort = udp.srcPort,
+            dnsIp = ip.dst,
+            isV6 = ip.isV6,
+            queryBytes = chaseBytes,
+            query = chaseQuery,
+            servFailBytes = DnsMessages.buildServFail(query, packet, udp.payloadOffset),
+            chase = SafeSearchChase(query, packet, udp.payloadOffset, target),
         )
         pendingDns[key] = pending
         sendPending(pending, key)
@@ -734,6 +825,19 @@ class DnsSinkholeVpnService : VpnService() {
                 if (if (isV6) upstreamDown6 else upstreamDown4) {
                     val nowMs = SystemClock.elapsedRealtime()
                     if (isV6) recoveryHold6.onAnswer(nowMs) else recoveryHold4.onAnswer(nowMs)
+                }
+                val chase = pending.chase
+                if (chase != null) {
+                    // Plan §8.3: compose the client's reply from the real upstream answer for
+                    // the canonical target; none of the client-query observation below applies.
+                    val reply = DnsMessages.buildSafeSearchChase(
+                        chase.query, chase.packet, chase.offset, chase.target, payload,
+                    )
+                    writeTun(VpnPacket.buildUdpPacket(pending.dnsIp, pending.deviceIp, 53, pending.devicePort, reply))
+                    if (BuildConfig.DEBUG) {
+                        Log.i(TAG, "safesearch chase answered qtype=${chase.query.qtype} rcode=${DnsMessages.rcode(payload, 0)}")
+                    }
+                    continue
                 }
                 engine.onDnsResponse(payload, payload.size) // §6.2: observe the real answer first
                 if (domainIntel.enforceableNow) {
@@ -1349,6 +1453,14 @@ class DnsSinkholeVpnService : VpnService() {
         override fun reset() = Unit
     }
 
+    /** Plan §8.3 SafeSearch chase context: the client query this upstream answer composes onto. */
+    private class SafeSearchChase(
+        val query: DnsMessages.Query,
+        val packet: ByteArray,
+        val offset: Int,
+        val target: String,
+    )
+
     private class PendingDns(
         val deviceIp: ByteArray,
         val devicePort: Int,
@@ -1358,6 +1470,8 @@ class DnsSinkholeVpnService : VpnService() {
         /** Parsed question, offsets relative to [queryBytes] (message at 0). */
         val query: DnsMessages.Query,
         val servFailBytes: ByteArray,
+        /** Non-null when this pending entry is a SafeSearch target chase. */
+        val chase: SafeSearchChase? = null,
     ) {
         /** Sends so far; the retry watchdog increments before each re-send. */
         @Volatile var attempts = 1

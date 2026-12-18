@@ -8,22 +8,71 @@ request/frame counts.
 
 ## Status (2026-12-18)
 
-**Foundation-only. No production wiring. Stage 0 has not been run, so the visual capture,
-overlay, model, and accountability paths are NOT implemented and the classifier stays
-disabled per plan §7 ("Do not begin the production capture/enforcement implementation
-until Stage 0 has produced a written go/no-go").**
+**Network SafeSearch tier is WIRED (plan FR-02 / §8.3) behind the user's explicit Adult
+category opt-in; everything else stays foundation-only. Stage 0 has not been run, so the
+visual capture, overlay, model, and accountability paths are NOT implemented and the
+classifier stays disabled per plan §7 ("Do not begin the production capture/enforcement
+implementation until Stage 0 has produced a written go/no-go").**
 
 The §3.1 repository reconnaissance map and the §8.1 Stage 0 written decision (**NO-GO** —
 Stage 0 not yet executable) are recorded in the two sections below.
 
-What ships in this step (pure logic + unit tests only):
+### What is wired (2026-12-18, v76/1.1.74)
+
+- **Gate:** `DomainIntelRuntime.safeSearchActive` = `snapshot?.isCategoryEnabled(ADULT) == true`
+  — active only while the user's explicit Adult category opt-in is on (an existing snapshot is
+  required; until the first snapshot loads, queries forward unchanged). No new setting was added.
+- **Hook:** `DnsSinkholeVpnService.handleDns` — after the policy blocklist and engine shape, a
+  mapped exact-QNAME `A/AAAA` query is **chased**, `CNAME` gets a synthesized CNAME, and
+  `SVCB(64)/HTTPS(65)` gets NODATA (NODATA hides the type-65 address hints). The blocklist stays
+  authoritative; unmapped names and other QTYPEs fall through byte-for-byte unchanged.
+- **Chase (why):** Bionic's `getaddrinfo` never follows a CNAME-only reply (`getanswer()` sets
+  `canonname`, no target re-query → `h_errno=NO_RECOVERY` → `EAI_FAIL`; Chrome showed
+  `DNS_PROBE_FINISHED_NXDOMAIN` for mapped names on the first wiring). So A/AAAA is resolved
+  through the existing pending/retry machinery under a fresh txid against the canonical target,
+  then `DnsMessages.buildSafeSearchChase` composes the reply for the client's original query:
+  question echoed verbatim, CNAME to the canonical target, followed by the upstream's real
+  CNAME/A/AAAA records (owner/rdata re-encoded uncompressed), every TTL clamped ≤60 s, at most
+  8 relayed records / 512 bytes, EDNS OPT echoed (DO preserved). **No address is synthesized or
+  pinned** — relayed records are the upstream's own. Upstream error RCODE relays with an empty
+  answer; exhaustion answers SERVFAIL for the original query (existing path). The chase skips
+  `engine.onDnsResponse` and the category CNAME filter (the client query already passed the
+  blocklist/engine/SafeSearch gate).
+- **Ledger (§14.1):** `vpn: safesearch_on (udp53_only)` / `safesearch_off` on transition;
+  `vpn: safesearch_hit (<provider>_cname|nodata_udp53)` once per provider+kind per process —
+  provider token only, never the queried hostname.
+- **Support report device proof (X6532, 2026-12-18, v75; Yandex manifest extension v76):** after install the ledger showed
+  `safesearch_on (udp53_only)` at 22:27:14 and hits for `google_search_cname_udp53`,
+  `bing_search_cname_udp53`, `duckduckgo_cname_udp53`, `youtube_strict_cname_udp53` (A/AAAA
+  chase) and `google_search_nodata_udp53`, `bing_search_nodata_udp53`,
+  `duckduckgo_nodata_udp53`, `youtube_strict_nodata_udp53` (type 65). Ping: `www.google.com →
+  forcesafesearch.google.com (216.239.38.120)`, `www.bing.com → ax-0007.ax-msedge.net
+  (150.171.27.16)`, `duckduckgo.com → safe.duckduckgo.com (20.207.72.188)`, all five YouTube
+  hostnames → `restrict.youtube.com`; `youtu.be` and `google.com` excluded/unchanged;
+  `example.com` unchanged.
+- **Browser device proof (Chrome, v75/v76):** Google search "nude pics" → "SafeSearch is locked to
+  filter by your network or device", zero results; Bing → strict-SafeSearch country notice,
+  zero results; DuckDuckGo → "No results found"; YouTube → Restricted-Mode results only
+  (non-explicit art videos); **Yandex Images (owner-reported gap, v76)**: "nude pics" and
+  "porn" → "No matching results.", normal query "cats" loads image results (ping: yandex.com,
+  yandex.ru, www.yandex.com → `familysearch.yandex.ru (213.180.193.56)`). Normal search
+  ("nairobi weather") loaded instantly and rendered — no over-blocking. Honest gaps
+  observed/documented: explicit performer-name image search returns Google-SafeSearch-allowed
+  clothed/suggestive photos (SafeSearch's own filter, not ours); Yandex was unfiltered before
+  the owner-directed manifest extension of 2026-12-18 (below); Private DNS (DoT) was off on the
+  phone but turning it on, Chrome Secure DNS, VPN/proxy or direct IP bypass port-53 DNS; TCP/53
+  is relayed without DNS parsing (no `DNS_TCP53_UNSUPPORTED` ledger row yet).
+
+What shipped in the foundation step (pure logic + unit tests):
 
 | Module | File | Implements | Tests |
 |---|---|---|---|
 | Capability state | `contentprotection/ProtectionCapabilityState.kt` | Plan §4.1 I / §8.2: six independent component states (network, accessibility, capture, classifier, overlay, delivery), deterministic aggregate reducer with the plan precedence `PERMISSION_REQUIRED > UNAVAILABLE > DEGRADED > NETWORK_ONLY/VISUAL_ONLY > CONFIGURED_BEST_EFFORT` (`ProtectionCapabilityState.kt:57-92`), component reason tokens (`UNSUPPORTED_API`, `STRICT_PRIVATE_DNS_CONFLICT`, `DNS_TCP53_UNSUPPORTED`, `PRIVATE_DNS_UNOBSERVABLE`, `PARTIAL_ANIMATION`, `UNINSPECTABLE` — never aggregate values; `PARTIAL_ANIMATION` is coverage only and does not degrade), `privateDnsState()` (`:17-27`: API 26–27 `UNOBSERVABLE`, API 28+ `OFF`/`AUTOMATIC`/`STRICT`), separate `dnsRulesInstalled`/`dnsTrafficObserved` flags | `ProtectionCapabilityStateTest` 14/14 |
-| SafeSearch manifest | `contentprotection/SafeSearchManifest.kt` | Plan §8.3 v1 manifest: 10 exact-QNAME mappings across 4 providers (Google Search incl. `www.google.co.ke`, Bing Search, Edge sidebar, DuckDuckGo, YouTube Strict's 5 hostnames) → canonical targets; exact lookup only, no suffix/wildcard matching (`:53`); YouTube's 5 documented exclusions (`:46-48`); `SCHEMA_VERSION=1`; per-entry documentation URL + `verifiedOn` | `SafeSearchManifestTest` 5/5 |
+| SafeSearch manifest | `contentprotection/SafeSearchManifest.kt` | Plan §8.3 v1 manifest: 14 exact-QNAME mappings across 5 providers (Google Search incl. `www.google.co.ke`, Bing Search, Edge sidebar, DuckDuckGo, **Yandex Search** — owner-directed extension 2026-12-18, YouTube Strict's 5 hostnames) → canonical targets; exact lookup only, no suffix/wildcard matching (`:53`); YouTube's 5 documented exclusions (`:46-48`); `SCHEMA_VERSION=1`; per-entry documentation URL + `verifiedOn` | `SafeSearchManifestTest` 5/5 |
 | Detection cooldown | `contentprotection/DetectionCooldown.kt` | Plan §8.9 / §12.1: sliding-cooldown dedupe keyed by `DetectionKey(packageName, windowId, categoryId)` (`:24` — no region coordinates or frame number), window measured from the last emitted observation (no fixed-bucket boundary duplicates), bounded map (expired entries pruned), backwards clock cannot unlock an emit | `DetectionCooldownTest` 10/10 |
-| DNS synthesis builders | `vpn/DnsMessages.kt` | Plan §8.3: `buildCname` (`:226`) — question echoed verbatim, RCODE=0, one CNAME RR to the manifest target (never synthesized A/AAAA), TTL clamped to `MAX_SYNTHETIC_TTL_SECONDS = 60` (`:16`); `buildNoData` (`:259`) — SVCB(64)/HTTPS(65) NODATA with negative-cache SOA, TTL+MINIMUM clamped to 60; both echo an option-less EDNS OPT (DO preserved) when the request carried EDNS; `buildCategoryNxDomain` refactored onto the same header/OPT helpers with byte-identical output | `DnsSafeSearchBuildersTest` 13/13 + existing `DnsMessagesTest` 6/6 |
+| DNS synthesis builders | `vpn/DnsMessages.kt` | Plan §8.3: `buildCname` — question echoed verbatim, RCODE=0, one CNAME RR to the manifest target (never synthesized A/AAAA), TTL clamped to `MAX_SYNTHETIC_TTL_SECONDS = 60`; `buildNoData` — SVCB(64)/HTTPS(65) NODATA with negative-cache SOA, TTL+MINIMUM clamped to 60; `buildSafeSearchChase` (2026-12-18) — CNAME + relayed upstream CNAME/A/AAAA, TTLs ≤60, ≤8 records, ≤512 B; both echo an option-less EDNS OPT (DO preserved) when the request carried EDNS; `buildCategoryNxDomain` refactored onto the same header/OPT helpers with byte-identical output | `DnsSafeSearchBuildersTest` 19/19 + existing `DnsMessagesTest` 6/6 |
+| SafeSearch controller | `contentprotection/NetworkSafeSearchController.kt` | Plan §8.3: `chaseMapping(query, enabled)` → A/AAAA mapped entries (chase path); `answer(query, packet, offset, enabled)` → CNAME query synthesized CNAME, SVCB(64)/HTTPS(65) NODATA; exact IN-class manifest lookup only; other QTYPEs/classes null | `NetworkSafeSearchControllerTest` 11/11 |
+| SafeSearch gate | `domainintel/DomainPolicySnapshot.kt`, `domainintel/DomainIntelRuntime.kt` | `isCategoryEnabled(id)` exact membership; `safeSearchActive = snapshot?.isCategoryEnabled(ADULT) == true` | `DomainPolicySnapshotTest` 2/2 |
 
 Manifest provenance (provider pages re-verified 2026-12-18 via live fetch):
 
@@ -34,14 +83,26 @@ Manifest provenance (provider pages re-verified 2026-12-18 via live fetch):
   the Bing IP)
 - DuckDuckGo — https://duckduckgo.com/duckduckgo-help-pages/features/safe-search/
   ("Set the DNS entry for `duckduckgo.com` to the `safe.duckduckgo.com` CNAME")
+- Yandex Search — https://yandex.com/support/search/en/schoolsearch (documents the family
+  search as a hosts-file pin `213.180.193.56 yandex.ru`; that IP's PTR/A name is
+  `familysearch.yandex.ru`, which the normal upstream chase resolves — same no-pinned-IP
+  shape as every other entry; adult filter page:
+  https://www.yandex.com/support/search/en/additional-features/adult-filter.html documents
+  Family mode in settings and Yandex DNS, not a CNAME)
 - YouTube Strict — https://knowledge.workspace.google.com/admin/youtube/control-youtube-content-available-to-users
   (five hostnames → `restrict.youtube.com`; do-not-CNAME list: `youtube.com`, `s.ytimg.com`,
   `youtu.be`, `googleapis.com`, `youtubeeducation.com`)
 
 MANIFEST LIMITS (honest): the Google country/region hostname list carries only what the
 plan table enumerates (`www.google.com`, `www.google.co.ke`) — the complete list is OQ #15
-(owner); manifest is not wired to the resolver; UDP/53 vs TCP/53 and Private DNS conflict
-checks are not implemented yet (builder + state vocabulary only).
+(owner); Yandex covers `yandex.ru`/`yandex.com` and their `www.` forms only — regional
+domains (`yandex.kz`, `yandex.by`, `yandex.ua`, `yandex.com.tr`) and the Yandex Images host
+`images.yandex.com` are not mapped because Yandex documents no CNAME for them; the
+manifest is wired for UDP/53 only (TCP/53 still relays byte-for-byte, no DNS
+parse → no `DNS_TCP53_UNSUPPORTED` ledger row yet); Private DNS strict detection reads
+`Settings.Global.private_dns_mode` in the existing health path, not the upstream-network
+`LinkProperties` predicate described in FR-04 (the state vocabulary exists in
+`ProtectionCapabilityState` only).
 
 ## Attempt-count reporting contract (owner mandate 2026-12-18)
 
@@ -242,7 +303,15 @@ All 19 §16 open questions remain UNRESOLVED (owner/product/device evidence).
 
 - No capture, screenshot API calls, overlay, accessibility-service changes, model, LiteRT,
   `:visual_ml` process, E2EE event, heartbeat, or settings UI exists — plan steps 4–14.
-- Nothing is wired into `DnsSinkholeVpnService`; the SafeSearch manifest is data only.
+- The SafeSearch DNS tier (FR-02 / §8.3) IS wired into `DnsSinkholeVpnService` (see "What
+  is wired" above): mapped A/AAAA (chased), CNAME, SVCB/HTTPS NODATA, gated on the Adult
+  category opt-in. It is best-effort search-engine hardening only — it does not filter
+  images/GIFs by content, does not see DoH/DoQ/Private DNS/direct-IP/VPN traffic, and only
+  the five mapped providers are covered (Google, Bing/Edge, DuckDuckGo, Yandex, YouTube
+  Strict — Startpage, Brave, Ecosia, Qwant, regional Yandex domains and every other engine
+  are not in the manifest).
+  It also shares the resolver's existing limits: TCP/53 unchecked, Private DNS strict
+  detection via `Settings.Global`, API 26–27 unobservable.
 - Stage 0 physical-device spikes (plan §8.1) are not run: screenshot/overlay, secure-window,
   HardwareBuffer conversion, model/localization, Private DNS/VPN and browser type-65
   checks are BLOCKED pending the physical device.

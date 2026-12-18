@@ -26,6 +26,10 @@ object SafeSearchManifest {
     private const val DUCKDUCKGO_DOC = "https://duckduckgo.com/duckduckgo-help-pages/features/safe-search/"
     private const val YOUTUBE_DOC =
         "https://knowledge.workspace.google.com/admin/youtube/control-youtube-content-available-to-users"
+    // Yandex documents family search as a hosts-file pin to its family-search IP 213.180.193.56
+    // for yandex.ru; that IP's PTR/A name is familysearch.yandex.ru, which the normal upstream
+    // path resolves — the same no-pinned-IP shape as every other manifest entry.
+    private const val YANDEX_DOC = "https://yandex.com/support/search/en/schoolsearch"
     private const val VERIFIED_ON = "2026-12-18"
 
     /** Google country/region list is explicit and versioned; the full list awaits OQ #15. */
@@ -35,6 +39,10 @@ object SafeSearchManifest {
         SafeSearchMapping("bing_search", "www.bing.com", "strict.bing.com", MappingAction.CNAME, BING_DOC, VERIFIED_ON),
         SafeSearchMapping("edge_sidebar", "edgeservices.bing.com", "strict.bing.com", MappingAction.CNAME, BING_DOC, VERIFIED_ON),
         SafeSearchMapping("duckduckgo", "duckduckgo.com", "safe.duckduckgo.com", MappingAction.CNAME, DUCKDUCKGO_DOC, VERIFIED_ON),
+        SafeSearchMapping("yandex_search", "yandex.ru", "familysearch.yandex.ru", MappingAction.CNAME, YANDEX_DOC, VERIFIED_ON),
+        SafeSearchMapping("yandex_search", "www.yandex.ru", "familysearch.yandex.ru", MappingAction.CNAME, YANDEX_DOC, VERIFIED_ON),
+        SafeSearchMapping("yandex_search", "yandex.com", "familysearch.yandex.ru", MappingAction.CNAME, YANDEX_DOC, VERIFIED_ON),
+        SafeSearchMapping("yandex_search", "www.yandex.com", "familysearch.yandex.ru", MappingAction.CNAME, YANDEX_DOC, VERIFIED_ON),
         SafeSearchMapping("youtube_strict", "www.youtube.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
         SafeSearchMapping("youtube_strict", "m.youtube.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
         SafeSearchMapping("youtube_strict", "youtubei.googleapis.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),

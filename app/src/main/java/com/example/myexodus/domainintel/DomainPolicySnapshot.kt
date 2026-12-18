@@ -20,6 +20,9 @@ class DomainPolicySnapshot(
 
     val enabledCategoryCount: Int = enabled.size
 
+    /** True when the user's explicit opt-in for [categoryId] is enabled (SafeSearch gate). */
+    fun isCategoryEnabled(categoryId: Int): Boolean = categoryId in enabled
+
     /** False when blocking is opted in but no usable dataset is active. */
     val datasetUsable: Boolean = dataset != null
 
