@@ -176,6 +176,79 @@ class DnsSafeSearchBuildersTest {
         assertEquals(opt + 11, reply.size)
     }
 
+    @Test
+    fun buildCname_echoesMixedCaseQuestionVerbatimAndMirrorsNonInClass() {
+        val packet = DnsMessages.buildQuery("WwW.GoOgLe.CoM", 0x1234, 1)
+        val parsed = DnsMessages.parseQuery(packet, 0)!!
+        packet[parsed.questionEnd - 1] = 3 // QCLASS = CH, patched before parsing
+        val query = DnsMessages.parseQuery(packet, 0)!!
+        val reply = DnsMessages.buildCname(query, packet, 0, "forcesafesearch.google.com")
+        assertTrue(
+            packet.copyOfRange(12, query.questionEnd).contentEquals(reply.copyOfRange(12, query.questionEnd)),
+        )
+        assertEquals(3, readShortAt(reply, query.questionEnd + 4)) // RR class mirrors query class
+    }
+
+    @Test
+    fun buildCname_acceptsMaxWireNameAndRejectsOneCharMore() {
+        val packet = DnsMessages.buildQuery("www.google.com", 5)
+        val query = DnsMessages.parseQuery(packet, 0)!!
+        val max = "${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}"
+        assertEquals(253, max.length)
+        val reply = DnsMessages.buildCname(query, packet, 0, max)
+        val rdlen = readShortAt(reply, query.questionEnd + 10)
+        assertEquals(255, rdlen)
+        val (name, next) = DnsMessages.readName(reply, query.questionEnd + 12)!!
+        assertEquals(max, name)
+        assertEquals(reply.size, next)
+        val rejected = try {
+            DnsMessages.buildCname(query, packet, 0, max + "e")
+            false
+        } catch (e: IllegalArgumentException) {
+            true
+        }
+        assertTrue(rejected)
+    }
+
+    @Test
+    fun buildNoData_toleratesBrokenAdditionalSectionWithoutEchoingOpt() {
+        val packet = DnsMessages.buildQuery("www.youtube.com", 8, 65)
+        packet[10] = 0
+        packet[11] = 1 // ARCOUNT=1 with no additional bytes
+        val query = DnsMessages.parseQuery(packet, 0)!!
+        val reply = DnsMessages.buildNoData(query, packet, 0)
+        assertEquals(0, readShortAt(reply, 10)) // no OPT fabricated
+        assertEquals(query.questionEnd + 12 + 22, reply.size)
+    }
+
+    @Test
+    fun buildCname_findsOptAfterANonOptAdditionalRecord() {
+        val base = DnsMessages.buildQuery("www.google.com", 10, 1)
+        val buf = ByteBuffer.allocate(base.size + 15 + 11)
+        buf.put(base, 0, base.size)
+        buf.putShort(10, 2) // ARCOUNT = 2: a plain A RR, then OPT
+        buf.put(0) // root owner
+        buf.putShort(1) // TYPE A
+        buf.putShort(1) // CLASS IN
+        buf.putInt(0) // TTL
+        buf.putShort(4) // RDLENGTH
+        buf.putInt(0x01020304)
+        buf.put(0) // OPT root name
+        buf.putShort(41)
+        buf.putShort(1232)
+        buf.putInt(0x8000) // DO
+        buf.putShort(0)
+        val packet = buf.array()
+        val query = DnsMessages.parseQuery(packet, 0)!!
+        val reply = DnsMessages.buildCname(query, packet, 0, "forcesafesearch.google.com")
+        assertEquals(1, readShortAt(reply, 10))
+        val rdlen = readShortAt(reply, query.questionEnd + 10)
+        val opt = query.questionEnd + 12 + rdlen
+        assertEquals(41, readShortAt(reply, opt + 1))
+        assertEquals(0x8000, readIntAt(reply, opt + 5))
+        assertEquals(opt + 11, reply.size)
+    }
+
     /** Appends an option-less OPT with ARCOUNT=1 to a plain query. */
     private fun withEdns(base: ByteArray, doBit: Boolean): ByteArray {
         val buf = ByteBuffer.allocate(base.size + 11)

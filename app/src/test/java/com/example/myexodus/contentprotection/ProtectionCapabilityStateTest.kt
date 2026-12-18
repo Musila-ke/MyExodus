@@ -177,6 +177,32 @@ class ProtectionCapabilityStateTest {
     }
 
     @Test
+    fun reasonsWithoutDegradedStateDoNotChangeTheAggregate() {
+        assertEquals(
+            AggregateStatus.NETWORK_ONLY,
+            snapshot(
+                network = ComponentStatus(ComponentState.OPERATIONAL, setOf(ProtectionReason.STRICT_PRIVATE_DNS_CONFLICT)),
+            ).aggregate,
+        )
+    }
+
+    @Test
+    fun deliveryPermissionRequiredSurfacesAsPermissionRequired() {
+        val on = ComponentStatus(ComponentState.OPERATIONAL)
+        assertEquals(
+            AggregateStatus.PERMISSION_REQUIRED,
+            snapshot(
+                network = on,
+                accessibility = on,
+                capture = on,
+                classifier = on,
+                overlay = on,
+                delivery = ComponentStatus(ComponentState.PERMISSION_REQUIRED),
+            ).aggregate,
+        )
+    }
+
+    @Test
     fun reducerIsDeterministic() {
         val on = ComponentStatus(ComponentState.OPERATIONAL)
         val s = snapshot(network = on, accessibility = on, capture = on, classifier = on, overlay = on)

@@ -1,5 +1,6 @@
 package com.example.myexodus.contentprotection
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +53,33 @@ class DetectionCooldownTest {
     fun backwardsClockCannotUnlockAnEarlierEmit() {
         assertTrue(cooldown.shouldEmit(key, 50_000L))
         assertFalse(cooldown.shouldEmit(key, 10_000L))
+    }
+
+    @Test
+    fun manyDistinctKeysDoNotDisturbAnActiveWindow() {
+        assertTrue(cooldown.shouldEmit(key, 0L))
+        for (i in 1..1_000) {
+            assertTrue(cooldown.shouldEmit(DetectionKey("pkg.$i", i, "adult"), 10_000L))
+        }
+        assertFalse(cooldown.shouldEmit(key, 29_999L))
+        assertTrue(cooldown.shouldEmit(key, 30_000L))
+    }
+
+    @Test
+    fun expiredEntriesArePrunedSoTheMapStaysBounded() {
+        val field = DetectionCooldown::class.java.getDeclaredField("lastEmitByKey")
+        field.isAccessible = true
+        fun size() = (field.get(cooldown) as Map<*, *>).size
+
+        assertTrue(cooldown.shouldEmit(key, 0L))
+        for (i in 1..1_000) {
+            assertTrue(cooldown.shouldEmit(DetectionKey("pkg.$i", i, "adult"), 1L))
+        }
+        assertEquals(1_001, size())
+        assertTrue(cooldown.shouldEmit(key, 30_000L)) // own entry expired and re-added, no growth
+        assertEquals(1_001, size())
+        assertTrue(cooldown.shouldEmit(key, 60_000L)) // every earlier entry has now expired
+        assertEquals(1, size())
     }
 
     @Test(expected = IllegalArgumentException::class)
