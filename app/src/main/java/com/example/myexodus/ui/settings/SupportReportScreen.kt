@@ -1,5 +1,7 @@
 package com.example.myexodus.ui.settings
 
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,9 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.example.myexodus.R
 import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import com.example.myexodus.ui.BackRow
+import java.io.File
 
 /**
  * Task #14: the support report. The user previews exactly what the app recorded about its own
@@ -52,12 +56,11 @@ internal fun SupportReportScreen(onBack: () -> Unit, modifier: Modifier = Modifi
                 // sits above the preview — never below a scroll the user must walk through.
                 Button(
                     onClick = {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, report)
-                        }
                         context.startActivity(
-                            Intent.createChooser(send, shareLabel),
+                            Intent.createChooser(
+                                supportReportShareIntent(context, report),
+                                shareLabel,
+                            ),
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -82,6 +85,32 @@ internal fun SupportReportScreen(onBack: () -> Unit, modifier: Modifier = Modifi
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+        }
+    }
+}
+
+/**
+ * The report travels as a .txt attachment: receiving apps cut a long EXTRA_TEXT body at
+ * 20,000 characters (owner report 2026-12-19, measured exactly at 20,000). Falls back to the
+ * text extra only when the cache file cannot be written.
+ */
+internal fun supportReportShareIntent(context: Context, report: String): Intent {
+    val file = File(
+        File(context.cacheDir, "support-reports").apply { mkdirs() },
+        "myexodus-support-report.txt",
+    )
+    val uri = runCatching {
+        file.writeText(report)
+        FileProvider.getUriForFile(context, "${context.packageName}.support", file)
+    }.getOrNull()
+    return Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        if (uri != null) {
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, "MyExodus support report", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } else {
+            putExtra(Intent.EXTRA_TEXT, report)
         }
     }
 }

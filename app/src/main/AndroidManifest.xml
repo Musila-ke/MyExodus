@@ -124,6 +124,18 @@
             android:authorities="${applicationId}.androidx-startup"
             tools:node="remove" />
 
+        <!-- Support report share: the report travels as a .txt attachment because receiving
+            apps cut a long EXTRA_TEXT body at 20,000 chars (owner report 2026-12-19). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.support"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/support_report_paths" />
+        </provider>
+
         <!-- ADR #321: WorkManager's long-running update-transfer worker runs this service
             in the foreground; API 34+ requires the declared dataSync type. -->
         <service
