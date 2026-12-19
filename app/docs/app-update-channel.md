@@ -39,10 +39,41 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-18):** `policy-000048` (sequence 48, OFFER 76/1.1.74, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v76` is the matching APK; publisher state
-`{highestPolicySequence: 48, highestVersionCode: 76}`. Dated publication records appear inline
+**Current head (2026-12-19):** `policy-000049` (sequence 49, OFFER 77/1.1.75, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v77` is the matching APK; publisher state
+`{highestPolicySequence: 49, highestVersionCode: 77}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-19 (v77/1.1.75).** Carries the category-report notification fix
+(owner report 2026-12-19): the digest and sharing-update wakes now carry the routing `pairId`
+(`functions/category-inbox-logic.js`), the app names the partner from the local pairing label
+in the unlocked digest copy (lockscreen copy stays generic) and both taps open that pair's
+reports page. Backend deployed the same day: `categoryNotifyTrigger` + `categoryNotifySweep`
+updated on myexodus-53804. Release notes "v77 (1.1.75): the category report notification now
+names the partner who shared it and opens their reports page when tapped." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 77 / versionName 1.1.75,
+APK 53,446,865 bytes, SHA-256
+`1ae44d088eab142d1883a42ba056e88decd96dd605ab2c3059107afd70da83f8`, dexdump
+`UPDATE_RELEASE_REPOSITORY` value `Musila-ke/MyExodus-Releases` present in classes4.dex, signed
+by the release identity (certificate SHA-256 `8f881880…854b`). Gates before publish: JVM suite
+323 classes / 3,117 tests / 0 failures / 0 errors / 0 skipped; functions unit suite 302/302;
+category-inbox Firestore emulator suite 34/34; `:app:lintDebug` alone "No issues found.";
+Opengrep 7 rules / 630 files / 0 findings; Gitleaks history 293 commits (23.19 MB) + worktree
+(20.08 MB) 0 leaks; Trivy app lockfile 46 HIGH/CRITICAL (42H/4C, baseline-identical), functions
+0; `UpdatePolicyTest` 27/27 after signing. `artifact-v77` published as an immutable prerelease
+(`app-release.apk`, 53,446,865 B); `policy-000049` published as latest with
+`update-manifest.json` (1,058 B, SHA-256
+`44b184094ba02f05fa358e3a20ae4a5511f5eb3c0066e544a1e960b5630cdc42`, payload `policySequence`
+49, cohort salt `8b4210e806ed4bcbf7c60d9a69cd5efa`, rollout 100) plus the four
+`dataset-*.json` assets byte-identical to `policy-000048`'s (`fd6ae602…`, `970202a4…`,
+`2ab95006…`, `f30b5479…`). Verified anonymously: `/releases/latest` redirects to
+`policy-000049`; the live manifest hashes to `44b18409…` and decodes to sequence 49, OFFER
+77/1.1.75 at rollout 100 with the signed notes; the anonymous APK download is 53,446,865 bytes
+with SHA-256 `1ae44d08…`; all four dataset assets match byte-for-byte. **X6532 device leg
+BLOCKED:** the handset was not attached during this session (`adb devices` showed
+`192.168.0.106:5555 offline`), so neither the `install -r` nor the in-app update leg ran; the
+phone last ran v76/1.1.74. The wake fix takes effect for FCM wakes only once the recipient's
+app is on v77 (older builds ignore the added `pairId` key and keep the generic copy).
 
 **Publication record, 2026-12-18 (v76/1.1.74).** Carries the SafeSearch DNS tier (content-level
 plan FR-02 / §8.3; ADR #340): mapped A/AAAA queries are chased through the resolver (CNAME +

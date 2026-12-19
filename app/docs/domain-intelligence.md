@@ -208,8 +208,8 @@ updates since the owner directive 2026-12-12 — taxonomy ids and the routing pa
 never names/counts/subject names; the app renders the category label locally, including on
 the lock screen by explicit owner override). Owner report 2026-12-19: both wakes carry the
 routing `pairId` so the tap opens that pair's reports page and the unlocked digest copy names
-the partner from the local pairing label (lockscreen copy stays generic); backend redeploy
-pending.
+the partner from the local pairing label (lockscreen copy stays generic); backend deployed
+2026-12-19 (`categoryNotifyTrigger`, `categoryNotifySweep`).
 `categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day server retention.
 
 **v71 server changes (deployed 2026-12-15, byte-diffed identical from the GCS source bucket).**
