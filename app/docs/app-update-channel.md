@@ -70,10 +70,20 @@ assets byte-identical to `policy-000050`'s (`fd6ae602…`, `970202a4…`, `2ab95
 `f30b5479…`). Verified anonymously: `/releases/latest` redirects to `policy-000051`; the live
 manifest hashes to `2cbde0aa…` and decodes to sequence 51, OFFER 79/1.1.77 at rollout 100 with
 the signed notes; the anonymous APK download is 53,447,293 bytes with SHA-256
-`ea131a76…59fef`; all four dataset assets match byte-for-byte. **X6532 physical leg BLOCKED
-at publication time:** wireless adb `192.168.0.106:5555` listed offline, reconnect failed
-("No route to host"), ping to the phone 100% loss, no USB device attached — the handset is
-off-Wi-Fi/asleep; retry when reachable. **Emulator release leg PASSED (`UpdaterTest_API34`, API
+`ea131a76…59fef`; all four dataset assets match byte-for-byte. **X6532 physical leg PASSED
+(2026-12-19 late evening, USB adb; the handset was unreachable at publication time — wireless
+adb `192.168.0.106:5555` offline, "No route to host", 100% ping loss, no USB device — and
+reattached over USB):** owner-installed in-app self-update on the handset — `lastUpdateTime`
+2026-12-19 20:48:30, `firstInstallTime` 2026-11-15 17:13:06 preserved, `versionCode 79 /
+versionName 1.1.77`, installed `base.apk` SHA-256 `ea131a76…` = the published artifact;
+post-upgrade dialog "MyExodus is now on version 1.1.77"; Updates pane "You're on version
+1.1.77, the latest version." / "Installed version 1.1.77" / "Last installation succeeded.";
+Support report header `App: 1.1.77 (79) / Device: INFINIX Infinix X6532 · Android 34`; ledger
+chain `update: check_ok (seq:51_OFFER_ver:79)` 20:42:41 → `download_enqueued
+(seq:51_ver:79_bytes:53447293)` 20:42:48 → `download_verified (seq:51_ver:79_bytes:53447293)`
+20:47:34 → `install_committed (seq:51_ver:79)` 20:47:48 → `install_status
+(seq:51_ver:79_0_message_INSTALL_SUCCEEDED:_Session_installed)` 20:48:46; rotation guard
+`accelerometer_rotation=0 user_rotation=0`. **Emulator release leg PASSED (`UpdaterTest_API34`, API
 34, release APK, 2026-12-19):** fresh install of the published APK (the AVD's earlier v46 build
 uninstalled first) → `versionCode 79 / versionName 1.1.77`, installed `base.apk` SHA-256
 `ea131a76…`; app launch enqueued `UpdateCheckWorker` exactly as a device would
