@@ -39,10 +39,50 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-19):** `policy-000050` (sequence 50, OFFER 78/1.1.76, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v78` is the matching APK; publisher state
-`{highestPolicySequence: 50, highestVersionCode: 78}`. Dated publication records appear inline
+**Current head (2026-12-19):** `policy-000051` (sequence 51, OFFER 79/1.1.77, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v79` is the matching APK; publisher state
+`{highestPolicySequence: 51, highestVersionCode: 79}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-19 (v79/1.1.77).** Carries ADR #341 (owner report 2026-12-19,
+day-7 milestone notification only posted at app open because a background evaluation stamped
+the milestone and `MilestoneScheduler.reconcile` cancelled the pending `MILESTONE_ALARM`):
+`MilestoneAlerter.deliverUnclaimedFor(habitIds)` delivers a stamp in the same call chain — wired
+into the partner-sync pass (`AccountabilityModule` lambda over `evaluateDueStreaks()`), the
+widget writer's `refreshStreak()`, and `StreaksViewModel.selectHabit`/`deleteHabit`. Release
+notes "v79 (1.1.77): milestone notifications now appear as soon as the milestone is reached,
+even when the app is in the background." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 79 / versionName 1.1.77,
+APK 53,447,293 bytes, SHA-256
+`ea131a76fc381a9cb3987b05730f0ec11b5269793e00e664e22f6278ed059fef`, `UPDATE_RELEASE_REPOSITORY`
+value `Musila-ke/MyExodus-Releases` present in the classes dex (2 matches), signed by the
+release identity (certificate SHA-256 `8f881880…854b`). Gates before publish: JVM suite 324
+suites / 3,120 tests / 0 failures / 0 errors / 0 skipped; functions unit suite 302/302;
+`:app:lintDebug` alone "No issues found."; Opengrep 0 findings (7 rules / 630 files / 32
+partially analyzed — run on 2.1.0, re-run on 2.2.0 after the tool update, 0 findings); Gitleaks
+history 299 commits (23.23 MB) + worktree (20.10 MB) 0 leaks; Trivy app lockfile 46
+HIGH/CRITICAL (42H/4C, baseline-identical), functions 0; `UpdatePolicyTest` 27/27 after
+signing. `artifact-v79` published as an immutable prerelease (`app-release.apk`, 53,447,293 B);
+`policy-000051` published as latest with `update-manifest.json` (1,066 B, SHA-256
+`2cbde0aa4888bd8832b7ef6b825264ae860186188d88ae38c270d7deadeac950`, payload `policySequence`
+51, cohort salt `b2c6ea6c5cba0398f84e74291d59088f`, rollout 100) plus the four `dataset-*.json`
+assets byte-identical to `policy-000050`'s (`fd6ae602…`, `970202a4…`, `2ab95006…`,
+`f30b5479…`). Verified anonymously: `/releases/latest` redirects to `policy-000051`; the live
+manifest hashes to `2cbde0aa…` and decodes to sequence 51, OFFER 79/1.1.77 at rollout 100 with
+the signed notes; the anonymous APK download is 53,447,293 bytes with SHA-256
+`ea131a76…59fef`; all four dataset assets match byte-for-byte. **X6532 physical leg BLOCKED
+at publication time:** wireless adb `192.168.0.106:5555` listed offline, reconnect failed
+("No route to host"), ping to the phone 100% loss, no USB device attached — the handset is
+off-Wi-Fi/asleep; retry when reachable. **Emulator release leg PASSED (`UpdaterTest_API34`, API
+34, release APK, 2026-12-19):** fresh install of the published APK (the AVD's earlier v46 build
+uninstalled first) → `versionCode 79 / versionName 1.1.77`, installed `base.apk` SHA-256
+`ea131a76…`; app launch enqueued `UpdateCheckWorker` exactly as a device would
+(`enqueueForegroundIfDue`) → WorkManager `UpdateCheckWorker` result SUCCESS 19:50:30.142 EAT →
+ledger `update: check_ok (seq:51_OFFER_ver:79)` 19:50:30.140 EAT (the signed live policy
+decoded and accepted against the shipped key); dataset metadata check
+`domain_intel: dataset_metadata_ok seq_3`; note `domain_intel: artifact_download_failed` — the
+13.5 MB `dataset-v3` artifact download timed out on the emulator's network (the asset itself
+answers 200 from the host; dataset-v3 is unchanged from v78).
 
 **Publication record, 2026-12-19 (v78/1.1.76).** Carries the support-report share fix (owner
 report 2026-12-19): Settings → Support report now shares the report as a `.txt` file attachment
