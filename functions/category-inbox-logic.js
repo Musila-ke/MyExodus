@@ -299,9 +299,15 @@ function visibleDigestCategories(categoriesMap, sharedSet) {
   return visible;
 }
 
-/** Plan §8.14: generic marker + opaque notification id only — no categories, counts or uid. */
-function buildCategoryWakeData(notificationId) {
-  return { v: '1', type: 'PARTNER_CATEGORY_DIGEST', id: notificationId };
+/**
+ * Plan §8.14: generic marker + opaque notification id only — no categories, counts or uid.
+ * Owner report 2026-12-19: the wake also carries the pairing id (routing data, like the DMS
+ * notice) so the app can name the partner and its tap opens that pair's reports page.
+ */
+function buildCategoryWakeData(notificationId, pairId) {
+  const data = { v: '1', type: 'PARTNER_CATEGORY_DIGEST', id: notificationId };
+  if (typeof pairId === 'string' && pairId.length > 0) data.pairId = pairId;
+  return data;
 }
 
 /**
@@ -312,7 +318,7 @@ function buildCategoryWakeData(notificationId) {
  * Owner override 2026-12-12 (AR-07): that label may appear on the lock screen; the generic
  * on/off copy stays as the fallback when the payload carries no specifics.
  */
-function buildSharingWakeData(notificationId, active, scope, categoryIds) {
+function buildSharingWakeData(notificationId, active, scope, categoryIds, pairId) {
   const protection = scope === 'PROTECTION';
   const data = {
     v: '1',
@@ -323,6 +329,8 @@ function buildSharingWakeData(notificationId, active, scope, categoryIds) {
   };
   const ids = (Array.isArray(categoryIds) ? categoryIds : []).filter(Number.isInteger);
   if (!protection && ids.length > 0) data.categoryIds = ids.join(',');
+  // Owner report 2026-12-19: pairing id rides along so the tap opens the right pair's page.
+  if (typeof pairId === 'string' && pairId.length > 0) data.pairId = pairId;
   return data;
 }
 

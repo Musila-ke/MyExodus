@@ -685,12 +685,19 @@ object PartnerNotifications {
         )
     }
 
-    /** Plan §8.14: the category-digest wake renders the fixed generic copy — no category
-     *  name, count, or person anywhere in the notification (the public lockscreen version is
-     *  the same copy by construction). The stable per-digest tag makes an FCM retry replace
-     *  this entry instead of stacking a duplicate report. The tap opens the reports page,
-     *  which fetches the server-authoritative digest over the authenticated callable. */
-    fun notifyCategoryReport(context: Context, notificationId: String) =
+    /** Plan §8.14: the category-digest wake renders generic copy — no category name or count
+     *  anywhere in the notification. Owner report 2026-12-19: the unlocked copy names the
+     *  partner when this phone has a local label (D16 pattern) and the tap routes to that
+     *  pair's reports page; the lockscreen public version stays generic by construction.
+     *  The stable per-digest tag makes an FCM retry replace this entry instead of stacking
+     *  a duplicate report. The tap opens the reports page, which fetches the
+     *  server-authoritative digest over the authenticated callable. */
+    fun notifyCategoryReport(
+        context: Context,
+        notificationId: String,
+        pairId: String? = null,
+        partnerName: String? = null,
+    ) =
         post(
             context,
             CHANNEL_ACCOUNTABILITY_EVENTS,
@@ -699,8 +706,12 @@ object PartnerNotifications {
             NOTIF_CATEGORY_REPORT,
             R.string.partner_category_report_title,
             R.string.partner_category_report_text,
+            namedText = partnerName?.let {
+                context.getString(R.string.partner_category_report_text_named, it)
+            },
             tag = partnerTag("category-report", notificationId),
             openPartnerView = VIEW_REPORTS,
+            openPairId = pairId,
         )
 
     /** Owner directive 2026-12-11: a partner flipped a share toggle and the wake is the event
@@ -708,7 +719,8 @@ object PartnerNotifications {
      *  names what changed — the category label(s) or "protection status" — and, by owner
      *  override of AR-07, the same specific copy is the lockscreen version (the payload only
      *  ever carried taxonomy ids; names never leave the payload). Without specifics the
-     *  generic copy stays. The tap opens the reports page, which fetches the
+     *  generic copy stays. Owner report 2026-12-19: [pairId] routes the tap to that pair's
+     *  reports page. The tap opens the reports page, which fetches the
      *  server-authoritative detail. */
     fun notifySharingUpdate(
         context: Context,
@@ -716,6 +728,7 @@ object PartnerNotifications {
         active: Boolean,
         scope: String? = null,
         categoryIds: List<Int> = emptyList(),
+        pairId: String? = null,
     ) {
         val specific = when {
             scope == PartnerPushParser.SCOPE_PROTECTION -> context.getString(
@@ -742,6 +755,7 @@ object PartnerNotifications {
             publicText = specific,
             tag = partnerTag("sharing-update", notificationId),
             openPartnerView = VIEW_REPORTS,
+            openPairId = pairId,
         )
     }
 

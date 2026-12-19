@@ -110,12 +110,19 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.noticeType,
                 )
             }
-            // Plan §8.14: the payload is an opaque id only; the copy is generic and the
-            // reports page fetches the server inbox when opened. The stable id keys the
-            // tray entry, so an at-least-once duplicate replaces instead of duplicating.
+            // Plan §8.14: the payload is an opaque id plus the routing pair id (owner
+            // report 2026-12-19); the copy is generic (named when this phone knows the
+            // partner) and the reports page fetches the server inbox when opened. The
+            // stable id keys the tray entry, so an at-least-once duplicate replaces
+            // instead of duplicating.
             is PartnerPushWake.CategoryReport -> {
                 Log.i(TAG, "category digest wake")
-                PartnerNotifications.notifyCategoryReport(this, wake.notificationId)
+                PartnerNotifications.notifyCategoryReport(
+                    this,
+                    wake.notificationId,
+                    wake.pairId,
+                    partnerNameFor(wake.pairId),
+                )
             }
             // Owner directive 2026-12-11: a partner flipped a share toggle — the event
             // itself must reach this phone now, so it is rendered here. Owner directive
@@ -129,6 +136,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.active,
                     wake.scope,
                     wake.categoryIds,
+                    wake.pairId,
                 )
             }
             PartnerPushWake.Ignored ->

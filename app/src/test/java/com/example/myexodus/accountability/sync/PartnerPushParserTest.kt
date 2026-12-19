@@ -218,6 +218,30 @@ class PartnerPushParserTest {
     }
 
     @Test
+    fun categoryDigestWake_carriesTheRoutingPairId() {
+        // Owner report 2026-12-19: pairId rides along so the tap opens that pair's reports
+        // page and the copy can name the partner; an unusable value only costs the routing.
+        assertEquals(
+            PartnerPushWake.CategoryReport(MESSAGE_ID, PAIR_ID),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_CATEGORY_DIGEST", "id" to MESSAGE_ID,
+                    "pairId" to PAIR_ID,
+                ),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.CategoryReport(MESSAGE_ID, null),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_CATEGORY_DIGEST", "id" to MESSAGE_ID,
+                    "pairId" to "has space",
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun sharingUpdateWake_legacyPayload_carriesDirectionAndOpaqueIdOnly() {
         // Pre-2026-12-12 payloads have no scope: keep the event and render the generic copy.
         assertEquals(
@@ -283,6 +307,23 @@ class PartnerPushParserTest {
                 mapOf(
                     "v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID,
                     "change" to "ON", "scope" to "CATEGORY", "categoryIds" to " 2,abc,-1,",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun sharingUpdateWake_carriesTheRoutingPairId() {
+        // Owner report 2026-12-19: pairId routes the tap to that pair's reports page.
+        assertEquals(
+            PartnerPushWake.SharingUpdate(
+                MESSAGE_ID, true, PartnerPushParser.SCOPE_CATEGORY, listOf(2), PAIR_ID,
+            ),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_SHARING_UPDATE", "id" to MESSAGE_ID,
+                    "change" to "ON", "scope" to "CATEGORY", "categoryIds" to "2",
+                    "pairId" to PAIR_ID,
                 ),
             ),
         )

@@ -877,7 +877,7 @@ async function dispatchOutboxEntry({ db, digestId, send, at }) {
   return sendWakeToPartner({
     db,
     partnerUid: digestSnap.get('partnerUid'),
-    wakeData: buildCategoryWakeData(digestSnap.get('notificationId')),
+    wakeData: buildCategoryWakeData(digestSnap.get('notificationId'), digestSnap.get('pairId')),
     send,
     at,
     outboxRef,
@@ -915,6 +915,7 @@ async function dispatchSharingEntry({ db, outboxRef, outbox, send, at }) {
       outbox.change === 'ON',
       kind.startsWith('PROTECTION_') ? 'PROTECTION' : 'CATEGORY',
       eventSnap.get('categoryIds'),
+      eventSnap.get('pairId'),
     ),
     send,
     at,

@@ -29,19 +29,23 @@ internal sealed interface PartnerPushWake {
 
     /** Plan §8.14: a category digest exists in the server inbox. The id is opaque (no
      *  category/count/uid in the payload); a retried wake carrying the same id maps to the
-     *  same tray entry — duplicate pushes never create duplicate visible reports. */
-    data class CategoryReport(val notificationId: String) : PartnerPushWake
+     *  same tray entry — duplicate pushes never create duplicate visible reports. [pairId]
+     *  is routing data (owner report 2026-12-19): the tap opens that pair's reports page
+     *  and the local pairing label names the partner. */
+    data class CategoryReport(val notificationId: String, val pairId: String? = null) : PartnerPushWake
 
     /** Owner directive 2026-12-11: a partner flipped a share toggle. Owner directive
      *  2026-12-12: the wake names what changed — [scope] is CATEGORY or PROTECTION and, for
      *  CATEGORY, [categoryIds] carries the stable taxonomy ids (never names; the label
      *  renders locally from CategoryTaxonomy). Null scope or empty ids is an older payload
-     *  and keeps the generic copy. */
+     *  and keeps the generic copy. Owner report 2026-12-19: [pairId] routes the tap to that
+     *  pair's reports page. */
     data class SharingUpdate(
         val notificationId: String,
         val active: Boolean,
         val scope: String? = null,
         val categoryIds: List<Int> = emptyList(),
+        val pairId: String? = null,
     ) : PartnerPushWake
 
     /** Not ours, an unknown schema version, or a malformed id. */
@@ -72,8 +76,8 @@ internal object PartnerPushParser {
      *  bare launcher tap could not name the partner or land on their page). */
     const val TYPE_PARTNER_AVAILABILITY = "PARTNER_AVAILABILITY"
 
-    /** Plan §8.14: functions/category-inbox-logic.js buildCategoryWakeData — `{v, type, id}`,
-     *  nothing else. */
+    /** Plan §8.14: functions/category-inbox-logic.js buildCategoryWakeData — `{v, type, id}`
+     *  plus the routing `pairId` (owner report 2026-12-19); no category, count or uid. */
     const val TYPE_PARTNER_CATEGORY_DIGEST = "PARTNER_CATEGORY_DIGEST"
 
     /** Owner directive 2026-12-12: functions/category-inbox-logic.js buildSharingWakeData —
@@ -145,8 +149,12 @@ internal object PartnerPushParser {
             TYPE_PARTNER_EVENT -> PartnerPushWake.Sync(null)
             TYPE_PARTNER_CATEGORY_DIGEST -> {
                 val id = data[KEY_ID]
-                if (id != null && MESSAGE_ID.matches(id)) PartnerPushWake.CategoryReport(id)
-                else PartnerPushWake.Ignored
+                if (id != null && MESSAGE_ID.matches(id)) {
+                    // An unusable pair id only costs the name and the tap routing.
+                    PartnerPushWake.CategoryReport(id, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]))
+                } else {
+                    PartnerPushWake.Ignored
+                }
             }
             TYPE_PARTNER_SHARING_UPDATE -> {
                 val id = data[KEY_ID]
@@ -167,7 +175,9 @@ internal object PartnerPushParser {
                     } else {
                         emptyList()
                     }
-                    PartnerPushWake.SharingUpdate(id, active, scope, ids)
+                    PartnerPushWake.SharingUpdate(
+                        id, active, scope, ids, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]),
+                    )
                 } else {
                     PartnerPushWake.Ignored
                 }

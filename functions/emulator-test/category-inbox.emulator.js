@@ -360,8 +360,9 @@ test('dispatch: generic wake only, to the partner installations, mark SENT', asy
   assert.strictEqual(outcome.status, 'SENT');
   assert.strictEqual(sends.length, 1);
   assert.strictEqual(sends[0].installation.token, 'bob-token');
-  assert.deepStrictEqual(Object.keys(sends[0].data).sort(), ['id', 'type', 'v']);
+  assert.deepStrictEqual(Object.keys(sends[0].data).sort(), ['id', 'pairId', 'type', 'v']);
   assert.strictEqual(sends[0].data.type, 'PARTNER_CATEGORY_DIGEST');
+  assert.strictEqual(sends[0].data.pairId, PAIR_ID);
   const outbox = await db.doc(`categoryNotifyOutbox/${digestDocId(ALICE, BOB, DAY)}`).get();
   assert.strictEqual(outbox.get('status'), 'SENT');
   assert.strictEqual(outbox.get('attempts'), 1);
@@ -404,9 +405,10 @@ test('consent change notifies the active partner: CATEGORY_ON then CATEGORY_OFF'
   assert.strictEqual(onSends[0].installation.token, 'bob-token');
   assert.deepStrictEqual(
     Object.keys(onSends[0].data).sort(),
-    ['categoryIds', 'change', 'id', 'scope', 'type', 'v'],
+    ['categoryIds', 'change', 'id', 'pairId', 'scope', 'type', 'v'],
   );
   assert.strictEqual(onSends[0].data.type, 'PARTNER_SHARING_UPDATE');
+  assert.strictEqual(onSends[0].data.pairId, PAIR_ID);
   assert.strictEqual(onSends[0].data.change, 'ON');
   assert.strictEqual(onSends[0].data.scope, 'CATEGORY');
   assert.strictEqual(onSends[0].data.categoryIds, '2');

@@ -1002,11 +1002,14 @@
     <!-- Plan §8.14: the partner's server-authoritative category digests. Copy contract:
          device-reported blocked websites per category and day (owner directive 2026-12-15;
          schema-v2 digests; legacy request-basis days keep their own wording). The wake
-         carries only an opaque id, so the notification names no category, count, or person. -->
+         carries an opaque id plus the routing pairing id (owner report 2026-12-19), so the
+         notification names no category or count; the unlocked copy names the partner from
+         the local pairing label (D16), the lockscreen public copy stays generic. -->
     <string name="partner_tile_reports">Category reports</string>
     <string name="partner_tile_reports_body">Device-reported blocked websites by category</string>
     <string name="partner_category_report_title">Category report</string>
     <string name="partner_category_report_text">Your partner shared a new category summary. Open MyExodus to view it.</string>
+    <string name="partner_category_report_text_named">%1$s shared a new category summary. Open MyExodus to view it.</string>
     <!-- Owner directive 2026-12-11: the share-toggle change wakes the partner. Owner
          directive 2026-12-12 overrides AR-07's lockscreen stance: the copy names the changed
          category label or protection status (the payload carries only taxonomy ids, never

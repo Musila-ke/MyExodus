@@ -203,9 +203,13 @@ the app always sends it — and a scoped pairing that is gone or inactive fails 
 registered-installation check, server-stamped receipt time, challenge/echo with a 75-minute
 self-heal and a 5 s minimum accept interval) — callables; `categoryNotifyTrigger`
 (onDocumentCreated) + `categoryNotifySweep` (every 5 min, retry) carry the FCM wake
-(`{v,type,id}` for digests; `{v,type,id,change,scope,categoryIds?}` for sharing updates since
-the owner directive 2026-12-12 — taxonomy ids only, never names/counts/subject names; the app
-renders the category label locally, including on the lock screen by explicit owner override);
+(`{v,type,id,pairId}` for digests; `{v,type,id,change,scope,categoryIds?,pairId}` for sharing
+updates since the owner directive 2026-12-12 — taxonomy ids and the routing pairing id only,
+never names/counts/subject names; the app renders the category label locally, including on
+the lock screen by explicit owner override). Owner report 2026-12-19: both wakes carry the
+routing `pairId` so the tap opens that pair's reports page and the unlocked digest copy names
+the partner from the local pairing label (lockscreen copy stays generic); backend redeploy
+pending.
 `categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day server retention.
 
 **v71 server changes (deployed 2026-12-15, byte-diffed identical from the GCS source bucket).**
@@ -311,10 +315,14 @@ consent revoked); the status × engine matrix test pins it.
   generations, appVersion. Verified by the payload shape (`CategoryInboxClient.wireEvent`) and
   the backend sources (grep: no host/domain fields).
 - FCM payloads never carry category names, counts or subject names. Digest wakes are a
-  generic marker (`{v,type,id}`); sharing wakes carry taxonomy ids and the receiving app
-  renders the label locally. Owner override 2026-12-12: the share-toggle notification may show
-  that label on the lock screen ("Adult content sharing turned on"); the digest notification
-  stays generic, and the inbox callable remains the only place counts and detail are returned.
+  generic marker plus the routing `pairId` (`{v,type,id,pairId}`); sharing wakes carry
+  taxonomy ids and the routing `pairId`, and the receiving app renders the label locally.
+  Owner report 2026-12-19: the digest notification names the partner in the unlocked copy
+  (local pairing label, the D16 pattern) and both digest and sharing-update taps switch the
+  app to that pair's reports page; the digest lockscreen copy stays generic.
+  Owner override 2026-12-12: the share-toggle notification may show that label on the lock
+  screen ("Adult content sharing turned on"); the inbox callable remains the only place
+  counts and detail are returned.
 - Every partner-visible row is labelled device-reported — schema-v2 days count distinct
   blocked websites, legacy schema-1 days keep "blocked DNS requests", never intent.
 - Diagnostics are a closed vocabulary (`DiagnosticsRecorder`), sanitized, 30-day local ledger;

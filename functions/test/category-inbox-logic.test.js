@@ -313,6 +313,11 @@ test('wake payload is only the generic marker plus an opaque id (§8.14/AR-07)',
   assert.strictEqual(data.type, 'PARTNER_CATEGORY_DIGEST');
   assert.strictEqual(data.v, '1');
   assert.ok(!('categoryId' in data) && !('count' in data) && !('subjectUid' in data));
+
+  // Owner report 2026-12-19: routing pairId rides along, still no content.
+  const routed = buildCategoryWakeData('8b1d0a52-4a1c-4d0e-9a3e-12d34f56a789', 'pair-alice-bob');
+  assert.deepStrictEqual(Object.keys(routed).sort(), ['id', 'pairId', 'type', 'v']);
+  assert.strictEqual(routed.pairId, 'pair-alice-bob');
 });
 
 test('sharing wake payload names the scope and ids, never names or uid (owner 2026-12-12)', () => {
@@ -331,10 +336,15 @@ test('sharing wake payload names the scope and ids, never names or uid (owner 20
   assert.strictEqual(protection.scope, 'PROTECTION');
   assert.strictEqual(protection.change, 'OFF');
 
+  // Owner report 2026-12-19: routing pairId rides along on sharing wakes too.
+  const routed = buildSharingWakeData('id-d', true, 'CATEGORY', [2], 'pair-alice-bob');
+  assert.strictEqual(routed.pairId, 'pair-alice-bob');
+
   // Old two-argument calls stay interpretable: category scope, no ids, generic copy.
   const legacy = buildSharingWakeData('id-19', true);
   assert.strictEqual(legacy.scope, 'CATEGORY');
   assert.ok(!('categoryIds' in legacy));
+  assert.ok(!('pairId' in legacy));
 });
 
 test('all six shareable categories are exactly the taxonomy non-verification set', () => {

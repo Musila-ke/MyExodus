@@ -579,10 +579,65 @@ class PartnerNotificationsTest {
         )
     }
 
+    /** Owner report 2026-12-19: the category-digest wake names the partner in the unlocked
+     *  copy and its tap switches to that pair's reports page (the complaint: a vague "Category
+     *  report" that landed on whichever partner was already selected). The lockscreen public
+     *  version stays generic (FR-13), and a wake redelivery replaces instead of stacking. */
+    @Test
+    fun categoryReport_namesPartner_routesToTheirReports_lockscreenStaysGeneric() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifyCategoryReport(context, NOTIFICATION_ID, PAIR_ID, PARTNER_NAME)
+
+        val posted = manager.activeNotifications.single()
+        val notification = posted.notification
+        assertEquals(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS, notification.channelId)
+        assertEquals(PartnerNotifications.partnerTag("category-report", NOTIFICATION_ID), posted.tag)
+        assertEquals(
+            context.getString(R.string.partner_category_report_title),
+            notification.extras.getString(Notification.EXTRA_TITLE),
+        )
+        assertEquals(
+            context.getString(R.string.partner_category_report_text_named, PARTNER_NAME),
+            notification.extras.getString(Notification.EXTRA_TEXT),
+        )
+        val tap = shadowOf(notification.contentIntent).savedIntent
+        assertEquals(MainActivity.TAB_PARTNER, tap.getStringExtra(MainActivity.EXTRA_START_TAB))
+        assertEquals(VIEW_REPORTS, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
+        assertEquals(PAIR_ID, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER))
+        assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+        assertEquals(
+            "the lockscreen copy stays generic (FR-13)",
+            context.getString(R.string.partner_category_report_text),
+            notification.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        PartnerNotifications.notifyCategoryReport(context, NOTIFICATION_ID, PAIR_ID, PARTNER_NAME)
+        assertEquals("a redelivery replaces, never stacks", 1, manager.activeNotifications.size)
+    }
+
+    @Test
+    fun categoryReport_withoutALabel_keepsTheGenericCopyAndNoPairRouting() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifyCategoryReport(context, NOTIFICATION_ID)
+
+        val notification = manager.activeNotifications.single().notification
+        assertEquals(
+            context.getString(R.string.partner_category_report_text),
+            notification.extras.getString(Notification.EXTRA_TEXT),
+        )
+        val tap = shadowOf(notification.contentIntent).savedIntent
+        assertEquals(MainActivity.TAB_PARTNER, tap.getStringExtra(MainActivity.EXTRA_START_TAB))
+        assertEquals(VIEW_REPORTS, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
+        assertNull(tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER))
+    }
+
     /** Owner directive 2026-12-11: a partner flipped a share toggle. Owner directive
      *  2026-12-12: the copy names the changed category (rendered locally from taxonomy ids)
-     *  or protection status, on the lockscreen too. The tap opens the reports page, and a
-     *  wake redelivery replaces instead of stacking. */
+     *  or protection status, on the lockscreen too. The tap opens the reports page (owner
+     *  report 2026-12-19: of the pair the wake names), and a wake redelivery replaces
+     *  instead of stacking. */
     @Test
     fun sharingUpdate_namesTheChange_andRedeliveryReplaces() {
         shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -590,6 +645,7 @@ class PartnerNotificationsTest {
         PartnerNotifications.notifySharingUpdate(
             context, NOTIFICATION_ID, active = true,
             scope = PartnerPushParser.SCOPE_CATEGORY, categoryIds = listOf(2),
+            pairId = PAIR_ID,
         )
         val onPosted = manager.activeNotifications.single()
         assertEquals(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS, onPosted.notification.channelId)
@@ -607,6 +663,7 @@ class PartnerNotificationsTest {
         val tap = shadowOf(onPosted.notification.contentIntent).savedIntent
         assertEquals(MainActivity.TAB_PARTNER, tap.getStringExtra(MainActivity.EXTRA_START_TAB))
         assertEquals(VIEW_REPORTS, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
+        assertEquals(PAIR_ID, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER))
         assertEquals(Notification.VISIBILITY_PRIVATE, onPosted.notification.visibility)
         assertEquals(
             "owner override 2026-12-12: the named copy is the lockscreen version",
