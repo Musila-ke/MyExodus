@@ -39,10 +39,49 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-19):** `policy-000049` (sequence 49, OFFER 77/1.1.75, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v77` is the matching APK; publisher state
-`{highestPolicySequence: 49, highestVersionCode: 77}`. Dated publication records appear inline
+**Current head (2026-12-19):** `policy-000050` (sequence 50, OFFER 78/1.1.76, rollout 100,
+sequence-3 dataset metadata) is latest, `artifact-v78` is the matching APK; publisher state
+`{highestPolicySequence: 50, highestVersionCode: 78}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-19 (v78/1.1.76).** Carries the support-report share fix (owner
+report 2026-12-19): Settings → Support report now shares the report as a `.txt` file attachment
+through a `FileProvider` (`${applicationId}.support`, cache
+`support-reports/myexodus-support-report.txt`, `ACTION_SEND` `text/plain` + `EXTRA_STREAM` with
+a read grant) — the old `EXTRA_TEXT` body was cut at exactly 20,000 characters by the receiving
+app (Alpha's 12-18 and 12-19 reports both cut at 20,000; the cut is in the share/paste channel,
+not app code), and the text extra survives only as the fallback when the cache file cannot be
+written (`SupportReportShareTest`). Release notes "v78 (1.1.76): the support report now shares
+as a text file attachment, so long reports arrive complete instead of being cut off." Built
+with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 78 / versionName
+1.1.76, APK 53,447,293 bytes, SHA-256
+`46705318398553b6d30dc8dbf84db75a0e0c014b7d547f3ecc5077b77e0ff462`, dexdump
+`UPDATE_RELEASE_REPOSITORY` value `Musila-ke/MyExodus-Releases` present in classes4.dex (also
+classes5.dex), signed by the release identity (certificate SHA-256 `8f881880…854b`). Gates
+before publish: JVM suite 324 classes / 3,118 tests / 0 failures / 0 errors / 0 skipped;
+functions unit suite 302/302; `:app:lintDebug` alone "No issues found."; Opengrep 0 findings
+(32 files partially analyzed); Gitleaks history 296 commits (23.21 MB) + worktree (20.09 MB)
+0 leaks; Trivy app lockfile 46 HIGH/CRITICAL (42H/4C, baseline-identical), functions 0;
+`UpdatePolicyTest` 27/27 after signing. `artifact-v78` published as an immutable prerelease
+(`app-release.apk`, 53,447,293 B); `policy-000050` published as latest with
+`update-manifest.json` (1,066 B, SHA-256
+`c305d8c450d2422765787e0b1edad0dad6ab0f95a85b4a59b4e604c1d8cf2ea3`, payload `policySequence`
+50, cohort salt `f4baadbd16bac8c061af68073736cf83`, rollout 100) plus the four
+`dataset-*.json` assets byte-identical to `policy-000049`'s (`fd6ae602…`, `970202a4…`,
+`2ab95006…`, `f30b5479…`). Verified anonymously: `/releases/latest` redirects to
+`policy-000050`; the live manifest hashes to `c305d8c4…` and decodes to sequence 50, OFFER
+78/1.1.76 at rollout 100 with the signed notes; the anonymous APK download is 53,447,293 bytes
+with SHA-256 `46705318…`; all four dataset assets match byte-for-byte. **X6532 device leg
+PASSED (wireless adb):** v78 installed over v76 with `install -r` (versionCode 78 /
+versionName 1.1.76; `firstInstallTime` 2026-11-15 17:13:06 preserved, `lastUpdateTime`
+2026-12-19 14:40:59; installed base.apk hashes to `46705318…`); post-upgrade dialog "MyExodus
+is now on version 1.1.76"; Updates dialog "You're on version 1.1.76, the latest version." /
+"Last verified update check: 0 minutes ago" / "Last installation succeeded." after Check again
+(Settings row "Up to date, checked 0 minutes ago"); support report header "App: 1.1.76 (78) /
+Device: INFINIX Infinix X6532 · Android 34" with the ledger ending
+`update: check_ok (seq:50_OFFER_ver:78)` 14:42:02 EAT; Share report opened the system chooser
+with the `myexodus-support-report.txt` file attachment chip (the v78 fix's device proof).
+`scripts/rotation-guard.sh` re-verified `accelerometer_rotation=0 user_rotation=0`.
 
 **Publication record, 2026-12-19 (v77/1.1.75).** Carries the category-report notification fix
 (owner report 2026-12-19): the digest and sharing-update wakes now carry the routing `pairId`
