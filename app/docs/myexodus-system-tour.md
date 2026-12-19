@@ -307,9 +307,12 @@ FCM.
   record.
 - **Milestones** (`MilestoneScheduler`/`MilestoneAlerter`): one alarm per rung (7/30/90/180/365 days, ADR #265) per habit,
   PendingRequest identity per habit, idempotent atomic claim. Reboots wipe alarms;
-  `MilestoneBootReceiver` re-derives them and, with `HabitRepository.catchUpAll()`, delivers any
+  `MilestoneBootReceiver` re-derives them and, with `MilestoneAlerter.catchUpAll()`, delivers any
   achieved-but-unclaimed milestone at boot **and on app foreground** (`StreaksViewModel.refresh`,
-  ADR #104/#164). POST_NOTIFICATIONS denial does not consume the claim. The Home milestone
+  ADR #104/#164). Background evaluations that stamp a milestone — the partner-sync due-streak
+  pass and the widget writer's day-boundary refresh — deliver immediately through
+  `MilestoneAlerter.deliverUnclaimedFor` instead of waiting for the next app open (ADR #341).
+  POST_NOTIFICATIONS denial does not consume the claim. The Home milestone
   ladder (`ui/home/MilestoneSectionCard`) is permanent — the old dismissible splash was
   superseded on 2026-09-29.
 - **Recovery** (`recovery/` + `ui/recovery`): technique catalog, risk windows, sessions

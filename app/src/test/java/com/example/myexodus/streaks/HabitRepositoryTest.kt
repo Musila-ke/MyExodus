@@ -757,8 +757,9 @@ class HabitRepositoryTest {
             bootCount = 7,
         )
 
-        repository.evaluateDueStreaks(now.tWallMillis)
+        val evaluated = repository.evaluateDueStreaks(now.tWallMillis)
 
+        assertEquals(listOf(habitIdOf()), evaluated)
         assertEquals(
             listOf(EventPayload.TYPE_STREAK_UPDATED),
             journalRows().map { it.kind },

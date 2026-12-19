@@ -79,6 +79,7 @@ import com.example.myexodus.accountability.serialization.PlanWire
 import com.example.myexodus.accountability.sync.PartnerSyncCoordinator
 import com.example.myexodus.accountability.sync.PartnerSyncTelemetry
 import com.example.myexodus.streaks.HabitRepository
+import com.example.myexodus.streaks.MilestoneAlerter
 import com.example.myexodus.accountability.sync.PushInstallationRegistrar
 import com.example.myexodus.accountability.sync.decodePublicKey
 import com.example.myexodus.notifications.NotificationAccess
@@ -910,6 +911,7 @@ object AccountabilityModule {
         recipientMailbox: PartnerMailboxReceiver,
         eventProducer: PartnerEventProducer,
         habitRepository: HabitRepository,
+        milestoneAlerter: MilestoneAlerter,
         diagnostics: DiagnosticsRecorder,
     ): PartnerSyncCoordinator = PartnerSyncCoordinator(
         enrollmentDao = enrollmentDao,
@@ -953,7 +955,9 @@ object AccountabilityModule {
         pruneReachability = reachability::prune,
         consumeIdentityRotation = reachability::consumeIdentityRotation,
         checkIn = { force -> heartbeat.checkIn(force) },
-        evaluateDueStreaks = { habitRepository.evaluateDueStreaks() },
+        evaluateDueStreaks = {
+            milestoneAlerter.deliverUnclaimedFor(habitRepository.evaluateDueStreaks())
+        },
         pullPartnerEvents = { recipientMailbox.pull().delivered },
         syncAvailabilityConsent = { pairId, enabled -> dms.syncConsent(pairId, enabled) },
         fence = sessionFence,

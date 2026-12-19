@@ -764,11 +764,16 @@ class HabitRepository(
      * next foreground evaluation still emits the missed crossing. The accumulator decides
      * whether a day actually crossed — this loop never asserts a count, and the ordinary
      * day-crossing guard keeps it to one STREAK_UPDATED per day.
+     *
+     * Returns the habit ids the hint selected, so the caller can deliver any milestone the
+     * evaluation just stamped — reconcile cancelled its alarm (ADR #341).
      */
-    suspend fun evaluateDueStreaks(nowMs: Long = System.currentTimeMillis()) {
-        for (habitId in crossingCache?.dueHabits(nowMs).orEmpty()) {
+    suspend fun evaluateDueStreaks(nowMs: Long = System.currentTimeMillis()): List<String> {
+        val due = crossingCache?.dueHabits(nowMs).orEmpty()
+        for (habitId in due) {
             evaluate(habitId)
         }
+        return due
     }
 
     /**

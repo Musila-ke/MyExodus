@@ -123,6 +123,8 @@ class StreaksViewModel @Inject constructor(
     fun selectHabit(habitId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.selectHabit(habitId)
+            // ADR #341: select evaluates and reconcile cancels a stamped milestone's alarm.
+            milestoneAlerter.deliverUnclaimedFor(listOf(habitId))
             _habits.value = repository.habits()
             _relapseFeedback.value = null
         }
@@ -235,8 +237,11 @@ class StreaksViewModel @Inject constructor(
         _manageFeedback.value = null
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                when (repository.deleteHabit(habitId)) {
+                when (val result = repository.deleteHabit(habitId)) {
                     is HabitRepository.DeleteResult.Deleted -> {
+                        // ADR #341: deleting the displayed habit evaluated its fallback; deliver
+                        // a milestone that evaluation stamped before its alarm was cancelled.
+                        result.state?.let { milestoneAlerter.deliverUnclaimedFor(listOf(it.habitId)) }
                         _habits.value = repository.habits()
                         _relapseFeedback.value = null
                         _manageFeedback.value = ManageFeedback.Deleted

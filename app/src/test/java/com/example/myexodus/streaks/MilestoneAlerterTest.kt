@@ -360,6 +360,59 @@ class MilestoneAlerterTest {
         assertNull(store.milestoneEventDao().get(endedStreakId, 7)!!.notificationSentAt)
     }
 
+    @Test
+    fun deliverUnclaimedFor_postsAStampFromABackgroundEvaluation() = runBlocking {
+        seedProfile()
+        onboard()
+        grantNotifications()
+        now = TimeReadings(tWallMillis = T0 + 7 * DAY + 1_000, rBootMillis = 1_000 + 7 * DAY + 1_000, bootCount = 7)
+        // A background evaluation stamps the crossing without the alerter; its reconcile
+        // cancels the pending alarm (the 2026-12-19 pre-emption, ADR #341).
+        repository.evaluate(habitIdOf())
+        assertNotNull(store.milestoneEventDao().get(streakIdOf(), 7)!!.achievedAt)
+        assertNull(store.milestoneEventDao().get(streakIdOf(), 7)!!.notificationSentAt)
+
+        alerter.deliverUnclaimedFor(listOf(habitIdOf()))
+
+        assertEquals(1, shadowOf(notificationManager()).size())
+        assertNotNull(store.milestoneEventDao().get(streakIdOf(), 7)!!.notificationSentAt)
+        assertEquals(1, postedLogLines())
+    }
+
+    @Test
+    fun deliverUnclaimedFor_onlyDeliversTheNamedHabits_andClaimsOnce() = runBlocking {
+        seedProfile()
+        onboard()
+        val second = repository.onboard(
+            profileId = PROFILE_ID,
+            targetIdentifier = "TikTok",
+            habitDurationYears = 2,
+            severity = WithdrawalSeverity.MODERATE,
+            recoveryStartAt = T0,
+        )
+        check(second is HabitRepository.OnboardingResult.Ready) { "second onboard: $second" }
+        grantNotifications()
+        val habitIds = store.recoveryStreakDao().activeHabitIds()
+        assertEquals(2, habitIds.size)
+        now = TimeReadings(tWallMillis = T0 + 7 * DAY + 1_000, rBootMillis = 1_000 + 7 * DAY + 1_000, bootCount = 7)
+        habitIds.forEach { repository.evaluate(it) }
+
+        alerter.deliverUnclaimedFor(listOf(habitIds[0]))
+
+        val firstStreak = checkNotNull(store.recoveryStreakDao().getActiveStreak(habitIds[0]))
+        val secondStreak = checkNotNull(store.recoveryStreakDao().getActiveStreak(habitIds[1]))
+        assertEquals(1, shadowOf(notificationManager()).size())
+        assertNotNull(store.milestoneEventDao().get(firstStreak.streakId, 7)!!.notificationSentAt)
+        assertNotNull(store.milestoneEventDao().get(secondStreak.streakId, 7)!!.achievedAt)
+        assertNull(store.milestoneEventDao().get(secondStreak.streakId, 7)!!.notificationSentAt)
+
+        alerter.deliverUnclaimedFor(habitIds)
+
+        assertEquals(2, shadowOf(notificationManager()).size())
+        assertNotNull(store.milestoneEventDao().get(secondStreak.streakId, 7)!!.notificationSentAt)
+        assertEquals(2, postedLogLines())
+    }
+
     private fun notificationManager(): NotificationManager =
         context.getSystemService(NotificationManager::class.java)
 

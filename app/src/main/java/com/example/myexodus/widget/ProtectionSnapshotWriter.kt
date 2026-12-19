@@ -12,6 +12,7 @@ import com.example.myexodus.blocking.systemBootCount
 import com.example.myexodus.settings.WidgetSettings
 import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.streaks.HabitState
+import com.example.myexodus.streaks.MilestoneAlerter
 import com.example.myexodus.streaks.StreakTimer
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticArea
@@ -57,6 +58,7 @@ class ProtectionSnapshotWriter @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val statusMonitor: ProtectionStatusMonitor,
     private val habits: HabitRepository,
+    private val milestoneAlerter: MilestoneAlerter,
     private val settings: WidgetSettings,
     private val crashReporting: CrashReporting,
     private val diagnostics: DiagnosticsRecorder,
@@ -194,7 +196,10 @@ class ProtectionSnapshotWriter @Inject constructor(
      * frame.
      */
     private suspend fun refreshStreak() {
-        habits.refreshActive()
+        val state = habits.refreshActive()
+        // ADR #341: this background evaluation stamps crossings and reconcile cancels their
+        // pending alarms — deliver them here or the notification waits for an app open.
+        state?.let { milestoneAlerter.deliverUnclaimedFor(listOf(it.habitId)) }
         // `resolved` distinguishes the two nulls: a store that was opened and has no habit
         // (honest clear) from a store that never opened (pre-unlock — nothing was learned, so
         // the previous sample stands).

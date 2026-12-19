@@ -27,6 +27,11 @@ import com.example.myexodus.notifications.NotificationAccess
  * uptime meant the boot sweep never ran) — the sweep now covers every active habit, and its
  * per-habit evaluation also re-arms each habit's projected alarms. Whichever path runs first
  * posts; the rest return on the consumed claim.
+ *
+ * Background evaluation boundary (ADR #341, 2026-12-19): the partner-sync pass's due-streak
+ * evaluation and the widget writer's day-boundary refresh also evaluate in the background;
+ * when one stamps a milestone, [MilestoneScheduler.reconcile] cancels its pending alarm, so the
+ * caller delivers through [deliverUnclaimedFor] immediately instead of waiting for an app open.
  */
 class MilestoneAlerter(
     private val context: Context,
@@ -62,6 +67,18 @@ class MilestoneAlerter(
             repository.evaluate(habitId)
             postUnclaimedFor(store, habitId)
         }
+    }
+
+    /**
+     * Background-evaluation boundary (ADR #341): [habitIds] were just evaluated by a caller
+     * with no catch-up sweep behind it, so deliver any achieved-but-unclaimed milestone they
+     * stamped now — without re-evaluating. Exactly-once still rides the atomic claim, and a
+     * locked vault skips silently like [catchUpAll].
+     */
+    suspend fun deliverUnclaimedFor(habitIds: Collection<String>) {
+        if (habitIds.isEmpty()) return
+        val store = storeFactory.open() ?: return
+        habitIds.forEach { postUnclaimedFor(store, it) }
     }
 
     private suspend fun postUnclaimedFor(store: AppRulesStore, habitId: String) {

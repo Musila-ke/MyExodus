@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.example.myexodus.blocking.RulesRepository
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -22,7 +23,9 @@ import kotlinx.coroutines.launch
  * shell cannot send). `streak-backdate` seeds a day-crossing the register-#17 way: it adds
  * elapsed via the production version-guarded anchor update and rewrites the shared-streak
  * hint to past-due — the seed touches only persisted state; the periodic pass and the
- * emission that follow are production.
+ * emission that follow are production. `streak-onboard` creates one habit through
+ * `HabitRepository.onboard` exactly as the first-run setup form does, so a device leg can
+ * seed a streak without driving the form (ADR #341 widget-writer leg, 2026-12-19).
  */
 @AndroidEntryPoint
 class StreaksTestReceiver : BroadcastReceiver() {
@@ -32,6 +35,10 @@ class StreaksTestReceiver : BroadcastReceiver() {
     @Inject lateinit var storeFactory: AppRulesStoreFactory
 
     @Inject lateinit var crossingCache: PartnerStreakCrossingCache
+
+    @Inject lateinit var repository: HabitRepository
+
+    @Inject lateinit var rulesRepository: RulesRepository
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -47,6 +54,8 @@ class StreaksTestReceiver : BroadcastReceiver() {
 
                     ACTION_STREAK_BACKDATE -> backdate(context, intent)
 
+                    ACTION_STREAK_ONBOARD -> onboard()
+
                     else -> Log.w(TAG, "unknown action $action")
                 }
             } catch (t: Throwable) {
@@ -55,6 +64,18 @@ class StreaksTestReceiver : BroadcastReceiver() {
                 pending.finish()
             }
         }
+    }
+
+    private suspend fun onboard() {
+        val profile = rulesRepository.ensureActiveProfile()
+        val result = repository.onboard(
+            profileId = profile.userId,
+            targetIdentifier = "smoke",
+            habitDurationYears = 0,
+            severity = WithdrawalSeverity.MILD,
+            recoveryStartAt = System.currentTimeMillis(),
+        )
+        Log.i(TAG, "streak-onboard: $result")
     }
 
     /** Seed half of the register-#17 device leg: the version-guarded production anchor update
@@ -128,6 +149,7 @@ class StreaksTestReceiver : BroadcastReceiver() {
         const val ACTION_STREAK_READ = "streak-read"
         const val ACTION_STREAK_CATCHUP = "streak-catchup"
         const val ACTION_STREAK_BACKDATE = "streak-backdate"
+        const val ACTION_STREAK_ONBOARD = "streak-onboard"
         const val EXTRA_BACKDATE_MS = "backdateMs"
         const val EXTRA_HABIT = "habit"
     }

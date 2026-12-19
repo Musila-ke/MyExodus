@@ -273,6 +273,7 @@ class PartnerSyncCoordinator(
             .onFailure { Log.w(TAG, "heartbeat check-in failed", it) }
         // Register #17: a shared streak's day crossing must not wait for the app to open. The
         // hint check is non-vault; a locked vault defers to the next foreground evaluation.
+        // The wiring also delivers any milestone the evaluation stamped (ADR #341).
         runCatching { evaluateDueStreaks() }
             .onFailure { Log.w(TAG, "due-streak evaluation failed", it) }
         // §8.6: the account-scoped mailbox pull runs every pass whether or not any push ever
