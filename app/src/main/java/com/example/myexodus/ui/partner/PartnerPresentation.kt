@@ -51,14 +51,29 @@ sealed interface RelativeTime {
     data class Older(val epochMillis: Long) : RelativeTime
 }
 
-fun relativeTime(nowMillis: Long, thenMillis: Long): RelativeTime {
+fun relativeTime(
+    nowMillis: Long,
+    thenMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): RelativeTime {
     val delta = nowMillis - thenMillis
     return when {
         delta < 60_000L -> RelativeTime.JustNow
         delta < 60 * 60_000L -> RelativeTime.Minutes(delta / 60_000L)
         delta < 24 * 60 * 60_000L -> RelativeTime.Hours(delta / (60 * 60_000L))
-        delta < 7 * 24 * 60 * 60_000L -> RelativeTime.Days(delta / (24 * 60 * 60_000L))
-        else -> RelativeTime.Older(thenMillis)
+        else -> {
+            // Days are calendar days, not 24-hour floors: an elapsed floor made two rows of
+            // the same date read "1d ago" and "2d ago" on the same day (owner report 2026-12-20).
+            val days = ChronoUnit.DAYS.between(
+                Instant.ofEpochMilli(thenMillis).atZone(zone).toLocalDate(),
+                Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate(),
+            )
+            when {
+                days < 1 -> RelativeTime.Hours(delta / (60 * 60_000L))
+                days < 7 -> RelativeTime.Days(days)
+                else -> RelativeTime.Older(thenMillis)
+            }
+        }
     }
 }
 

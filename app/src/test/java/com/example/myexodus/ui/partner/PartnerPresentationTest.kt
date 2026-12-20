@@ -17,6 +17,8 @@ import com.example.myexodus.ui.PillTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** Pins the dashboard's pure mapping (plan §7 item 12 / FR3 / §9 rows 457-458). */
@@ -53,6 +55,78 @@ class PartnerPresentationTest {
     fun relativeTime_olderThanAWeek_keepsTheRealTimestamp() {
         val old = now - 8 * 86_400_000L
         assertEquals(RelativeTime.Older(old), relativeTime(now, old))
+    }
+
+    /** Owner report 2026-12-20: on Dec 20 the Dec 15 row read "4d ago" and two Dec 18 rows
+     *  read "2d ago" and "1d ago" — days follow the calendar, not 24-hour floors. */
+    @Test
+    fun relativeTime_daysAreCalendarDays_notElapsedFloors() {
+        val utc = ZoneOffset.UTC
+        val dec20 = Instant.parse("2026-12-20T08:00:00Z").toEpochMilli()
+        assertEquals(
+            RelativeTime.Days(5),
+            relativeTime(dec20, Instant.parse("2026-12-15T18:00:00Z").toEpochMilli(), utc),
+        )
+        assertEquals(
+            RelativeTime.Days(2),
+            relativeTime(dec20, Instant.parse("2026-12-18T08:00:00Z").toEpochMilli(), utc),
+        )
+        assertEquals(
+            RelativeTime.Days(2),
+            relativeTime(dec20, Instant.parse("2026-12-18T22:00:00Z").toEpochMilli(), utc),
+        )
+    }
+
+    @Test
+    fun relativeTime_hoursStayElapsed_untilTheCalendarDayMoves() {
+        val utc = ZoneOffset.UTC
+        // 23 h ago (yesterday, still < 24 h elapsed) stays hours.
+        assertEquals(
+            RelativeTime.Hours(23),
+            relativeTime(
+                Instant.parse("2023-11-14T22:00:00Z").toEpochMilli(),
+                Instant.parse("2023-11-13T23:00:00Z").toEpochMilli(),
+                utc,
+            ),
+        )
+        // 25 h spanning one midnight is one calendar day, not "24h ago".
+        assertEquals(
+            RelativeTime.Days(1),
+            relativeTime(
+                Instant.parse("2023-11-14T01:00:00Z").toEpochMilli(),
+                Instant.parse("2023-11-13T00:00:00Z").toEpochMilli(),
+                utc,
+            ),
+        )
+        // Six calendar days still counts; seven becomes the date even at 6d23h elapsed, so a
+        // row cannot say "6d ago" for a date seven days back on the calendar.
+        assertEquals(
+            RelativeTime.Days(6),
+            relativeTime(
+                Instant.parse("2023-11-14T22:00:00Z").toEpochMilli(),
+                Instant.parse("2023-11-08T00:30:00Z").toEpochMilli(),
+                utc,
+            ),
+        )
+        val sevenBack = Instant.parse("2023-11-07T23:00:00Z").toEpochMilli()
+        assertEquals(
+            RelativeTime.Older(sevenBack),
+            relativeTime(Instant.parse("2023-11-14T22:00:00Z").toEpochMilli(), sevenBack, utc),
+        )
+    }
+
+    /** America/New_York 2023-11-05 lasts 25 h: 00:30 EDT → 23:45 EST is 24 h 15 m on the same
+     *  calendar date — must stay hours, never "0d ago". */
+    @Test
+    fun relativeTime_dstFallBackDay_sameDatePast24h_staysHours() {
+        assertEquals(
+            RelativeTime.Hours(24),
+            relativeTime(
+                Instant.parse("2023-11-06T04:45:00Z").toEpochMilli(),
+                Instant.parse("2023-11-05T04:30:00Z").toEpochMilli(),
+                ZoneId.of("America/New_York"),
+            ),
+        )
     }
 
     @Test
