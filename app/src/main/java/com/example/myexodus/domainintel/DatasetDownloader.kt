@@ -17,7 +17,11 @@ import java.util.zip.GZIPInputStream
  * decompressed SQLite file. Anything off-spec is a closed failure code, never a partial file
  * that could be mistaken for a candidate.
  */
-internal class DatasetDownloader {
+internal class DatasetDownloader(
+    /** Connection factory; a test seam for the offline case (a platform connection whose
+     *  response code throws the DNS/connect failure — the 2026-12-15 FATAL, ADR #345). */
+    private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+) {
 
     sealed class Result {
         data class Envelope(val json: String, val serverDateUtc: Long?) : Result()
@@ -185,12 +189,16 @@ internal class DatasetDownloader {
      * pinned github.com release path; every hop must stay on the update channel's hosts.
      */
     private fun open(url: String, deadlineElapsedMs: Long): HttpURLConnection? {
-        var current = URI(url)
+        var current = try {
+            URI(url)
+        } catch (e: Exception) {
+            return null
+        }
         var hops = 0
         while (hops <= DatasetUpdateConfig.MAX_REDIRECTS) {
             if (!hopAllowed(current, hops)) return null
             val conn = try {
-                URL(current.toString()).openConnection() as HttpURLConnection
+                openConnection(URL(current.toString()))
             } catch (e: Exception) {
                 return null
             }
@@ -198,7 +206,16 @@ internal class DatasetDownloader {
             conn.readTimeout = DatasetUpdateConfig.READ_TIMEOUT_MS
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("Accept-Encoding", "identity")
-            when (val code = conn.responseCode) {
+            // responseCode is the first call that connects: DNS, TLS and socket failures all
+            // throw here (UnknownHostException etc.) — offline checks are a closed failure
+            // code, never a process crash (the 2026-12-15 FATAL, ADR #345).
+            val code = try {
+                conn.responseCode
+            } catch (e: Exception) {
+                conn.disconnect()
+                return null
+            }
+            when (code) {
                 200 -> return conn
                 in 300..399 -> {
                     val location = conn.getHeaderField("Location")

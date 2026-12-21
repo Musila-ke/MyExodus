@@ -2,6 +2,7 @@ package com.example.myexodus.blocking
 
 import android.view.accessibility.AccessibilityNodeInfo
 import java.time.Duration
+import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -73,6 +74,7 @@ class BrowserUrlScannerTest {
         text: String?,
         usageTodayMs: (String) -> Long? = { null },
         focused: () -> Boolean = { false },
+        treeExecutor: Executor = Executor { it.run() },
     ): BrowserUrlScanner = BrowserUrlScanner(
         engine, stateMachine,
         onResult = { g, d, c, _ -> results.add(g to d); canonicals.add(c) },
@@ -84,7 +86,17 @@ class BrowserUrlScannerTest {
         hasView = { _, viewId ->
             browserBars[viewId.substringBefore(":id/")] == viewId.substringAfter(":id/")
         },
+        treeExecutor = treeExecutor,
     )
+
+    /** [BrowserUrlScanner.resolveViewId] under the inline test executor: answers inline. */
+    private fun BrowserUrlScanner.viewIdNow(packageName: String, root: () -> AccessibilityNodeInfo?): String? {
+        var answer: String? = null
+        var called = false
+        resolveViewId(packageName, root) { answer = it; called = true }
+        assertTrue("resolveViewId must answer synchronously under the inline test executor", called)
+        return answer
+    }
 
     private fun chromeRoot(text: String): AccessibilityNodeInfo = AccessibilityNodeInfo.obtain().apply {
         setViewIdResourceName("com.android.chrome:id/url_bar")
@@ -98,27 +110,27 @@ class BrowserUrlScannerTest {
     @Test
     fun discovery_unlistedBrowser_findsItsAddressBar() {
         val scanner = scanner("https://betting.example.com")
-        assertEquals("com.opera.browser:id/url_bar", scanner.viewIdFor("com.opera.browser") { chromeRoot("x") })
+        assertEquals("com.opera.browser:id/url_bar", scanner.viewIdNow("com.opera.browser") { chromeRoot("x") })
     }
 
     @Test
     fun discovery_firefox_usesUrlBarText() {
         val scanner = scanner("https://betting.example.com")
-        assertEquals("org.mozilla.firefox:id/url_bar_text", scanner.viewIdFor("org.mozilla.firefox") { chromeRoot("x") })
+        assertEquals("org.mozilla.firefox:id/url_bar_text", scanner.viewIdNow("org.mozilla.firefox") { chromeRoot("x") })
     }
 
     @Test
     fun discovery_brave_usesUrlBar() {
         val scanner = scanner("https://betting.example.com")
-        assertEquals("com.brave.browser:id/url_bar", scanner.viewIdFor("com.brave.browser") { chromeRoot("x") })
+        assertEquals("com.brave.browser:id/url_bar", scanner.viewIdNow("com.brave.browser") { chromeRoot("x") })
     }
 
     @Test
     fun discovery_success_probesOnce() {
         val scanner = scanner("https://betting.example.com")
         var reads = 0
-        scanner.viewIdFor("com.opera.browser") { reads++; chromeRoot("x") }
-        scanner.viewIdFor("com.opera.browser") { reads++; chromeRoot("x") }
+        scanner.viewIdNow("com.opera.browser") { reads++; chromeRoot("x") }
+        scanner.viewIdNow("com.opera.browser") { reads++; chromeRoot("x") }
         assertEquals(1, reads) // second call is a memo hit: no tree read
     }
 
@@ -126,8 +138,8 @@ class BrowserUrlScannerTest {
     fun discovery_failure_notReprobedWithinRetryWindow() {
         val scanner = scanner("https://betting.example.com")
         var reads = 0
-        assertNull(scanner.viewIdFor("com.instagram.android") { reads++; chromeRoot("x") })
-        assertNull(scanner.viewIdFor("com.instagram.android") { reads++; chromeRoot("x") })
+        assertNull(scanner.viewIdNow("com.instagram.android") { reads++; chromeRoot("x") })
+        assertNull(scanner.viewIdNow("com.instagram.android") { reads++; chromeRoot("x") })
         assertEquals(1, reads)
     }
 
@@ -135,12 +147,12 @@ class BrowserUrlScannerTest {
     fun discovery_failure_retriedAfterWindow() {
         val scanner = scanner("https://betting.example.com")
         var reads = 0
-        assertNull(scanner.viewIdFor("com.instagram.android") { reads++; chromeRoot("x") })
+        assertNull(scanner.viewIdNow("com.instagram.android") { reads++; chromeRoot("x") })
         // A browser whose toolbar was missing at first probe (fullscreen video, first paint)
         // must not stay unscanned for the process lifetime — that would silently bypass
         // every URL rule.
         idleFor(Duration.ofSeconds(11))
-        assertNull(scanner.viewIdFor("com.instagram.android") { reads++; chromeRoot("x") })
+        assertNull(scanner.viewIdNow("com.instagram.android") { reads++; chromeRoot("x") })
         assertEquals(2, reads)
     }
 
@@ -148,16 +160,16 @@ class BrowserUrlScannerTest {
     fun discovery_foreignTree_isNotProbedOrCached() {
         val scanner = scanner("https://betting.example.com")
         val foreign = chromeRoot("x").apply { packageName = "com.other.app" }
-        assertNull(scanner.viewIdFor("com.opera.browser") { foreign })
+        assertNull(scanner.viewIdNow("com.opera.browser") { foreign })
         // The package's own tree still discovers it: the foreign probe cached nothing.
-        assertEquals("com.opera.browser:id/url_bar", scanner.viewIdFor("com.opera.browser") { chromeRoot("x") })
+        assertEquals("com.opera.browser:id/url_bar", scanner.viewIdNow("com.opera.browser") { chromeRoot("x") })
     }
 
     @Test
     fun discovery_unknownPackageTreeRoot_isProbed() {
         // Robolectric roots carry no package name; a null tree package must not block the probe.
         val scanner = scanner("https://betting.example.com")
-        assertEquals("com.brave.browser:id/url_bar", scanner.viewIdFor("com.brave.browser") { chromeRoot("x") })
+        assertEquals("com.brave.browser:id/url_bar", scanner.viewIdNow("com.brave.browser") { chromeRoot("x") })
     }
 
     // --- Scanning ---
@@ -165,7 +177,7 @@ class BrowserUrlScannerTest {
     @Test
     fun matchingUrl_blocksAfterDebounce() {
         val scanner = scanner("https://betting.example.com/sports")
-        val viewId = scanner.viewIdFor("com.android.chrome") { chromeRoot("x") }!!
+        val viewId = scanner.viewIdNow("com.android.chrome") { chromeRoot("x") }!!
         val gen = stateMachine.advance("com.android.chrome", 1, detectionTimeNanos = 1L)
         scanner.onContentChanged("com.android.chrome", viewId, { chromeRoot("x") }, gen)
         assertTrue(results.isEmpty()) // debounce: nothing before the delay elapses
@@ -274,7 +286,7 @@ class BrowserUrlScannerTest {
         val scanner = scanner("https://limited.example.com", usageTodayMs = { if (it == "r2") 60_000L else null })
         for (pkg in listOf("com.android.chrome", "com.brave.browser", "org.mozilla.firefox")) {
             val gen = stateMachine.advance(pkg, 1, detectionTimeNanos = 1L)
-            val viewId = scanner.viewIdFor(pkg) { chromeRoot("x") }!!
+            val viewId = scanner.viewIdNow(pkg) { chromeRoot("x") }!!
             scanner.onContentChanged(pkg, viewId, { chromeRoot("x") }, gen)
             idle()
         }
@@ -363,6 +375,150 @@ class BrowserUrlScannerTest {
         idle()
         assertEquals(1, results.size)
         assertEquals(BlockDecision.Block("CRITICAL", true), results[0].second)
+    }
+
+    // --- Tree reads off the main thread (ANR 2026-12-20, ADR #345) ---
+
+    @Test
+    fun resolveViewId_probeRunsOffTheCallerThread() {
+        val queued = ArrayDeque<Runnable>()
+        val scanner = scanner("https://betting.example.com", treeExecutor = Executor { queued.add(it) })
+        val caller = Thread.currentThread()
+        var probeThread: Thread? = null
+        var resolved: String? = null
+        var resolvedOn: Thread? = null
+        val root = chromeRoot("x")
+        scanner.resolveViewId("com.android.chrome", { probeThread = Thread.currentThread(); root }) {
+            resolved = it
+            resolvedOn = Thread.currentThread()
+        }
+        // The probe was queued, not run on the caller's thread.
+        assertNull(resolved)
+        assertNull(probeThread)
+        assertEquals(1, queued.size)
+        val worker = Thread(queued.removeFirst())
+        worker.start()
+        worker.join()
+        assertTrue("tree read ran on the main thread", probeThread !== caller)
+        assertNull("answer must be posted to main, not called from the worker", resolved)
+        idle()
+        assertEquals(CHROME_BAR, resolved)
+        assertEquals(caller, resolvedOn)
+    }
+
+    @Test
+    fun onContentChanged_treeReadRunsOffTheCallerThread() {
+        val queued = ArrayDeque<Runnable>()
+        val scanner = scanner("https://betting.example.com", treeExecutor = Executor { queued.add(it) })
+        val gen = stateMachine.advance("com.android.chrome", 1, detectionTimeNanos = 1L)
+        val caller = Thread.currentThread()
+        var readThread: Thread? = null
+        scanner.onContentChanged("com.android.chrome", CHROME_BAR, {
+            readThread = Thread.currentThread()
+            chromeRoot("x")
+        }, gen)
+        idle() // debounce fires on main and dispatches the tree read; it does not run here
+        assertEquals(1, queued.size)
+        assertNull(readThread)
+        assertTrue(results.isEmpty())
+        val worker = Thread(queued.removeFirst())
+        worker.start()
+        worker.join()
+        assertTrue("tree read ran on the main thread", readThread !== caller)
+        assertTrue("result must be posted to main", results.isEmpty())
+        idle()
+        assertEquals(1, results.size)
+        assertEquals(BlockDecision.Block("CRITICAL", true), results[0].second)
+    }
+
+    @Test
+    fun cancelledScan_dropsTheLateTreeRead() {
+        val queued = ArrayDeque<Runnable>()
+        val scanner = scanner("https://betting.example.com", treeExecutor = Executor { queued.add(it) })
+        val gen = stateMachine.advance("com.android.chrome", 1, detectionTimeNanos = 1L)
+        scanner.onContentChanged("com.android.chrome", CHROME_BAR, { chromeRoot("x") }, gen)
+        idle()
+        assertEquals(1, queued.size)
+        scanner.cancelPending() // service teardown while the read is in flight
+        queued.removeFirst().run()
+        idle()
+        assertTrue(results.isEmpty())
+    }
+
+    @Test
+    fun inspectForeground_readsOffTheCallerThreadAndAnswersOnMain() {
+        val queued = ArrayDeque<Runnable>()
+        val scanner = scanner("https://www.example.com/page", treeExecutor = Executor { queued.add(it) })
+        val caller = Thread.currentThread()
+        val root = chromeRoot("x").apply { packageName = "com.android.chrome" }
+        var readThread: Thread? = null
+        var page: ForegroundBar? = null
+        var answeredOn: Thread? = null
+        fun runQueued() {
+            while (queued.isNotEmpty()) {
+                val worker = Thread(queued.removeFirst())
+                worker.start()
+                worker.join()
+            }
+        }
+        scanner.inspectForeground({ readThread = Thread.currentThread(); root }) {
+            page = it
+            answeredOn = Thread.currentThread()
+        }
+        // Root read -> (main) probe -> (main) page-host read -> (main) ForegroundBar. Each hop
+        // runs off main and delivers on main; nothing answers early.
+        assertNull(page)
+        runQueued()
+        idle()
+        assertTrue("root read ran on the main thread", readThread !== caller)
+        assertNull(page)
+        runQueued()
+        idle()
+        assertNull(page)
+        runQueued()
+        idle()
+        assertEquals(
+            ForegroundBar("com.android.chrome", root.windowId, CHROME_BAR, "www.example.com"),
+            page,
+        )
+        assertEquals(caller, answeredOn)
+    }
+
+    @Test
+    fun resolveViewId_probeAlreadyInFlight_answersNullWithoutReadingTheTreeAgain() {
+        val queued = ArrayDeque<Runnable>()
+        val scanner = scanner("https://betting.example.com", treeExecutor = Executor { queued.add(it) })
+        val root = chromeRoot("x")
+        var reads = 0
+        var first: String? = null
+        var firstCalled = false
+        scanner.resolveViewId("com.android.chrome", { reads++; root }) { first = it; firstCalled = true }
+        assertEquals(1, queued.size)
+        var second: String? = null
+        var secondCalled = false
+        scanner.resolveViewId("com.android.chrome", { reads++; root }) { second = it; secondCalled = true }
+        assertTrue("a probe already in flight must answer immediately", secondCalled)
+        assertNull(second)
+        assertEquals(1, queued.size)
+        queued.removeFirst().run()
+        idle()
+        assertTrue(firstCalled)
+        assertEquals(CHROME_BAR, first)
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun cancelledProbe_dropsTheLateAnswer() {
+        val queued = ArrayDeque<Runnable>()
+        val scanner = scanner("https://betting.example.com", treeExecutor = Executor { queued.add(it) })
+        var resolved: String? = null
+        var called = false
+        scanner.resolveViewId("com.android.chrome", { chromeRoot("x") }) { resolved = it; called = true }
+        scanner.cancelPending()
+        queued.removeFirst().run()
+        idle()
+        assertTrue("late probe delivery after cancelPending must be dropped", !called)
+        assertNull(resolved)
     }
 
     private fun idleFor(duration: Duration) =

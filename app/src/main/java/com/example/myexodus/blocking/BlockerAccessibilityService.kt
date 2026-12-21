@@ -54,7 +54,7 @@ import kotlinx.coroutines.runBlocking
  * Enhanced Mode blocking engine (spec §8 Steps 4–8, Data Flow §6): every event runs
  * emergency-exclusion first (fail-open), then normalizer + monotonic generation, then the
  * decision engine. Blocks show the per-display overlay; allows hide it. Content-changed events
- * on discovered browsers (toolbar view-ID probe, [BrowserUrlScanner.viewIdFor]) feed the
+ * on discovered browsers (toolbar view-ID probe, [BrowserUrlScanner.resolveViewId]) feed the
  * debounced URL scanner. Latency stages are recorded
  * per Architecture Decision 11. Null/empty packages are treated as unknown immediately and
  * hide the overlay — no retain window (stale-event protection is the generation check, §9).
@@ -364,16 +364,21 @@ class BlockerAccessibilityService : AccessibilityService() {
                 // real devices carry arbitrary browsers): a known toolbar view-ID in this
                 // package's own tree marks it a browser. Non-browsers bail before the
                 // generation advance — their content churn must not discard in-flight scans.
-                // Provider lambda: on memo hits no tree is read (binder round-trip per event).
-                val viewId = scanner.viewIdFor(packageName) { rootInActiveWindow }
-                    ?: return@onAccessibilityEvent
-                val generation = stateMachine.advance(packageName, normalized.windowId, detectionNanos)
-                scanGeneration = generation
-                scanDisplayId = displayId
-                // Root resolved at scan fire time: the event's source node is the page
-                // subtree, which never contains the toolbar's address bar (caught
-                // on-device 2026-08-27 — scans came back empty until resolved at fire time).
-                scanner.onContentChanged(packageName, viewId, { rootInActiveWindow }, generation)
+                // The probe's tree read runs off the main thread (2026-12-20 ANR, ADR #345):
+                // a memo hit answers inline, a first-sight probe later — and a probe that
+                // resolves after a newer foreground transition must not revive this event.
+                val arrivalGeneration = stateMachine.currentGeneration
+                scanner.resolveViewId(packageName, { rootInActiveWindow }) { viewId ->
+                    if (viewId == null) return@resolveViewId
+                    if (stateMachine.currentGeneration != arrivalGeneration) return@resolveViewId
+                    val generation = stateMachine.advance(packageName, normalized.windowId, detectionNanos)
+                    scanGeneration = generation
+                    scanDisplayId = displayId
+                    // Root resolved at scan fire time: the event's source node is the page
+                    // subtree, which never contains the toolbar's address bar (caught
+                    // on-device 2026-08-27 — scans came back empty until resolved at fire time).
+                    scanner.onContentChanged(packageName, viewId, { rootInActiveWindow }, generation)
+                }
             }
             // All other event types are ignored by the engine (typed fall-through).
             else -> Unit
@@ -504,11 +509,6 @@ class BlockerAccessibilityService : AccessibilityService() {
                 // switch — never probes; with a card up, switching to an unclassified
                 // package costs one probe (memoized; failed probes retried every 10 s).
                 val current = overlay.currentContent(displayId)
-                val barId = if (current is OverlayContent.UrlBlocked) {
-                    scanner.viewIdFor(packageName) { rootInActiveWindow }
-                } else {
-                    null
-                }
                 // A daily-limit wall is persistent (user ruling 2026-09-27): no foreground
                 // change lifts it — not the walled app's own WSC churn, and not the
                 // launcher coming forward after the wall's eviction. Only its Close button
@@ -537,10 +537,20 @@ class BlockerAccessibilityService : AccessibilityService() {
                 // Allow still yields it (the banner follows the foreground).
                 val warningHere =
                     (current as? OverlayContent.Warning)?.packageName == packageName
-                if (barId != null) {
-                    scanGeneration = generation
-                    scanDisplayId = displayId
-                    scanner.onContentChanged(packageName, barId, { rootInActiveWindow }, generation)
+                if (current is OverlayContent.UrlBlocked) {
+                    // URL-card evidence: re-ask the address bar off the main thread (the tree
+                    // IPC blocks for seconds — 2026-12-20 ANR, ADR #345). The scan answer
+                    // decides, never the WSC arrival; a stale answer dies on the generation
+                    // check inside onContentChanged and the generation gate in hide().
+                    scanner.resolveViewId(packageName, { rootInActiveWindow }) { barId ->
+                        if (barId != null) {
+                            scanGeneration = generation
+                            scanDisplayId = displayId
+                            scanner.onContentChanged(packageName, barId, { rootInActiveWindow }, generation)
+                        } else if (!overlay.isShown(displayId) || !restrictedPaneBeside(displayId, window)) {
+                            overlay.hide(generation, displayId)
+                        }
+                    }
                 } else if (wallScene != null) {
                     if (wallScene.packageName == packageName) closeBlockedApp(packageName)
                 } else if (appBlockScene != null) {
@@ -1201,51 +1211,53 @@ class BlockerAccessibilityService : AccessibilityService() {
     }
 
     private fun evaluateCategoryCard(host: String, categoryIds: IntArray) {
-        val root = runCatching { rootInActiveWindow }.getOrNull()
-        if (root == null) {
-            Log.i(TAG, "category card skip host=$host reason=no-root")
-            return
+        // Tree reads run off the main thread (2026-12-20 ANR, ADR #345); this callback lands
+        // back on main. A late answer after teardown is dropped by the scanner.
+        scanner.inspectForeground({ rootInActiveWindow }) { page ->
+            if (page == null) {
+                Log.i(TAG, "category card skip host=$host reason=no-root")
+                return@inspectForeground
+            }
+            val packageName = page.packageName
+            if (packageName.isNullOrEmpty()) {
+                Log.i(TAG, "category card skip host=$host reason=no-root-package")
+                return@inspectForeground
+            }
+            if (packageName == this.packageName) {
+                Log.i(TAG, "category card skip host=$host reason=own-window")
+                return@inspectForeground
+            }
+            if (page.viewId == null) {
+                Log.i(TAG, "category card skip host=$host fg=$packageName reason=not-browser")
+                return@inspectForeground
+            }
+            val pageHost = page.pageHost
+            if (pageHost == null || !sameSite(host, pageHost)) {
+                Log.i(TAG, "category card skip host=$host fg=$packageName pageHost=$pageHost reason=not-page-host")
+                return@inspectForeground
+            }
+            // §4.10 schema v2: the address bar proves the user's page IS the blocked site — count
+            // it (distinct websites per category per day, deduped in the runtime). Before the
+            // scene-up skip: a new blocked site navigated under a standing card still counts.
+            domainIntel.noteCategorySite(pageHost)
+            val displayId = windowFor(page.windowId)?.displayIdOrDefault() ?: Display.DEFAULT_DISPLAY
+            if (overlay.currentContent(displayId) != null) {
+                Log.i(TAG, "category card skip host=$host reason=scene-up")
+                return@inspectForeground
+            }
+            Log.i(TAG, "category card show host=$host fg=$packageName pageHost=$pageHost cats=${categoryIds.joinToString()}")
+            overlay.show(
+                stateMachine.currentGeneration,
+                displayId,
+                overlay.displayBounds(displayId),
+                OverlayContent.CategoryBlocked(
+                    host = displayHost(host),
+                    categoryLabel = categoryLabel(categoryIds),
+                    browserPackage = packageName,
+                ),
+            )
+            pendingCategoryBlocks.removeAll { it.host == host }
         }
-        val packageName = runCatching { root.packageName?.toString() }.getOrNull()
-        if (packageName.isNullOrEmpty()) {
-            Log.i(TAG, "category card skip host=$host reason=no-root-package")
-            return
-        }
-        if (packageName == this.packageName) {
-            Log.i(TAG, "category card skip host=$host reason=own-window")
-            return
-        }
-        val viewId = scanner.viewIdFor(packageName) { root }
-        if (viewId == null) {
-            Log.i(TAG, "category card skip host=$host fg=$packageName reason=not-browser")
-            return
-        }
-        val pageHost = scanner.pageHost(root, viewId)
-        if (pageHost == null || !sameSite(host, pageHost)) {
-            Log.i(TAG, "category card skip host=$host fg=$packageName pageHost=$pageHost reason=not-page-host")
-            return
-        }
-        // §4.10 schema v2: the address bar proves the user's page IS the blocked site — count
-        // it (distinct websites per category per day, deduped in the runtime). Before the
-        // scene-up skip: a new blocked site navigated under a standing card still counts.
-        domainIntel.noteCategorySite(pageHost)
-        val displayId = windowFor(root.windowId)?.displayIdOrDefault() ?: Display.DEFAULT_DISPLAY
-        if (overlay.currentContent(displayId) != null) {
-            Log.i(TAG, "category card skip host=$host reason=scene-up")
-            return
-        }
-        Log.i(TAG, "category card show host=$host fg=$packageName pageHost=$pageHost cats=${categoryIds.joinToString()}")
-        overlay.show(
-            stateMachine.currentGeneration,
-            displayId,
-            overlay.displayBounds(displayId),
-            OverlayContent.CategoryBlocked(
-                host = displayHost(host),
-                categoryLabel = categoryLabel(categoryIds),
-                browserPackage = packageName,
-            ),
-        )
-        pendingCategoryBlocks.removeAll { it.host == host }
     }
 
     /** The pending category card a committed page now proves: the address bar shows the same

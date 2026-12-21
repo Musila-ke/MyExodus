@@ -15,6 +15,7 @@ import java.security.MessageDigest
 import java.security.PublicKey
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,7 +41,15 @@ class DatasetUpdater @Inject constructor(
     private val diagnostics: DiagnosticsRecorder,
 ) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // The foreground trigger is fire-and-forget: an exception escaping checkIfDue would reach
+    // the thread's default handler and kill the process (the 2026-12-15 FATAL, ADR #345). The
+    // worker path already wraps the call in runCatching; this handler gives the scope the same
+    // closed-failure guarantee.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+            Log.w(TAG, "dataset check threw: ${e.javaClass.simpleName}")
+        },
+    )
     private val mutex = Mutex()
     private val downloader = DatasetDownloader()
 

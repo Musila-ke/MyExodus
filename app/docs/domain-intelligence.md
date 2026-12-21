@@ -143,7 +143,11 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   because the hop guard rejected the signed query on GitHub's redirect to
   `release-assets.githubusercontent.com`; redirect hops now allow the short-lived signed
   query while still pinning the initial github.com URL and banning user-info/fragments.**
-  `DatasetRedirectTest` pins the hop policy.
+  `DatasetRedirectTest` pins the hop policy. **Offline checks (2026-12-21, ADR #345):** a due
+  check with no DNS/network now returns the closed `metadata_unreachable` failure — the
+  connect throw at `responseCode` is caught in `DatasetDownloader.open` and the
+  fire-and-forget ViewModel trigger's scope carries a `CoroutineExceptionHandler`; the
+  2026-12-15 v67 FATAL was an uncaught `UnknownHostException` from the pre-fix `open()`.
 - UI: `ui/settings/CategorySettingsScreen.kt` (+ `DomainIntelViewModel`), status row in
   Settings, partner inbox in `ui/partner/CategoryReportsView.kt`.
 - **Category block card:** a blocked DNS answer calls
@@ -152,7 +156,8 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   owner report 2026-12-14: Jumia's ad-tech subresources — pubmatic, tapad, 360yield,
   media.net, rubiconproject, agkn — are classified Adult in the dataset and raised the Adult
   card over unrelated pages). `BrowserUrlScanner.pageHost(root, viewId)` reads the address
-  bar (null while mid-edit or non-page text) and `sameSite(blockedHost, pageHost)` accepts
+  bar (null while mid-edit or non-page text; tree reads run off the main thread through
+  `inspectForeground`, ADR #345) and `sameSite(blockedHost, pageHost)` accepts
   only equal or dot-boundary suffix hosts either way (Chrome's `www.` elision); a mismatch
   logs `category card skip … reason=not-page-host` and shows nothing. Because the address
   bar may still show the previous page when the QNAME lookup fires, the blocked host is
