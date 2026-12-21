@@ -154,6 +154,9 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   connect throw at `responseCode` is caught in `DatasetDownloader.open` and the
   fire-and-forget ViewModel trigger's scope carries a `CoroutineExceptionHandler`; the
   2026-12-15 v67 FATAL was an uncaught `UnknownHostException` from the pre-fix `open()`.
+  Device-proven 2026-12-21 (API-37 AVD, ADR #345 Device proof): v79 FATAL at 16:42:08.553 on
+  the offline Settings → Category blocking screen; v81 returns `metadata_unreachable` with
+  the process alive and the failure recorded in the ledger.
 - UI: `ui/settings/CategorySettingsScreen.kt` (+ `DomainIntelViewModel`), status row in
   Settings, partner inbox in `ui/partner/CategoryReportsView.kt`.
 - **Category block card:** a blocked DNS answer calls

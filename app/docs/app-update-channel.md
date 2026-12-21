@@ -84,7 +84,34 @@ anonymously fetched release APK — `lastUpdateTime` 2026-12-21 16:18:24, `first
 `DnsSinkholeVpnService` bound and VPN network CONNECTED on `tun0` owned by uid 10423 (DNS
 192.0.2.53); `EnforcementForegroundService` foreground (channel `protection_status`);
 `BlockerAccessibilityService` enabled + bound ("MyExodus blocker"); crash buffer empty;
-rotation guard `accelerometer_rotation=0 user_rotation=0`.
+rotation guard `accelerometer_rotation=0 user_rotation=0`. **v81 device proof — ADR #345
+live repro (2026-12-21, AVD `MyExodus_API37` / android-37.0 google_apis x86_64, userdebug;
+offline-crash pair on release builds, scanner evidence on the v81 debug build of dev
+`3de3d6a`):** (1) Offline dataset check — v79/1.1.77 fresh install, network off, Settings →
+Category blocking → FATAL 16:42:08.553 (`am_crash … GaiException, android_getaddrinfo failed:
+EAI_NODATA`; dropbox `UnknownHostException` ← `DatasetDownloader.open(DatasetDownloader.kt:201)`
+← `fetchEnvelope` ← `check` ← `checkIfDue`), process died; v81/1.1.79 `install -r` over v79
+still offline, same screen → `W MyExodusDatasetUpdater: dataset check failed:
+metadata_unreachable`, pid alive, crash buffer empty, `domain_intel_update.xml` failures=1 /
+last_failure=metadata_unreachable, ledger `{"a":"domain_intel","c":"metadata_unreachable"}`,
+screen "No site list installed yet". (2) URL-scanner off-main tree reads — Chrome discovery
+17:06:57.556 `address bar discovered: com.android.chrome -> com.android.chrome:id/url_bar`;
+scans 17:07:01.531 `url scan gen=3 focused=false 'example.com' -> Allow` and 17:08:05–09
+`'en.wikipedia.org/wiki/Android_(operating_system)'`; SIGQUIT `trace_03` (17:07:58.225) and
+`trace_05` (17:12:29.598) show `MyExodusUrlTree` blocked in
+`findAccessibilityNodeInfosByViewId` (`BrowserUrlScanner.kt:360`, `DumpLatencyMs` 6875.86 /
+8313.51) while `main` idles in `Looper.loop` (0.45 ms); cached pool 1→4 threads in `trace_04`,
+back to 1 in `trace_06`. (3) Residual main-thread reads captured — `trace_06` (17:12:38.940)
+`main` in `onAccessibilityEvent(BlockerAccessibilityService.kt:198)` →
+`windowFor(BlockerAccessibilityService.kt:1375)` → `getWindows` →
+`AccessibilityInteractionClient.getWindowsOnAllDisplays` → binder during an app-switch storm
+(CPU pressure `some avg10=99.63`): two WSC transitions took 4.1 s / 4.7 s event→decide (calm
+17:08:01.892: same ms); Chrome ANR'd (`am_anr … com.android.chrome … Waited 5025ms`,
+17:13:04.735), MyExodus did not — 0 `am_anr`, crash buffer empty, no new dropbox entry, pid
+7612 alive, service bound, scans continuing (`17:12:38.430 url scan gen=3 … -> Allow`). Full
+evidence: `app/docs/device-evidence-2026-12-21-adr345-live-repro.md` (also ADR #345 Device
+proof). (`uiautomator dump` destroys the accessibility service on
+this AVD — avoided during these runs.)
 
 **Publication record, 2026-12-19 (v79/1.1.77).** Carries ADR #341 (owner report 2026-12-19,
 day-7 milestone notification only posted at app open because a background evaluation stamped
