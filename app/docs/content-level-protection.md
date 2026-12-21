@@ -17,15 +17,20 @@ implementation until Stage 0 has produced a written go/no-go").**
 The §3.1 repository reconnaissance map and the §8.1 Stage 0 written decision (**NO-GO** —
 Stage 0 not yet executable) are recorded in the two sections below.
 
-### What is wired (2026-12-18, v76/1.1.74)
+### What is wired (2026-12-18, v76/1.1.74; YouTube Strict switch added 2026-12-21, v83/1.1.81)
 
 - **Gate:** `DomainIntelRuntime.safeSearchActive` = `snapshot?.isCategoryEnabled(ADULT) == true`
   — active only while the user's explicit Adult category opt-in is on (an existing snapshot is
-  required; until the first snapshot loads, queries forward unchanged). No new setting was added.
+  required; until the first snapshot loads, queries forward unchanged). Owner directive
+  2026-12-21 (ADR #346): inside that gate the YouTube Strict provider has its own default-on
+  **Restrict YouTube** switch — `SafeSearchSettings` (`safe_search_settings/youtube_restricted`,
+  absent = true) exposed as `DomainIntelRuntime.youtubeRestricted`; off leaves the other four
+  providers enforced. The switch row lives on the Adult category card (only while Adult is on).
 - **Hook:** `DnsSinkholeVpnService.handleDns` — after the policy blocklist and engine shape, a
   mapped exact-QNAME `A/AAAA` query is **chased**, `CNAME` gets a synthesized CNAME, and
   `SVCB(64)/HTTPS(65)` gets NODATA (NODATA hides the type-65 address hints). The blocklist stays
-  authoritative; unmapped names and other QTYPEs fall through byte-for-byte unchanged.
+  authoritative; unmapped names and other QTYPEs fall through byte-for-byte unchanged. Both
+  controller calls receive `domainIntel.youtubeRestricted`.
 - **Chase (why):** Bionic's `getaddrinfo` never follows a CNAME-only reply (`getanswer()` sets
   `canonname`, no target re-query → `h_errno=NO_RECOVERY` → `EAI_FAIL`; Chrome showed
   `DNS_PROBE_FINISHED_NXDOMAIN` for mapped names on the first wiring). So A/AAAA is resolved
@@ -62,6 +67,16 @@ Stage 0 not yet executable) are recorded in the two sections below.
   the owner-directed manifest extension of 2026-12-18 (below); Private DNS (DoT) was off on the
   phone but turning it on, Chrome Secure DNS, VPN/proxy or direct IP bypass port-53 DNS; TCP/53
   is relayed without DNS parsing (no `DNS_TCP53_UNSUPPORTED` ledger row yet).
+- **YouTube Strict switch device proof (X6532, 2026-12-21, release v82 — identical toggle code;
+  v83 adds only ADR #347):** default ON — all five YouTube hostnames → `restrict.youtube.com`
+  with the other four providers still mapped; switched OFF via the Adult card
+  (`uiautomator dump` checked=false) — after the resolver cache expired all five resolved
+  normally while the other providers stayed mapped, and the YouTube app watch screen showed the
+  "Comments 2.4M" row (unrestricted); switched back ON (checked=true) — mapping returned after
+  the real-answer cache expired (~23:13:10), and after `am force-stop
+  com.google.android.youtube` the watch screen showed no comments row (the "Ask" bar in its
+  place) → restricted. Left ON (default). Honest limit of the switch: real upstream answers
+  (when off) cache with their own TTLs, so re-enabling can take ~3 min to take effect.
 
 What shipped in the foundation step (pure logic + unit tests):
 
@@ -71,7 +86,8 @@ What shipped in the foundation step (pure logic + unit tests):
 | SafeSearch manifest | `contentprotection/SafeSearchManifest.kt` | Plan §8.3 v1 manifest: 14 exact-QNAME mappings across 5 providers (Google Search incl. `www.google.co.ke`, Bing Search, Edge sidebar, DuckDuckGo, **Yandex Search** — owner-directed extension 2026-12-18, YouTube Strict's 5 hostnames) → canonical targets; exact lookup only, no suffix/wildcard matching (`:53`); YouTube's 5 documented exclusions (`:46-48`); `SCHEMA_VERSION=1`; per-entry documentation URL + `verifiedOn` | `SafeSearchManifestTest` 5/5 |
 | Detection cooldown | `contentprotection/DetectionCooldown.kt` | Plan §8.9 / §12.1: sliding-cooldown dedupe keyed by `DetectionKey(packageName, windowId, categoryId)` (`:24` — no region coordinates or frame number), window measured from the last emitted observation (no fixed-bucket boundary duplicates), bounded map (expired entries pruned), backwards clock cannot unlock an emit | `DetectionCooldownTest` 10/10 |
 | DNS synthesis builders | `vpn/DnsMessages.kt` | Plan §8.3: `buildCname` — question echoed verbatim, RCODE=0, one CNAME RR to the manifest target (never synthesized A/AAAA), TTL clamped to `MAX_SYNTHETIC_TTL_SECONDS = 60`; `buildNoData` — SVCB(64)/HTTPS(65) NODATA with negative-cache SOA, TTL+MINIMUM clamped to 60; `buildSafeSearchChase` (2026-12-18) — CNAME + relayed upstream CNAME/A/AAAA, TTLs ≤60, ≤8 records, ≤512 B; both echo an option-less EDNS OPT (DO preserved) when the request carried EDNS; `buildCategoryNxDomain` refactored onto the same header/OPT helpers with byte-identical output | `DnsSafeSearchBuildersTest` 19/19 + existing `DnsMessagesTest` 6/6 |
-| SafeSearch controller | `contentprotection/NetworkSafeSearchController.kt` | Plan §8.3: `chaseMapping(query, enabled)` → A/AAAA mapped entries (chase path); `answer(query, packet, offset, enabled)` → CNAME query synthesized CNAME, SVCB(64)/HTTPS(65) NODATA; exact IN-class manifest lookup only; other QTYPEs/classes null | `NetworkSafeSearchControllerTest` 11/11 |
+| SafeSearch controller | `contentprotection/NetworkSafeSearchController.kt` | Plan §8.3: `chaseMapping(query, enabled, youtubeRestricted = true)` → A/AAAA mapped entries (chase path); `answer(query, packet, offset, enabled, youtubeRestricted = true)` → CNAME query synthesized CNAME, SVCB(64)/HTTPS(65) NODATA; `lookupEnabled()` drops `youtube_strict` entries when the switch is off (ADR #346); exact IN-class manifest lookup only; other QTYPEs/classes null | `NetworkSafeSearchControllerTest` 14/14 |
+| YouTube Strict switch | `contentprotection/SafeSearchSettings.kt`, `ui/settings/CategorySettingsScreen.kt` | Owner directive 2026-12-21 (ADR #346): `youtube_restricted` default true, persisted app-private; "Restrict YouTube" row on the Adult card (contentDescription "Restrict YouTube"); off leaves Google/Bing/DuckDuckGo/Yandex mapped | `SafeSearchSettingsTest` 3/3 |
 | SafeSearch gate | `domainintel/DomainPolicySnapshot.kt`, `domainintel/DomainIntelRuntime.kt` | `isCategoryEnabled(id)` exact membership; `safeSearchActive = snapshot?.isCategoryEnabled(ADULT) == true` | `DomainPolicySnapshotTest` 2/2 |
 
 Manifest provenance (provider pages re-verified 2026-12-18 via live fetch):

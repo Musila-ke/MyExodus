@@ -45,6 +45,8 @@ class DomainIntelViewModel @Inject constructor(
         val protectionSharing: Boolean = false,
         val ageVerified: Boolean = false,
         val activation: DomainDatasetActivation? = null,
+        /** Owner directive 2026-12-21: the default-on YouTube Strict switch inside Adult. */
+        val youtubeRestricted: Boolean = true,
     )
 
     val status: StateFlow<DomainIntelStatus> = runtime.status
@@ -58,6 +60,7 @@ class DomainIntelViewModel @Inject constructor(
         val protectionSharing: Boolean,
         val ageVerified: Boolean,
         val rules: List<com.example.myexodus.data.db.entity.RestrictionRule>,
+        val youtubeRestricted: Boolean,
     )
 
     fun refresh() {
@@ -86,6 +89,7 @@ class DomainIntelViewModel @Inject constructor(
                 protectionSharing = loaded.protectionSharing,
                 ageVerified = loaded.ageVerified,
                 activation = loaded.activation,
+                youtubeRestricted = loaded.youtubeRestricted,
             )
         }
     }
@@ -101,6 +105,7 @@ class DomainIntelViewModel @Inject constructor(
                 protectionSharing = sharing?.enabled == true,
                 ageVerified = sharing?.ageVerified == true,
                 rules = store.restrictionRuleDao().getActiveRules(),
+                youtubeRestricted = runtime.youtubeRestricted,
             )
         }.getOrNull()
     }
@@ -115,6 +120,10 @@ class DomainIntelViewModel @Inject constructor(
 
     fun setProtectionSharing(enabled: Boolean) = write {
         runtime.setProtectionSharing(enabled)
+    }
+
+    fun setYoutubeRestricted(enabled: Boolean) = write {
+        runtime.youtubeRestricted = enabled
     }
 
     fun confirmAge() = write { runtime.setAgeVerified(true) }

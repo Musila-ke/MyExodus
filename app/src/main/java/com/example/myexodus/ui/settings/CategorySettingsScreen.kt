@@ -94,6 +94,7 @@ internal fun CategorySettingsScreen(
             state.categories.forEach { category ->
                 CategoryCard(
                     category = category,
+                    youtubeRestricted = state.youtubeRestricted,
                     onToggleBlocking = { enabled ->
                         if (enabled) confirmEnable = category
                         else viewModel.setEnabled(category.definition.id, false)
@@ -107,6 +108,11 @@ internal fun CategorySettingsScreen(
                         } else {
                             viewModel.setShared(category.definition.id, share)
                         }
+                    },
+                    onToggleYoutube = if (category.definition.id == CategoryTaxonomy.ADULT) {
+                        viewModel::setYoutubeRestricted
+                    } else {
+                        null
                     },
                 )
             }
@@ -198,8 +204,10 @@ internal fun CategorySettingsScreen(
 @Composable
 private fun CategoryCard(
     category: DomainIntelViewModel.CategoryUi,
+    youtubeRestricted: Boolean,
     onToggleBlocking: (Boolean) -> Unit,
     onToggleShare: (Boolean) -> Unit,
+    onToggleYoutube: ((Boolean) -> Unit)?,
 ) {
     val name = stringResource(categoryNameRes(category.definition.id))
     Surface(
@@ -260,6 +268,29 @@ private fun CategoryCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (onToggleYoutube != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(R.string.categories_youtube_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                stringResource(R.string.categories_youtube_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = youtubeRestricted,
+                            onCheckedChange = onToggleYoutube,
+                            modifier = Modifier.width(52.dp).semantics {
+                                contentDescription = "Restrict YouTube"
+                            },
+                        )
+                    }
                 }
             }
         }

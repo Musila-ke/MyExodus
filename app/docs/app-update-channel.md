@@ -39,10 +39,49 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-21):** `policy-000052` (sequence 52, OFFER 81/1.1.79, rollout 100,
-sequence-4 dataset metadata) is latest, `artifact-v81` is the matching APK; publisher state
-`{highestPolicySequence: 52, highestVersionCode: 81}`. Dated publication records appear inline
+**Current head (2026-12-22):** `policy-000053` (sequence 53, OFFER 83/1.1.81, rollout 100,
+sequence-4 dataset metadata) is latest, `artifact-v83` is the matching APK; publisher state
+`{highestPolicySequence: 53, highestVersionCode: 83}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-22 (v83/1.1.81).** Carries ADR #346 (YouTube Strict switch,
+owner directive 2026-12-21: per-provider default-on toggle inside the Adult opt-in; off
+leaves the other four SafeSearch providers enforced) and ADR #347 (`vpn-tun` pump spin fix:
+`Os.poll` on API ≥ 28 + 10 ms zero-read backoff — a non-blocking TUN fd on the X6532 kept one
+core at 100% for hours, pre-existing since before v81; device evidence + battery re-check in
+`app/docs/device-evidence-2026-12-21-youtube-toggle-battery.md`). v82 was built and
+device-tested (toggle leg) but never published. Release notes "v83 (1.1.81): YouTube
+restricted mode is now its own switch — on by default; turn it off in Settings → Category
+blocking → Adult content → Restrict YouTube to use YouTube normally while the other SafeSearch
+sites stay restricted. Also fixed a background CPU loop in the VPN tunnel that could drain
+battery on some phones." Built with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`;
+versionCode 83 / versionName 1.1.81, APK 53,464,725 bytes, SHA-256
+`5dd4b959feeadc8881aaac4342448b7097b6c94e009897ea799ca16989b0764e`, `UPDATE_RELEASE_REPOSITORY`
+value `Musila-ke/MyExodus-Releases` present in the classes dex (BuildConfig, classes4.dex),
+signed by the release identity (certificate SHA-256 `8f881880…854b`). Gates before publish:
+JVM suite 327 suites / 3,143 tests / 0 failures / 0 errors / 0 skipped; no functions or rules
+changes since the 2026-12-19 deploy (nothing else to deploy); `:app:lintDebug` alone "No
+issues found."; Opengrep 2.2.0 0 findings (7 rules / 628 files / 32 partially analyzed);
+Gitleaks 8.30.1 history 310 commits (23.33 MB) + worktree (20.21 MB) 0 leaks; Trivy 0.77.0 app
+lockfile 46 HIGH/CRITICAL (42H/4C, baseline-identical), functions 0; `UpdatePolicyTest` 27/27
+after signing. `artifact-v83` published as an immutable prerelease (`app-release.apk`,
+53,464,725 B); `policy-000053` published as latest with `update-manifest.json` (1,334 B,
+SHA-256 `36881df279afeb15ae0549357b5b482d9f85f091aa52b694043db8837a794cd3`, payload
+`policySequence` 53, cohort salt `fea5fa2a50c796b3553cb14e9429bb64`, rollout 100) plus the
+four `dataset-*.json` assets re-attached from policy-000052 (sequence-4 envelopes:
+`dataset-root.json` 2,187 B `fd6ae602…`; `dataset-timestamp.json` 555 B `140a9601…`;
+`dataset-snapshot.json` 551 B `eea5fb88…`; `dataset-targets.json` 1,115 B `9fe81dde…`).
+Verified anonymously: `/releases/latest` redirects to `policy-000053`; the live manifest
+hashes to `36881df2…4cd3` and decodes to sequence 53, OFFER 83/1.1.81 at rollout 100 with the
+signed notes; the anonymous APK download is 53,464,725 bytes with SHA-256 `5dd4b959…07e4e`;
+all four dataset assets match byte-for-byte. **X6532 physical leg PASSED (2026-12-22,
+wireless adb `192.168.0.106:5555`):** `install -r` of the built release APK — `versionCode 83
+/ versionName 1.1.81`, `lastUpdateTime` 2026-12-21 23:35:08, `firstInstallTime` 2026-11-15
+17:13:06 preserved; installed `base.apk` SHA-256 `5dd4b959…07e4e` equals the published
+artifact byte-for-byte; process pid 17638 alive; `tun0` up; crash buffer empty; all five
+YouTube hostnames → `restrict.youtube.com` (216.239.38.120) after the switch was confirmed ON
+in the UI (it was found OFF at 00:02 and restored — evidence doc §6); rotation guard
+`accelerometer_rotation=0 user_rotation=0`.
 
 **Publication record, 2026-12-21 (v81/1.1.79).** Carries ADR #342 (relative-day labels count
 calendar days), ADR #343 (protection copy says what the phone reported and what is not

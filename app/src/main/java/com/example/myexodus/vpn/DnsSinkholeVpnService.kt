@@ -15,6 +15,10 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.myexodus.BuildConfig
@@ -155,6 +159,12 @@ class DnsSinkholeVpnService : VpnService() {
         const val FIN_DRAIN_MS = 2_000L
         const val DRAIN_POLL_MS = 50L
 
+        /** Idle poll slice before re-checking `running` (data wakes the poll immediately). */
+        const val TUN_POLL_TIMEOUT_MS = 250L
+
+        /** Backoff when the TUN read returns 0 (non-blocking fd EAGAIN, ADR #347). */
+        const val TUN_ZERO_READ_BACKOFF_MS = 10L
+
         /** SOS §8.13: GMS is disallowed from the TUN so FCM push delivery is never
          *  sinkholed (no runtime permission needed for a disallow entry). */
         const val GMS_PACKAGE = "com.google.android.gms"
@@ -277,6 +287,8 @@ class DnsSinkholeVpnService : VpnService() {
             }
             publisher.loadFastPath() // sync policy cache first; authoritative reload follows async
             domainIntel.ensureLoaded() // category policy load (§6.1); forwarding until ready
+            // Owner directive 2026-12-21: warm the YouTube-restricted pref off the TUN pump thread.
+            runCatching { domainIntel.youtubeRestricted }
             rebuildBlocklist()
             scope.launch { publisher.loadFromDb() }
             val fd = Builder().apply {
@@ -439,10 +451,39 @@ class DnsSinkholeVpnService : VpnService() {
         val buf = ByteArray(2048)
         try {
             FileInputStream(fd.fileDescriptor).use { input ->
+                // X6532 Android 14 hands out a non-blocking TUN fd: IoBridge.read maps EAGAIN
+                // to 0, so a bare read loop spun one core at 100% for hours (ADR #347). Poll
+                // first: an idle tunnel blocks in the kernel instead of throwing per iteration.
+                val pollFds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    arrayOf(StructPollfd().apply {
+                        this.fd = fd.fileDescriptor
+                        events = OsConstants.POLLIN.toShort()
+                    })
+                } else {
+                    null
+                }
                 while (running) {
+                    if (pollFds != null) {
+                        val ready = try {
+                            Os.poll(pollFds, TUN_POLL_TIMEOUT_MS.toInt())
+                        } catch (e: ErrnoException) {
+                            Log.w(TAG, "tun poll failed: ${e.message ?: e.javaClass.simpleName}")
+                            break
+                        }
+                        if (ready <= 0) continue
+                    }
                     val n = input.read(buf)
                     if (n == -1) { Log.w(TAG, "tun read EOF"); break }
-                    if (n == 0) continue // spurious zero-read on some OEM TUN kernels — not EOF
+                    if (n == 0) {
+                        // Readable poll that still yields EAGAIN (or API < 28): back off, never spin.
+                        try {
+                            Thread.sleep(TUN_ZERO_READ_BACKOFF_MS)
+                        } catch (e: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            break
+                        }
+                        continue
+                    }
                     dispatch(buf.copyOf(n))
                 }
             }
@@ -535,7 +576,8 @@ class DnsSinkholeVpnService : VpnService() {
         }
         // Content-level plan §8.3 / FR-02: while the user's explicit Adult-category opt-in is
         // on, exact mapped owner names get a synthesized SafeSearch CNAME/NODATA (the blocklist
-        // above stays authoritative; unmapped names fall through unchanged).
+        // above stays authoritative; unmapped names fall through unchanged). Owner directive
+        // 2026-12-21: YouTube Strict additionally follows its own default-on switch.
         val safeSearchActive = domainIntel.safeSearchActive
         if (safeSearchActive != safeSearchActiveLatched) {
             safeSearchActiveLatched = safeSearchActive
@@ -547,7 +589,8 @@ class DnsSinkholeVpnService : VpnService() {
         }
         // A/AAAA cannot be answered with a bare CNAME (Bionic won't chase it): resolve the
         // canonical target upstream through the normal pending machinery, then compose.
-        val chaseMapping = NetworkSafeSearchController.chaseMapping(query, safeSearchActive)
+        val youtubeRestricted = domainIntel.youtubeRestricted
+        val chaseMapping = NetworkSafeSearchController.chaseMapping(query, safeSearchActive, youtubeRestricted)
         if (chaseMapping != null) {
             noteSafeSearchHit(query)
             // INV-7: qname is user DNS data — outcomes and types only.
@@ -555,7 +598,7 @@ class DnsSinkholeVpnService : VpnService() {
             startSafeSearchChase(ip, udp, packet, query, chaseMapping.canonicalTarget)
             return
         }
-        val safeAnswer = NetworkSafeSearchController.answer(query, packet, udp.payloadOffset, safeSearchActive)
+        val safeAnswer = NetworkSafeSearchController.answer(query, packet, udp.payloadOffset, safeSearchActive, youtubeRestricted)
         if (safeAnswer != null) {
             val out = VpnPacket.buildUdpPacket(ip.dst, ip.src, udp.dstPort, udp.srcPort, safeAnswer)
             val written = writeTun(out)

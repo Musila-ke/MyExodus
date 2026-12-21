@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.util.Log
 import com.example.myexodus.BuildConfig
 import com.example.myexodus.blocking.RulesSnapshotPublisher
+import com.example.myexodus.contentprotection.SafeSearchSettings
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.domainusage.PublicSuffixList
 import com.example.myexodus.data.db.entity.DomainDatasetActivation
@@ -62,6 +63,7 @@ class DomainIntelRuntime @Inject constructor(
     private val updateState: DatasetUpdateState,
     private val activationMac: DatasetStateMac,
     private val psl: PublicSuffixList,
+    private val safeSearchSettings: SafeSearchSettings,
 ) {
 
     companion object {
@@ -147,6 +149,14 @@ class DomainIntelRuntime @Inject constructor(
      */
     val safeSearchActive: Boolean
         get() = snapshot?.isCategoryEnabled(CategoryTaxonomy.ADULT) == true
+
+    /**
+     * Owner directive 2026-12-21: the YouTube Strict provider inside the SafeSearch tier has
+     * its own default-on switch; off leaves the other providers enforced.
+     */
+    var youtubeRestricted: Boolean
+        get() = safeSearchSettings.youtubeRestricted
+        set(value) { safeSearchSettings.youtubeRestricted = value }
 
     /** True when a dataset snapshot is published — raw classification is possible. */
     val classificationReady: Boolean

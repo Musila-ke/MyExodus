@@ -21,6 +21,9 @@ object SafeSearchManifest {
 
     const val SCHEMA_VERSION = 1
 
+    /** Provider token for the YouTube Strict entries; also the ledger token (§14.1). */
+    const val PROVIDER_YOUTUBE_STRICT = "youtube_strict"
+
     private const val GOOGLE_SEARCH_DOC = "https://support.google.com/websearch/answer/186669"
     private const val BING_DOC = "https://support.microsoft.com/en-us/bing/blocking-explicit-content-with-safesearch"
     private const val DUCKDUCKGO_DOC = "https://duckduckgo.com/duckduckgo-help-pages/features/safe-search/"
@@ -43,11 +46,11 @@ object SafeSearchManifest {
         SafeSearchMapping("yandex_search", "www.yandex.ru", "familysearch.yandex.ru", MappingAction.CNAME, YANDEX_DOC, VERIFIED_ON),
         SafeSearchMapping("yandex_search", "yandex.com", "familysearch.yandex.ru", MappingAction.CNAME, YANDEX_DOC, VERIFIED_ON),
         SafeSearchMapping("yandex_search", "www.yandex.com", "familysearch.yandex.ru", MappingAction.CNAME, YANDEX_DOC, VERIFIED_ON),
-        SafeSearchMapping("youtube_strict", "www.youtube.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
-        SafeSearchMapping("youtube_strict", "m.youtube.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
-        SafeSearchMapping("youtube_strict", "youtubei.googleapis.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
-        SafeSearchMapping("youtube_strict", "youtube.googleapis.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
-        SafeSearchMapping("youtube_strict", "www.youtube-nocookie.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
+        SafeSearchMapping(PROVIDER_YOUTUBE_STRICT, "www.youtube.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
+        SafeSearchMapping(PROVIDER_YOUTUBE_STRICT, "m.youtube.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
+        SafeSearchMapping(PROVIDER_YOUTUBE_STRICT, "youtubei.googleapis.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
+        SafeSearchMapping(PROVIDER_YOUTUBE_STRICT, "youtube.googleapis.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
+        SafeSearchMapping(PROVIDER_YOUTUBE_STRICT, "www.youtube-nocookie.com", "restrict.youtube.com", MappingAction.CNAME, YOUTUBE_DOC, VERIFIED_ON),
     )
 
     /** Names the provider docs say must never be CNAMEd (YouTube's explicit exclusion list). */

@@ -172,6 +172,60 @@ class NetworkSafeSearchControllerTest {
         }
     }
 
+    @Test
+    fun youtubeRestrictedOffLeavesYoutubeHostnamesUnchanged() {
+        val youtube = SafeSearchManifest.entries.filter {
+            it.provider == SafeSearchManifest.PROVIDER_YOUTUBE_STRICT
+        }
+        assertEquals(5, youtube.size)
+        for (entry in youtube) {
+            for (qtype in listOf(1, 28, 5, 64, 65)) {
+                val (query, packet) = query(entry.qname, qtype)
+                assertNull(
+                    "${entry.qname} qtype=$qtype must be unanswered when YouTube is off",
+                    NetworkSafeSearchController.answer(query, packet, 0, true, youtubeRestricted = false),
+                )
+                assertNull(NetworkSafeSearchController.chaseMapping(query, true, youtubeRestricted = false))
+            }
+        }
+    }
+
+    @Test
+    fun youtubeRestrictedOffKeepsOtherProvidersMapped() {
+        val others = SafeSearchManifest.entries.filter {
+            it.provider != SafeSearchManifest.PROVIDER_YOUTUBE_STRICT
+        }
+        assertTrue(others.isNotEmpty())
+        for (entry in others) {
+            val (q, p) = query(entry.qname, 5)
+            val reply = NetworkSafeSearchController.answer(q, p, 0, true, youtubeRestricted = false)
+            assertNotNull("${entry.qname} CNAME must stay answered", reply)
+            val (target, _) = DnsMessages.readName(reply!!, q.questionEnd + 12)!!
+            assertEquals(entry.canonicalTarget, target)
+            for (qtype in listOf(1, 28)) {
+                val (qa, pa) = query(entry.qname, qtype)
+                assertEquals(
+                    entry.canonicalTarget,
+                    NetworkSafeSearchController.chaseMapping(qa, true, youtubeRestricted = false)?.canonicalTarget,
+                )
+                assertNull(
+                    "${entry.qname} qtype=$qtype must not be answered with a bare CNAME",
+                    NetworkSafeSearchController.answer(qa, pa, 0, true, youtubeRestricted = false),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun youtubeRestrictedOnStillRequiresTheAdultGate() {
+        val (q, p) = query("www.youtube.com", 5)
+        assertNotNull(NetworkSafeSearchController.answer(q, p, 0, true, youtubeRestricted = true))
+        assertNull(NetworkSafeSearchController.answer(q, p, 0, false, youtubeRestricted = true))
+        val (qa, _) = query("www.youtube.com", 1)
+        assertNotNull(NetworkSafeSearchController.chaseMapping(qa, true, youtubeRestricted = true))
+        assertNull(NetworkSafeSearchController.chaseMapping(qa, false, youtubeRestricted = true))
+    }
+
     private fun withEdns(base: ByteArray, doBit: Boolean): ByteArray {
         val buf = ByteBuffer.allocate(base.size + 11)
         buf.put(base, 0, base.size)

@@ -2249,6 +2249,8 @@
     <string name="categories_protection_share_title">Share protection status</string>
     <string name="categories_protection_share_subtitle">Lets your partner see whether category blocking is active on this device</string>
     <string name="categories_stop_all_sharing">Stop all sharing</string>
+    <string name="categories_youtube_title">Restrict YouTube</string>
+    <string name="categories_youtube_subtitle">Keeps YouTube in restricted mode through DNS. Turn off to use YouTube normally; other SafeSearch sites stay restricted.</string>
     <string name="category_name_social">Social media</string>
     <string name="category_name_adult">Adult content</string>
     <string name="category_name_betting">Betting</string>
