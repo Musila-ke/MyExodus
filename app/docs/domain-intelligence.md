@@ -291,6 +291,21 @@ timestamps), `partner_protection_report_only` (protection reported, no check-in 
 with the plan's original copy kept for the no-information case. Server deploy: `getCategoryInbox`
 2026-12-13; shipped in v67/1.1.65.
 
+**Copy revised 2026-12-21 (owner report; ADR #343).** The 2026-12-20/21 "website filter is
+off" gaps for Arsene traced to the app's own tunnel being down after an overnight process
+restart (the 60 s settle window hides the restart snapshot; the app re-ensures the tunnel at
+boot/package-replaced or on app open) — nobody switched a filter off. Owner directive: the
+card, notification, Recent activity and Rules & blocks copy must say what the phone reported
+and what is not running instead of "off". Revised strings: `partner_protection_active/
+degraded/stopped` now lead with "The phone's last report says…"; `partner_protection_unknown`
+is "No recent check-in from the phone; protection status is unknown." (owner-directed
+deviation from the plan's verbatim "No recent device check-in; protection status is
+unknown." — the operative clause is unchanged); `partner_permission_lost_vpn(_past)` is
+"Website blocking isn't/wasn't running on their phone, so website rules aren't/weren't
+enforced"; `partner_monitoring_body_limited` is "Some protection checks aren't running on
+their phone, so it may miss things." No logic change; string ids and call sites unchanged.
+Carried by v80/1.1.78.
+
 **Fixed the never-reports status, 2026-12-14 (owner incident: an account with
 `protectionSharing=true` since 12-12 and no `protectionStatus/{uid}` document — the partner
 card read "Unknown; checked in 9h ago" forever).** Root cause was client-side: the worker

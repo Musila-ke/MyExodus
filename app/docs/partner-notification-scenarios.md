@@ -6,6 +6,11 @@ dashboard's accuracy and its empty-share copy. **Source answers below were read 
 first; the device run only confirms or contradicts them.** No scenario may be marked PASSED on a
 guess.
 
+**Copy note 2026-12-21 (ADR #343, owner directive):** the permission-loss VPN line and the
+protection-status strings were revised ("Website blocking isn't running on their phone…",
+"The phone's last report says…"). PASS rows below quote the copy current on their date and stay
+as written.
+
 **Reset 2026-11-09 (owner order, fresh start):** the Kelvin↔John pair was ended on both phones
 (X6532C erased locally and confirmed the partner device's erasure; X6532 accepted the remote end
 and now shows "No partner yet"), and every rule was deleted on both phones (X6532: the Adult

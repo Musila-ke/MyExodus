@@ -6667,3 +6667,27 @@ The exact wedged await was never proven: suspended coroutines leave no thread st
 **Verified.** JVM: `PartnerPresentationTest` 30/30 (3 new: `relativeTime_daysAreCalendarDays_notElapsedFloors` — the Dec 20/15/18 shape; `relativeTime_hoursStayElapsed_untilTheCalendarDayMoves` — 23 h stays hours, 25 h across midnight is Days(1), 6 calendar days stays, 7 calendar days becomes Older at 6d23h elapsed; `relativeTime_dstFallBackDay_sameDatePast24h_staysHours` — America/New_York 2023-11-05). Full JVM suite 324 suites / 3,123 tests / 0 failures / 0 errors / 0 skipped; `:app:lintDebug` alone "No issues found.". Device leg pending the next release install on X6532.
 
 **Honest limits.** The change reaches every surface that shares `relativeTime` (partner dashboard preview, Days-free caption, rules & blocks, plans, category reports) — consistent by design; the widget's age qualifier keeps elapsed-days buckets.
+
+## #343 — Protection Copy Says What the Phone Reported and What Is Not Running, Not "Off" (owner directive 2026-12-21)
+
+**Status.** Implemented on dev 2026-12-21, carried by the next release (v80/1.1.78); JVM suite and lint alone verified; device leg recorded on the v80 X6532 install.
+
+**Context.** Owner report 2026-12-21: the "website filter is off" gap notification fired for Arsene (two gap rows, 2026-12-20 and 2026-12-21). Investigation (server ingest logs, protectionStatus heartbeat, partner traces): nothing was switched off — "website filter" is the app's own DNS/VPN tunnel (`DnsSinkholeVpnService`), and the gap is raised when a monitoring snapshot arrives with `WEBSITE_FILTER` absent while a live website rule needs it (ADR #336 probe `VpnLifecycle.isWebsiteFilterAvailable`). Both gaps fit the same nightly shape: an overnight process restart at ~02:00–02:30 EAT where the 60 s settle window suppresses the restart snapshot and the next snapshot records the tunnel down; Dec 21 the tunnel stayed down past 08:06 EAT and came back ~08:42 EAT (off-cadence on-change snapshot after the app was opened; the app only re-ensures the tunnel at boot/package-replaced or on app open — `BootReceiver`, `MainActivity`, `HomeScreen`, `RulesScreen`). The old copy nonetheless read like someone had switched a setting off: "The website filter is off", "The device reports protection is off", "Some checks are off on their phone". Owner directive: "a better message would have been nice a more accurate one for both notifications info in cards in recent activity , rules and updates and protection."
+
+**Decision.** Seven `strings.xml` lines revised; same ids, same call sites, no logic change:
+
+1. `partner_permission_lost_vpn`: "The website filter is off, so website rules aren’t enforced" → "Website blocking isn’t running on their phone, so website rules aren’t enforced".
+2. `partner_permission_lost_vpn_past`: "The website filter was off, so website rules weren’t enforced" → "Website blocking wasn’t running on their phone, so website rules weren’t enforced". The ADR #326 past-tense split for feed history is unchanged.
+3. `partner_monitoring_body_limited`: "Some checks are off on their phone, so it may miss things." → "Some protection checks aren’t running on their phone, so it may miss things."
+4. `partner_protection_active`: "The device reports protection is on." → "The phone’s last report says protection is on."
+5. `partner_protection_degraded`: "The device reports protection is limited, so some blocks may not run." → "The phone’s last report says protection is limited, so some blocks may not run."
+6. `partner_protection_stopped`: "The device reports protection is off." → "The phone’s last report says protection is off."
+7. `partner_protection_unknown`: "No recent device check-in; protection status is unknown." → "No recent check-in from the phone; protection status is unknown."
+
+**Plan note (owner-directed deviation).** Decision 7 is the Domain Intelligence plan's verbatim FR-17 sentence (plan lines 325 and 561: "show 'No recent device check-in; protection status is unknown.'"). The owner's 2026-12-21 directive revised it: the operative clause ("protection status is unknown") is unchanged and the plan's intent — silence reads as unknown, never as deliberate disabling — is preserved; only the subject phrasing changed ("from the phone" for "device check-in"). The plan's copy rule otherwise stands.
+
+**Rejected.** (a) Adding a cause field to the copy (e.g. "the tunnel stopped") — the sender does not carry a tunnel-stop cause in the snapshot (open observability gap, not part of a copy change); (b) rewriting the "Protection was turned off remotely on the device." line (`partner_protection_disabled`) — that path is an explicit remote-off action and the sentence is accurate; (c) touching historical evidence docs and scenario PASS rows that quote the old copy — they record what the app showed on their date and stay as written.
+
+**Verified.** JVM: full suite 324 suites / 3,123 tests / 0 failures / 0 errors / 0 skipped (the peer tests resolve the revised resources by id — `PartnerNotificationsTest` 48/48, `PartnerPresentationTest` 30/30); Android lint `:app:lintDebug` alone "No issues found.". Device leg on the v80 X6532 install PENDING_DEVICE.
+
+**Honest limits.** The copy states what the phone reported; it does not say why a tunnel was down or why a check was not running — a tunnel-stop cause is still not carried in the monitoring wire (the only remote trace of it is the Crashlytics `diag/vpn` hop).
