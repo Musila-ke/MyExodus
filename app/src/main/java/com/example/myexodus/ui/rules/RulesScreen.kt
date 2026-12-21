@@ -324,13 +324,13 @@ fun RulesScreen(
     // ever rendering (device-found 2026-10-17, tap did nothing).
     val consentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { VpnLifecycle.ensure(context, hasRules = true) }
+    ) { VpnLifecycle.ensureByUser(context, hasRules = true) }
     val enableWebsiteEngine: () -> Unit = remember(context, consentLauncher) {
         {
             VpnLifecycle.consentIntent(context)?.let { consent ->
                 context.markExpectedExternal("vpn_consent")
                 consentLauncher.launch(consent)
-            } ?: VpnLifecycle.ensure(context, hasRules = true)
+            } ?: VpnLifecycle.ensureByUser(context, hasRules = true)
         }
     }
 

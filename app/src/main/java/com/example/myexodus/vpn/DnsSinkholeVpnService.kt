@@ -1262,6 +1262,9 @@ class DnsSinkholeVpnService : VpnService() {
     override fun onRevoke() {
         Log.w(TAG, "MARKER: vpn-state REVOKED")
         diagnostics?.record(DiagnosticArea.VPN, "revoked")
+        // ADR #344: the revoke must outlive this process — a fresh process reads STOPPED, and
+        // on OEMs that keep the consent the background re-ensure would reclaim the slot.
+        VpnLifecycle.markRevoked(this)
         setState(VpnEngineState.REVOKED)
         // FR-17: explicit turn-off beat (the worker is consent-gated); periodic beats keep
         // reporting STOPPED after this, and the 75-minute window only applies if beats stop.
@@ -1370,7 +1373,7 @@ class DnsSinkholeVpnService : VpnService() {
                     .setSmallIcon(android.R.drawable.stat_sys_warning)
                     .setContentTitle(title)
                     .setContentText(text)
-                    // #26: the copy says "re-open the app to turn it back on" — the tap must
+                    // #26: the copy says "Re-enable protection from the app." — the tap must
                     // land on Rules, where the activation row and consent dialog live.
                     .setContentIntent(
                         PendingIntent.getActivity(

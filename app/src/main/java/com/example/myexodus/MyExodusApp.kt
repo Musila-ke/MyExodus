@@ -53,6 +53,7 @@ import com.example.myexodus.blocking.EnhancedModeHealthMonitor
 import com.example.myexodus.blocking.HealthCheckWorker
 import com.example.myexodus.blocking.ProtectionStatusMonitor
 import com.example.myexodus.blocking.ProtectionStatusStore
+import com.example.myexodus.blocking.RulesSnapshotPublisher
 import com.example.myexodus.blocking.enqueueDailyMaintenance
 import com.example.myexodus.update.UpdateCheckWorker
 import com.example.myexodus.update.UpdateCoordinator
@@ -73,6 +74,7 @@ import com.example.myexodus.streaks.MilestoneScheduler
 import com.example.myexodus.streaks.StreakNotifications
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.StartupTrace
+import com.example.myexodus.vpn.VpnLifecycle
 import com.example.myexodus.widget.ProtectionSnapshotWriter
 import dagger.hilt.android.HiltAndroidApp
 import java.util.concurrent.Executor
@@ -92,6 +94,7 @@ import kotlinx.coroutines.launch
 class MyExodusApp : Application(), Configuration.Provider {
 
     @Inject lateinit var rulesStoreFactory: AppRulesStoreFactory
+    @Inject lateinit var rulesSnapshotPublisher: RulesSnapshotPublisher
     @Inject lateinit var activityLogStore: ActivityLogStore
     @Inject lateinit var databaseMigration: DatabaseMigration
     @Inject lateinit var hiltWorkerFactory: HiltWorkerFactory
@@ -375,6 +378,14 @@ class MyExodusApp : Application(), Configuration.Provider {
                 // idle turn is when that message is guaranteed to run straight after the call.
                 Looper.myQueue().addIdleHandler {
                     EnforcementForegroundService.ensureOnProcessStart(this@MyExodusApp)
+                    // ADR #344: a process death takes the in-process VPN service with it
+                    // (START_NOT_STICKY) and nothing used to re-ensure the tunnel until the
+                    // app was opened. Same hook as the FGS re-arm: every process start
+                    // re-ensures from the published snapshot; VpnLifecycle holds START while
+                    // a revoke is on record so this never reclaims a revoked slot.
+                    applicationScope.launch {
+                        VpnLifecycle.ensureFromSnapshot(this@MyExodusApp, rulesSnapshotPublisher)
+                    }
                     false
                 }
             }
@@ -542,6 +553,11 @@ class MyExodusApp : Application(), Configuration.Provider {
                         appLockCoordinator.get().state.first { it == AppLockState.UNLOCKED }
                     }
                     runStartupVaultMaintenance(true)
+                }
+                // A process started pre-unlock skipped onCreate's unlocked block — the same
+                // process-start tunnel re-ensure (ADR #344) runs here instead.
+                applicationScope.launch {
+                    VpnLifecycle.ensureFromSnapshot(this@MyExodusApp, rulesSnapshotPublisher)
                 }
             }
             // A process started pre-unlock skipped onCreate's scheduling block; R09 requires

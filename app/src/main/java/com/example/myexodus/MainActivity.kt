@@ -382,6 +382,9 @@ class MainActivity : FragmentActivity() {
         // #26: the website tunnel follows the rules — up when any live website rule exists
         // (consent permitting), down when the last one leaves. Runs at this boundary so a
         // return from the consent dialog or system settings lands the freshly-valid answer.
+        // ADR #344: opening the app is the user's answer to a revoke — clears the hold that
+        // kept background process starts from reclaiming the slot.
+        VpnLifecycle.markUserPresent(applicationContext)
         refreshWebsiteLimitTunnel()
         // Updater R01: foreground entry joins the 24-hour discovery check when one is due.
         UpdateCheckWorker.enqueueForegroundIfDue(this)
@@ -405,12 +408,7 @@ class MainActivity : FragmentActivity() {
      */
     private fun refreshWebsiteLimitTunnel() {
         lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                rulesSnapshotPublisher.loadFastPath()
-                rulesSnapshotPublisher.loadFromDb()
-                val hasRules = rulesSnapshotPublisher.snapshot.urlRules.isNotEmpty()
-                VpnLifecycle.ensure(applicationContext, hasRules)
-            }.onFailure { Log.w(TAG, "tunnel ensure-pass failed", it) }
+            VpnLifecycle.ensureFromSnapshot(applicationContext, rulesSnapshotPublisher)
         }
     }
 

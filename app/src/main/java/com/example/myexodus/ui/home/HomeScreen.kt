@@ -298,7 +298,7 @@ fun HomeScreen(
     val vpnConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
-        VpnLifecycle.ensure(labelContext.applicationContext, hasRules = true)
+        VpnLifecycle.ensureByUser(labelContext.applicationContext, hasRules = true)
         scope.launch {
             readiness = withContext(Dispatchers.IO) {
                 readBlockingReadiness(labelContext, hasLiveWebsiteRule(rules.orEmpty(), nowMillis))
@@ -309,7 +309,7 @@ fun HomeScreen(
         VpnLifecycle.consentIntent(labelContext)?.let { consent ->
             labelContext.markExpectedExternal("vpn_consent")
             vpnConsentLauncher.launch(consent)
-        } ?: VpnLifecycle.ensure(labelContext.applicationContext, hasRules = true)
+        } ?: VpnLifecycle.ensureByUser(labelContext.applicationContext, hasRules = true)
     }
     // LIMITED can now mean any of four gaps; the chip opens the gap that is actually down.
     // Polling-only names accessibility as its defining gap; otherwise the missing grant is

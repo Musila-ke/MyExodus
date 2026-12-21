@@ -43,14 +43,10 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         scope.launch {
             try {
-                publisher.loadFromDb()
                 // #26: same SSOT as the in-app pass — the publisher's url rules (the blocking
                 // policy itself). Runs after the authoritative load so a rule edit that predates
-                // the reboot is seen.
-                runCatching {
-                    val hasRules = publisher.snapshot.urlRules.isNotEmpty()
-                    VpnLifecycle.ensure(context.applicationContext, hasRules)
-                }.onFailure { Log.w(TAG, "tunnel ensure-pass failed", it) }
+                // the reboot is seen (ADR #344: shared ensure-pass).
+                VpnLifecycle.ensureFromSnapshot(context.applicationContext, publisher)
             } finally {
                 pending.finish()
             }

@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.edit
+import com.example.myexodus.blocking.RulesSnapshotPublisher
 import com.example.myexodus.domainintel.DomainIntelGate
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
@@ -23,6 +25,10 @@ import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
  *   the screen comes back from the consent dialog.
  * - [com.example.myexodus.blocking.BootReceiver] — boot and `install -r` (both kill the
  *   process; without this the tunnel would stay down until the app was next opened).
+ * - [com.example.myexodus.MyExodusApp] — every post-unlock process start (ADR #344): a
+ *   process death takes the in-process VPN service with it, so the next process must
+ *   re-ensure instead of waiting for the app to be opened. Held while a revoke is on record
+ *   ([markRevoked]) — only the user's foreground entry clears that hold.
  *
  * Consent is the platform's own dialog ([VpnService.prepare]): never launched
  * automatically — the user reaches it through the explicit "turn on" row in Rules. A
@@ -148,6 +154,12 @@ object VpnLifecycle {
         }
         when (action) {
             Action.START -> {
+                if (isRevoked(context)) {
+                    Log.i(TAG, "start held: revoke on record, waiting for the user")
+                    diagnosticsRecorderOrNull(context)
+                        ?.record(DiagnosticArea.VPN, "ensure_skipped", "revoked_hold")
+                    return
+                }
                 Log.i(TAG, "starting website tunnel (live website rules present)")
                 diagnosticsRecorderOrNull(context)?.record(DiagnosticArea.VPN, "start")
                 start(context)
@@ -160,6 +172,57 @@ object VpnLifecycle {
             Action.NONE -> Unit
         }
     }
+
+    /**
+     * The snapshot-loading boundaries' tunnel pass — app foreground, boot/package-replaced
+     * and the every-process-start hook (ADR #344): publish the fast-path cache, rebuild from
+     * the store, then [ensure] on the published url rules. Never throws (the callers are
+     * handler-less scopes).
+     */
+    suspend fun ensureFromSnapshot(context: Context, publisher: RulesSnapshotPublisher) {
+        runCatching {
+            publisher.loadFastPath()
+            publisher.loadFromDb()
+            ensure(context, publisher.snapshot.urlRules.isNotEmpty())
+        }.onFailure { Log.w(TAG, "tunnel ensure-pass failed: ${it.javaClass.simpleName}") }
+    }
+
+    /**
+     * Revocation outlives the process (ADR #344): the engine state is in-process only, so a
+     * fresh process after [DnsSinkholeVpnService.onRevoke] read STOPPED. On OEMs that keep
+     * the VPN consent after a revoke (X6532/XOS, ADR #140), the process-start ensure would
+     * then reclaim the slot the user took back — the hostile pattern plan §8.4 rejects.
+     * [ensure] holds START while this flag is set; the user's foreground entry
+     * ([markUserPresent]) or an explicit turn-on ([ensureByUser]) clears it.
+     */
+    fun markRevoked(context: Context) {
+        runCatching {
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit(commit = true) { putBoolean(KEY_REVOKED, true) }
+        }
+    }
+
+    /** Clears the revoke hold: the user opened the app — the revoke notification's own
+     *  "Re-enable protection from the app." tap lands on MainActivity (Rules tab). */
+    fun markUserPresent(context: Context) {
+        runCatching {
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit { putBoolean(KEY_REVOKED, false) }
+        }
+    }
+
+    /** Explicit user "turn the website filter on" actions (Rules/Home turn-on rows and the
+     *  consent dialog's return): clears a revoke hold, then [ensure]. */
+    fun ensureByUser(context: Context, hasRules: Boolean) {
+        markUserPresent(context)
+        ensure(context, hasRules)
+    }
+
+    /** True when a revoke is on record and the user has not re-opened the app since. */
+    internal fun isRevoked(context: Context): Boolean = runCatching {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_REVOKED, false)
+    }.getOrDefault(false)
 
     fun start(context: Context) {
         runCatching {
@@ -188,4 +251,6 @@ object VpnLifecycle {
     }
 
     private const val TAG = "MyExodusVpnLifecycle"
+    private const val PREFS_NAME = "vpn_lifecycle"
+    private const val KEY_REVOKED = "revoked"
 }
