@@ -4,15 +4,21 @@
 production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
 with the remote kill switch are implemented; the backend is deployed (us-central1) and
 device-verified; v67/1.1.65 published (artifact-v67, policy-000039, 2026-12-13: the partner
-protection card echoes device check-ins). Dataset sequence 3 is live on the signed OTA channel
-(2026-12-14): release `dataset-v3` (prerelease, `domain_dataset_3.db.gz`, 13,559,089 bytes,
-SHA-256 `7fee78e8…6150ba`) and `policy-000040` (latest) carrying the sequence-3 metadata —
-645,617 rows, DB SHA-256 `a5a1ac15…5e0890`, minimumAppVersionCode 61. The bundled APK asset is
-still `domain_dataset_2.db` (sequence 2, 645,773 rows, CC-BY-SA-4.0); sequence 3 ships OTA
-only. Sequence 3 subtracts third-party infrastructure roots (ad/analytics/tracking/CDN/tag
-infrastructure, `tools/domain-dataset/third_party_infrastructure.txt`, 106 roots; the
-sequence-3 compile report rejected 161 feed entries as `third_party_infrastructure`, a
-3-rejection/1-accept self-check confirmed the subtraction in isolation). The §8.4
+protection card echoes device check-ins). Dataset sequence 4 is live on the signed OTA channel
+(2026-12-21): release `dataset-v4` (prerelease, `domain_dataset_4.db.gz`, 14,154,864 bytes,
+SHA-256 `87bbe600…cf6ce`) and `policy-000052` (latest) carrying the sequence-4 metadata —
+673,695 rows, DB SHA-256 `58d177c5…b63`, minimumAppVersionCode 61, expires 2027-01-20.
+Sequence 4 was compiled from freshly fetched IPFire lists (2026-12-20/21) and Bon-Appetit
+pinned commit `a2a9695d`; 831,475 rows before compile, 144,295 duplicates collapsed, 161
+entries rejected as `third_party_infrastructure`, 13,261 as `shared_hosting_root`; accepted
+per category social 817, adult 508,209, betting 131,782, video 2,785, shopping 30,102. It
+replaces sequence 3 (release `dataset-v3`, 2026-12-14, 645,617 rows, `policy-000040`). The
+bundled APK asset is still `domain_dataset_2.db` (sequence 2, 645,773 rows, CC-BY-SA-4.0);
+sequences 3 and 4 ship OTA only. Sequence 3 subtracts third-party infrastructure roots
+(ad/analytics/tracking/CDN/tag infrastructure, `tools/domain-dataset/third_party_infrastructure.txt`,
+106 roots; the sequence-3 compile report rejected 161 feed entries as
+`third_party_infrastructure`, a 3-rejection/1-accept self-check confirmed the subtraction in
+isolation); sequence 4 applies the same subtraction. The §8.4
 validation gate is NOT_RUN — it
 requires an independently reviewed held-out corpus (99% precision) and none exists; the
 compile report records that explicitly (`validationGate`). v68/1.1.66 (published 2026-12-14,

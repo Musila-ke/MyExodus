@@ -39,10 +39,52 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-19):** `policy-000051` (sequence 51, OFFER 79/1.1.77, rollout 100,
-sequence-3 dataset metadata) is latest, `artifact-v79` is the matching APK; publisher state
-`{highestPolicySequence: 51, highestVersionCode: 79}`. Dated publication records appear inline
+**Current head (2026-12-21):** `policy-000052` (sequence 52, OFFER 81/1.1.79, rollout 100,
+sequence-4 dataset metadata) is latest, `artifact-v81` is the matching APK; publisher state
+`{highestPolicySequence: 52, highestVersionCode: 81}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-21 (v81/1.1.79).** Carries ADR #342 (relative-day labels count
+calendar days), ADR #343 (protection copy says what the phone reported and what is not
+running), ADR #344 (process-start VPN re-ensure + persisted revoke hold — a process death no
+longer leaves the website tunnel down), and ADR #345 (offline dataset checks return the closed
+`metadata_unreachable` failure instead of crashing; every URL-scanner tree read runs off the
+main thread via the scanner's daemon executor). v80/1.1.78 was built and device-tested but
+never published — owner hold pending Alpha's report, lifted 2026-12-21 ("i'm tired of waiting
+for alpha ... push an update to releases ensure all that needs to be deployed is deployed
+too"). Release notes "v81 (1.1.79): website blocking is more reliable — the protected tunnel
+now comes back on its own after the app restarts, browser page scanning no longer freezes the
+app, and checking for dataset updates while offline no longer crashes. Protection copy now
+says what the phone reported, and \"days ago\" labels count calendar days." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 81 / versionName 1.1.79,
+APK 53,463,785 bytes, SHA-256
+`6a48a9595a81e061826ca548a0fc4b41722d93abb343557125b52573a29dde77`, `UPDATE_RELEASE_REPOSITORY`
+value `Musila-ke/MyExodus-Releases` present in the classes dex (classes4.dex, 3 matches),
+signed by the release identity (certificate SHA-256 `8f881880…854b`). Gates before publish:
+JVM suite 326 suites / 3,137 tests / 0 failures / 0 errors / 0 skipped; functions unit suite
+302/302 unchanged since the 2026-12-19 deploy (no functions or rules changes since; nothing
+else to deploy); `:app:lintDebug` alone "No issues found."; Opengrep 0 findings (7 rules / 630
+files / 32 partially analyzed); Gitleaks history 308 commits (23.31 MB) + worktree (20.16 MB)
+0 leaks; Trivy app lockfile 46 HIGH/CRITICAL (42H/4C, baseline-identical), functions 0;
+`UpdatePolicyTest` 27/27 after signing. `artifact-v81` published as an immutable prerelease
+(`app-release.apk`, 53,463,785 B); `policy-000052` published as latest with
+`update-manifest.json` (1,338 B, SHA-256
+`58d86a9c19c9744337493784b9a4eb8616091e96613961f1b4327bb7764133d7`, payload `policySequence`
+52, cohort salt `2cac2ba62c06145f9706e1fb7a6fddc0`, rollout 100) plus the four `dataset-*.json`
+assets carrying the sequence-4 envelopes (`dataset-root.json` 2,187 B `fd6ae602…` unchanged;
+`dataset-timestamp.json` 555 B `140a9601…`; `dataset-snapshot.json` 551 B `eea5fb88…`;
+`dataset-targets.json` 1,115 B `9fe81dde…`). Verified anonymously: `/releases/latest`
+redirects to `policy-000052`; the live manifest hashes to `58d86a9c…33d7` and decodes to
+sequence 52, OFFER 81/1.1.79 at rollout 100 with the signed notes; the anonymous APK download
+is 53,463,785 bytes with SHA-256 `6a48a959…dde77`; all four dataset assets match
+byte-for-byte; `dataset-v4` serves 200 (14,154,864 B). **X6532 physical leg PASSED
+(2026-12-21, wireless adb `192.168.0.106:5555`; USB detached):** `adb install -r` of the
+anonymously fetched release APK — `lastUpdateTime` 2026-12-21 16:18:24, `firstInstallTime`
+2026-11-15 17:13:06 preserved, `versionCode 81 / versionName 1.1.79`; process pid 14967 alive;
+`DnsSinkholeVpnService` bound and VPN network CONNECTED on `tun0` owned by uid 10423 (DNS
+192.0.2.53); `EnforcementForegroundService` foreground (channel `protection_status`);
+`BlockerAccessibilityService` enabled + bound ("MyExodus blocker"); crash buffer empty;
+rotation guard `accelerometer_rotation=0 user_rotation=0`.
 
 **Publication record, 2026-12-19 (v79/1.1.77).** Carries ADR #341 (owner report 2026-12-19,
 day-7 milestone notification only posted at app open because a background evaluation stamped
@@ -424,6 +466,23 @@ whose live Arsene pair would have received a gap notification —
 v71 → v72 through the live channel was not run (the device already ran v72 via `install -r`):
 the anonymous channel verification above covers manifest/signature/artifact integrity, and
 the update path itself is unchanged from v71.
+
+**Publication record, 2026-12-21 (dataset sequence 4, policy-000052).** Release `dataset-v4`
+published as an immutable prerelease with `domain_dataset_4.db.gz` (14,154,864 bytes,
+SHA-256 `87bbe6008be20a3eebeaf792b7007d555f03712a75ab554ff37ee19e52bcf6ce`; uncompressed DB
+35,999,744 bytes, SHA-256 `58d177c5f1511996562d72d432dada785ea729ec68541fb8fbb0e6492bfe6b63`,
+673,695 rows, minimumAppVersionCode 61, expiresAtUtc 1800448422264 = 2027-01-20; kill switch
+clear — `disabled=false`, `revokedSequences=[]`; `validationGate` NOT_RUN, §8.4 held-out
+corpus absent). Feeds: IPFire lists fetched 2026-12-20/21 (social, porn, gambling, streaming,
+shopping) and Bon-Appetit pinned commit `a2a9695db7ac0a31c1c91dba746b30934a607bdf` (428,204
+blocked / 23 allowlisted entries); 831,475 rows before compile → 673,695 (+28,078 vs sequence
+3's 645,617), 144,295 duplicates collapsed; accepted per category social 817, adult 508,209,
+betting 131,782, video 2,785, shopping 30,102; rejected third_party_infrastructure 161,
+shared_hosting_root 13,261, invalid_hostname 6, public_suffix 14; allowlistExcluded 43.
+`policy-000052` carries the sequence-4 metadata assets (`dataset-root.json` 2,187 B
+`fd6ae602…` unchanged; `dataset-timestamp.json` 555 B `140a9601…`; `dataset-snapshot.json`
+551 B `eea5fb88…`; `dataset-targets.json` 1,115 B `9fe81dde…`) alongside the v81 offer —
+see the v81 publication record above for the manifest hash and anonymous verification.
 
 **Publication record, 2026-12-14 (dataset sequence 3, policy-000040).** Release `dataset-v3`
 published as an immutable prerelease with `domain_dataset_3.db.gz` (13,559,089 bytes,

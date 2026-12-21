@@ -6651,7 +6651,7 @@ The exact wedged await was never proven: suspended coroutines leave no thread st
 
 ## #342 — Relative-Day Labels Count Calendar Days, Not Elapsed 24-Hour Floors (owner report 2026-12-20)
 
-**Status.** Implemented on dev 2026-12-20, not yet published (the next release carries it); JVM-verified (`PartnerPresentationTest` 30/30).
+**Status.** Implemented on dev 2026-12-20, carried by v81/1.1.79 (published 2026-12-21; v80/1.1.78 was built and device-tested but never published — owner hold lifted 2026-12-21); JVM-verified (`PartnerPresentationTest` 30/30).
 
 **Context.** Owner report 2026-12-20: in Partner → Rules & blocks, on Dec 20 the Dec 15 row read "4d ago" (5 days expected) and two Dec 18 rows disagreed — Chrome "2d ago", TikTok Lite "1d ago". `relativeTime` (`ui/partner/PartnerPresentation.kt`) bucketed days by `(now − then) / 86_400_000L`, so time of day decided the number: same-date rows landed on different floors and a row could contradict its own day-section header (`RulesView` groups by calendar date). The same helper feeds the dashboard alert preview, Days-free "Last event" caption, synced/since/gaps/requests tails, plans updated and category-report times (via `relativeTimeText`, `ui/ScheduleFormat.kt`).
 
@@ -6670,7 +6670,7 @@ The exact wedged await was never proven: suspended coroutines leave no thread st
 
 ## #343 — Protection Copy Says What the Phone Reported and What Is Not Running, Not "Off" (owner directive 2026-12-21)
 
-**Status.** Implemented on dev 2026-12-21, carried by the next release (v80/1.1.78); JVM suite and lint alone verified; device leg recorded on the v80 X6532 install.
+**Status.** Implemented on dev 2026-12-21, carried by v81/1.1.79 (published 2026-12-21; v80/1.1.78 was built and device-tested but never published — owner hold lifted 2026-12-21); JVM suite and lint alone verified; device leg and publication recorded in `app/docs/app-update-channel.md`.
 
 **Context.** Owner report 2026-12-21: the "website filter is off" gap notification fired for Arsene (two gap rows, 2026-12-20 and 2026-12-21). Investigation (server ingest logs, protectionStatus heartbeat, partner traces): nothing was switched off — "website filter" is the app's own DNS/VPN tunnel (`DnsSinkholeVpnService`), and the gap is raised when a monitoring snapshot arrives with `WEBSITE_FILTER` absent while a live website rule needs it (ADR #336 probe `VpnLifecycle.isWebsiteFilterAvailable`). Both gaps fit the same nightly shape: an overnight process restart at ~02:00–02:30 EAT where the 60 s settle window suppresses the restart snapshot and the next snapshot records the tunnel down; Dec 21 the tunnel stayed down past 08:06 EAT and came back ~08:42 EAT (off-cadence on-change snapshot after the app was opened; the app only re-ensures the tunnel at boot/package-replaced or on app open — `BootReceiver`, `MainActivity`, `HomeScreen`, `RulesScreen`). The old copy nonetheless read like someone had switched a setting off: "The website filter is off", "The device reports protection is off", "Some checks are off on their phone". Owner directive: "a better message would have been nice a more accurate one for both notifications info in cards in recent activity , rules and updates and protection."
 
@@ -6694,7 +6694,7 @@ The exact wedged await was never proven: suspended coroutines leave no thread st
 
 ## #344 — A Process Death No Longer Leaves the Website Tunnel Down: Process-Start Re-Ensure + a Persisted Revoke Hold (owner directive 2026-12-21)
 
-**Status.** Implemented on dev 2026-12-21, carried by the next release (v80/1.1.78 — built, not yet published: owner hold pending Alpha's report); JVM suite, lint alone and the X6532 device leg (v80 install) verified.
+**Status.** Implemented on dev 2026-12-21, carried by v81/1.1.79 (published 2026-12-21; v80/1.1.78 was built and device-tested but never published — owner hold lifted 2026-12-21); JVM suite, lint alone and the X6532 device leg verified; device leg and publication recorded in `app/docs/app-update-channel.md`.
 
 **Context.** Owner report 2026-12-21 on Arsene's "website filter is off" gap (ADR #343): the phone was not offline — hourly monitoring uploads ran 00:12 → 09:42 EAT through the gap (incl. the 02:00:28 / 02:01:13 burst). The app process restarted ~02:00 EAT. `DnsSinkholeVpnService` is in-process: its companion `VpnEngineState.state` (a static `@Volatile`) resets to `STOPPED` in a fresh process, and `onStartCommand` returns START_NOT_STICKY (plan §8.4 forbids a rebind loop, so the OS never restarts it). The ensure callers were `MainActivity.onResume`, `RulesScreen`, `HomeScreen` and `BootReceiver`; ADR #152's process-start hook re-armed only the foreground service. Nothing re-ensured the tunnel on a fresh process, so the tunnel stayed down 02:01 → 08:42:50 EAT (6 h 41 min) until the app was opened, and ADR #336's probe recorded WEBSITE_FILTER absent on every snapshot in that window — the same mechanism fits the 2026-12-20 gap. What killed the process is unknown (not needed for the fix).
 
@@ -6713,7 +6713,7 @@ The exact wedged await was never proven: suspended coroutines leave no thread st
 
 ## #345 — Two Live Cloud-Health Defects Fixed Before Publication: an Offline Dataset Check No Longer Crashes the App, and Browser URL Scanning No Longer Blocks the Main Thread (owner directive 2026-12-21)
 
-**Status.** Implemented on dev 2026-12-21, carried by the next release (v81/1.1.79); JVM suite and Android lint alone verified; publication and device leg recorded in `app/docs/app-update-channel.md`.
+**Status.** Implemented on dev 2026-12-21, carried by v81/1.1.79 (published 2026-12-21); JVM suite and Android lint alone verified; publication and device leg recorded in `app/docs/app-update-channel.md`.
 
 **Context.** The 2026-12-21 cloud health check (Crashlytics ingestion logs, Monitoring alerts, function logs) found two defects live in the published builds:
 
