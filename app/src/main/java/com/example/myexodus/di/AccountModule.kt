@@ -50,6 +50,8 @@ import com.example.myexodus.blocking.RulesRepository
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.LocalDatabaseMigration
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import dagger.Module
@@ -120,8 +122,12 @@ object AccountModule {
         planner: GuestImportPlanner,
         cloudGuard: ImportCloudGuard,
         scopeRecovery: ScopeRecoveryImporter,
+        diagnostics: DiagnosticsRecorder,
     ): GuestImportCoordinator =
-        GuestImportCoordinator(auth, transition, storeFactory, quarantine, rules, planner, cloudGuard) { record ->
+        GuestImportCoordinator(
+            auth, transition, storeFactory, quarantine, rules, planner, cloudGuard,
+            diagnostics = diagnostics,
+        ) { record ->
             if (ScopeRecoveryImporter.isRecoveryRecord(record)) {
                 // ADR #240: everything the same-device copy carries lands before its offer is
                 // retired; a failed restore keeps the offer so the next start retries.
@@ -137,7 +143,8 @@ object AccountModule {
     fun provideScopeSnapshotReader(
         @ApplicationContext context: Context,
         storeFactory: AppRulesStoreFactory,
-    ): ScopeSnapshotReader = KeystoreScopeSnapshotReader(context, storeFactory)
+        diagnostics: DiagnosticsRecorder,
+    ): ScopeSnapshotReader = KeystoreScopeSnapshotReader(context, storeFactory, diagnostics)
 
     @Provides
     @Singleton
@@ -148,6 +155,7 @@ object AccountModule {
         quarantine: GuestQuarantine,
         storeFactory: AppRulesStoreFactory,
         rules: RulesRepository,
+        diagnostics: DiagnosticsRecorder,
     ): ScopeRecoveryImporter = ScopeRecoveryImporter(
         auth,
         reader,
@@ -156,6 +164,7 @@ object AccountModule {
         storeFactory,
         rules,
         boundOffer = sessions::boundRecoveryOffer,
+        diagnostics = diagnostics,
     )
 
     @Provides
@@ -207,11 +216,11 @@ object AccountModule {
         WorkManager.getInstance(context).cancelUniqueWork(PARTNER_SYNC_WORK_NAME)
     }
 
-    /** §14: the stuck-session rails ride the same opt-out-aware non-fatal channel as the rest. */
+    /** §14: the stuck-session rails ride the opt-out-aware ledger/featureOutcome channel. */
     @Provides
     @Singleton
-    fun provideSessionTelemetry(crashReporting: CrashReporting): SessionTelemetry =
-        SessionTelemetry { event -> crashReporting.nonFatal(event) }
+    fun provideSessionTelemetry(diagnostics: DiagnosticsRecorder): SessionTelemetry =
+        SessionTelemetry { event -> diagnostics.record(DiagnosticArea.ACCOUNT, event) }
 
     /**
      * The switch completes with a process restart: it is the only teardown that provably leaves

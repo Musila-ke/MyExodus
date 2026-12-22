@@ -86,6 +86,7 @@ import com.example.myexodus.notifications.NotificationAccess
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
+import com.example.myexodus.telemetry.ProductAnalytics
 import com.example.myexodus.vpn.VpnLifecycle
 import com.example.myexodus.domainintel.DomainIntelGate
 import com.example.myexodus.data.db.AppRulesStoreFactory
@@ -194,6 +195,7 @@ object AccountabilityModule {
         db: Provider<AccountabilityDatabase>,
         keystore: Lazy<AccountabilityKeyStore>,
         store: Provider<ChainStateStore>,
+        diagnostics: DiagnosticsRecorder,
     ): LocalWipeDetector = LocalWipeDetector(
         hasPriorPairingSignal = { keystore.get().hasPairCanary() },
         enrollments = {
@@ -205,6 +207,9 @@ object AccountabilityModule {
             }
         },
         wipeOrphanPairData = { store.get().wipeAllPairData() },
+        onWipeDetected = { detail ->
+            diagnostics.record(DiagnosticArea.PARTNER, "wipe_detected", detail)
+        },
     )
 
     @Provides @Singleton
@@ -374,6 +379,7 @@ object AccountabilityModule {
         crashReporting: CrashReporting,
         sessionFence: SessionFence,
         outbox: ServiceEventOutbox,
+        diagnostics: DiagnosticsRecorder,
     ): PushInstallationRegistrar = PushInstallationRegistrar(
         ensureInstallationId = { PushInstallationRegistrar.installationIdOf() },
         platform = "android",
@@ -403,6 +409,7 @@ object AccountabilityModule {
                 .set(data)
                 .awaitReportingDenial(crashReporting, "push_installation_recipient")
         },
+        onOutcome = { code, detail -> diagnostics.record(DiagnosticArea.PARTNER, code, detail) },
     )
 
     /** Plan §7 item 9 / §6 steps 3+8 (AD-06b): the v2 drain writes to the partner's mailbox.
@@ -524,12 +531,14 @@ object AccountabilityModule {
         functions: FirebaseFunctions,
         crashReporting: CrashReporting,
         storeFactory: AppRulesStoreFactory,
+        diagnostics: DiagnosticsRecorder,
     ): BilateralDeletion {
         return BilateralDeletion(
             creator = creator,
             enrollmentDao = enrollmentDao,
             store = store,
             journal = db.unpairStateDao(),
+            onEvent = { code, detail -> diagnostics.record(DiagnosticArea.PARTNER, code, detail) },
             cancelPendingPartnerEvents = { pairId, atMs -> outbox.rejectUnsentForPair(pairId, atMs) },
             prunePartnerActivity = { pairId -> storeFactory.open()?.prunePartnerActivity(listOf(pairId)) },
             destroyPairAgreementKey = keystore::destroyPairAgreementKey,
@@ -954,7 +963,15 @@ object AccountabilityModule {
         checkRejections = { pairId, partnerUid -> rejectionChecker.check(partnerUid, pairId) },
         pruneReachability = reachability::prune,
         consumeIdentityRotation = reachability::consumeIdentityRotation,
-        checkIn = { force -> heartbeat.checkIn(force) },
+        checkIn = { force ->
+            when (heartbeat.checkIn(force)) {
+                PartnerHeartbeatClient.Outcome.FAILED ->
+                    diagnostics.record(DiagnosticArea.PARTNER, "heartbeat_failed")
+                PartnerHeartbeatClient.Outcome.RESYNCED ->
+                    diagnostics.record(DiagnosticArea.PARTNER, "heartbeat_resynced")
+                else -> Unit
+            }
+        },
         evaluateDueStreaks = {
             milestoneAlerter.deliverUnclaimedFor(habitRepository.evaluateDueStreaks())
         },
@@ -1102,6 +1119,7 @@ object AccountabilityModule {
         enrollmentDao: EnrollmentDao,
         storeFactory: AppRulesStoreFactory,
         diagnostics: DiagnosticsRecorder,
+        analytics: ProductAnalytics,
     ): PartnerPermissionLossReporter = PartnerPermissionLossReporter(
         storeFactory = storeFactory,
         enrollmentDao = enrollmentDao,
@@ -1109,6 +1127,7 @@ object AccountabilityModule {
             PartnerNotifications.notifyPermissionLost(context, pairId, partnerName, needing, cause)
         },
         diagnostics = diagnostics,
+        analytics = analytics,
     )
 
     @Provides @Singleton

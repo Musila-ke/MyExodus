@@ -560,6 +560,26 @@ class HabitRepositoryTest {
         )
     }
 
+    /** Observability directive 2026-12-22: a streak anomaly still lands in the local file
+     *  (deep evidence) and now also emits a closed-token ledger outcome. */
+    @Test
+    fun streakAnomaly_isReportedToTelemetry_closedTokensOnly() = runBlocking {
+        seedProfile()
+        onboard()
+        telemetry.clear()
+
+        val rejected = repository.logRelapse(habitIdOf(), backdatedRelapseAt = T0 - 1)
+        assertTrue(rejected is HabitRepository.RelapseResult.RejectedBeforeStreakStart)
+        assertTrue(anomalyFile.readText().contains("RELAPSE_ROLLBACK_REJECTED"))
+        assertEquals(
+            listOf(
+                Triple("streak_anomaly", "relapse_rollback_rejected", "rejected_invalid_input"),
+                Triple("relapse_log", "rejected", "before_streak_start"),
+            ),
+            telemetry.toList(),
+        )
+    }
+
     @Test
     fun newStreak_recordIsNeverReadBackAsTheLiveAccumulator() = runBlocking {
         seedProfile()

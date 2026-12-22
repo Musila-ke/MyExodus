@@ -39,10 +39,59 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-22):** `policy-000054` (sequence 54, OFFER 84/1.1.82, rollout 100,
-sequence-4 dataset metadata) is latest, `artifact-v84` is the matching APK; publisher state
-`{highestPolicySequence: 54, highestVersionCode: 84}`. Dated publication records appear inline
+**Current head (2026-12-22):** `policy-000055` (sequence 55, OFFER 85/1.1.83, rollout 100,
+sequence-4 dataset metadata) is latest, `artifact-v85` is the matching APK; publisher state
+`{highestPolicySequence: 55, highestVersionCode: 85}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-22 (v85/1.1.83).** Carries ADR #349 (observability
+triple-verification: one rail `DiagnosticsRecorder` ledger → Crashlytics + `ingestTelemetry`
+→ Firestore `telemetryEvents` with 30-day TTL cleaned daily, 20 areas incl. `telemetry`
+worker self-observation and 15 ProductAnalytics events, closed blind spots across rules
+lifecycle, milestone notifications, category sync, account/session, partner lifecycle,
+domain-usage faults, URL scanner fail-open, VPN 6 h DNS counters, daily `cpu_daily`;
+privacy leak fixes; Support report state snapshot; permanent 10-question completion gate in
+`app/docs/OBSERVABILITY_REQUIREMENTS.md` + project CLAUDE.md). Server side deployed to
+`myexodus-53804` (`ingestTelemetry` callable + `cleanupTelemetryEvents` scheduled, both
+us-central1, verified via `firebase functions:list`). Release notes "v85 (1.1.83): App-wide
+monitoring is live. Every feature now records privacy-safe, closed-vocabulary outcome rows
+(the same rows in your Support report - never browsing history, URLs, or personal data) and
+uploads them to a server-only store when signed in, so problems can be diagnosed remotely.
+The Support report now opens with a state snapshot; milestone notifications, category sync,
+partner sync, the URL scanner and the VPN's DNS path are no longer silent; a 6-hour DNS
+traffic summary and a daily CPU-health row watch for anomalies; and a Cloud Monitoring alert
+fires on crashes and ANRs. No action needed." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 85 / versionName
+1.1.83, APK 53,498,545 bytes, SHA-256
+`b77c5399b1ccb3d5820a5b2057349b90e56417e669b13e7275e559c752331bc6`, `UPDATE_RELEASE_REPOSITORY`
+value `Musila-ke/MyExodus-Releases` present in the classes dex (classes4.dex), signed by the
+release identity (certificate SHA-256 `8f881880…854b`). Gates before publish: JVM full suite
+329 result files / 3,167 tests / 0 failures / 0 errors / 0 skipped; functions 313 pass / 0
+fail + telemetry emulator 7/7 (deploy inputs); `:app:lintDebug` alone "No issues found.";
+Opengrep 2.2.0 0 findings (7 rules / 633 files / 32 partially analyzed); Gitleaks 8.30.1
+history 312 commits (23.40 MB) + worktree (20.39 MB) 0 leaks; Trivy 0.77.0 app lockfile 46
+HIGH/CRITICAL (42H/4C, baseline-identical), functions 0; `UpdatePolicyTest` 27/27 after
+signing. `artifact-v85` published as an immutable prerelease (`app-release.apk`,
+53,498,545 B); `policy-000055` published as latest with `update-manifest.json` (1,714 B,
+SHA-256 `22045c9f6f8c5418566854311acddc147c135733cb3bdf9d30d6166fdb790742`, payload
+`policySequence` 55, cohort salt `38d68c316578d5f8eae1cb9bbb05afac`, rollout 100) plus the
+four `dataset-*.json` assets re-attached from policy-000054 (sequence-4 envelopes:
+`dataset-root.json` 2,187 B `fd6ae602…`; `dataset-timestamp.json` 555 B `140a9601…`;
+`dataset-snapshot.json` 551 B `eea5fb88…`; `dataset-targets.json` 1,115 B `9fe81dde…`).
+Verified anonymously: `/releases/latest` redirects to `policy-000055`; the live manifest
+hashes to `22045c9f…0742` and decodes to sequence 55, OFFER 85/1.1.83 at rollout 100 with
+the signed notes; the anonymous APK download is 53,498,545 bytes with SHA-256
+`b77c5399…1bc6`; all four dataset assets match byte-for-byte. **X6532 physical leg PASSED
+(2026-12-22, wireless adb `192.168.0.106:5555`):** `install -r` of the built release APK
+(versionCode 85 / versionName 1.1.83; `firstInstallTime` 2026-11-15 17:13:06 preserved),
+MainActivity launched, and the device drained its full 500-row ledger in 5 `ingestTelemetry`
+calls into `telemetryEvents` (8 areas, 22 codes, `expiresAtMs` = received + 30 days exactly,
+closed-vocabulary details only). **API-37 AVD leg PASSED:** Adult category ON starts the
+tunnel; Restrict YouTube ON maps `www.youtube.com` → `restrict.youtube.com (216.239.38.120)`
+with `safesearch_on`/`safesearch_hit` ledger rows; OFF resolves all YouTube hosts normally
+while `www.google.com` stays mapped; ON again restores the mapping after resolver cache
+expiry; rotation guard `accelerometer_rotation=0 user_rotation=0`
+(`app/docs/device-evidence-2026-12-22-observability-remote-telemetry.md`).
 
 **Publication record, 2026-12-22 (v84/1.1.82).** Carries ADR #348 (Private DNS strict
 predicate: only a configured hostname marks protection Limited — opportunistic ("Automatic")

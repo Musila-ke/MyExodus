@@ -15,7 +15,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -23,9 +27,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.myexodus.R
+import com.example.myexodus.settings.supportSnapshotLines
 import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import com.example.myexodus.ui.BackRow
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Task #14: the support report. The user previews exactly what the app recorded about its own
@@ -36,8 +43,17 @@ import java.io.File
 internal fun SupportReportScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val shareLabel = stringResource(R.string.settings_support_share)
-    val report = remember {
-        diagnosticsRecorderOrNull(context)?.exportText()
+    // The state snapshot reads the keystore (integrity) — off the main thread like the
+    // Settings status rows do; `loaded` separates "still building" from "unavailable".
+    var loaded by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        report = withContext(Dispatchers.IO) {
+            diagnosticsRecorderOrNull(context)?.exportText(
+                snapshot = supportSnapshotLines(context),
+            )
+        }
+        loaded = true
     }
     Column(modifier = modifier.fillMaxSize()) {
         BackRow(label = stringResource(R.string.settings_support_title), onBack = onBack)
@@ -51,14 +67,15 @@ internal fun SupportReportScreen(onBack: () -> Unit, modifier: Modifier = Modifi
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (report != null) {
+            val current = report
+            if (current != null) {
                 // Owner 2026-12-09: the report can be hundreds of lines, so the share action
                 // sits above the preview — never below a scroll the user must walk through.
                 Button(
                     onClick = {
                         context.startActivity(
                             Intent.createChooser(
-                                supportReportShareIntent(context, report),
+                                supportReportShareIntent(context, current),
                                 shareLabel,
                             ),
                         )
@@ -73,13 +90,13 @@ internal fun SupportReportScreen(onBack: () -> Unit, modifier: Modifier = Modifi
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        report,
+                        current,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(12.dp),
                     )
                 }
-            } else {
+            } else if (loaded) {
                 Text(
                     stringResource(R.string.settings_support_unavailable),
                     style = MaterialTheme.typography.bodyMedium,

@@ -258,6 +258,50 @@ class RulesSnapshotPublisherTest {
         assertEquals(listOf(Triple("rule_create", "failed", "limit")), outcomes)
     }
 
+    /** Observability directive 2026-12-22: every mutation terminal reports a closed-token
+     *  outcome, still without the target or the label. */
+    @Test
+    fun mutations_reportFeatureOutcome_metadataOnly() = runTest {
+        seedProfile()
+        val outcomes = mutableListOf<Triple<String, String, String?>>()
+        val repository = RulesRepository(
+            factory, publisher,
+            featureTelemetry = { event, outcome, reason -> outcomes += Triple(event, outcome, reason) },
+        )
+        val rule = appRule("com.instagram.android", ruleId = "r-mut-1")
+        repository.insertRule(rule)
+        outcomes.clear()
+
+        repository.updateRule(rule.copy(isEnabled = false))
+        repository.deleteRule(rule)
+        assertEquals(
+            listOf(Triple("rule_update", "ok", null), Triple("rule_delete", "ok", null)),
+            outcomes,
+        )
+
+        outcomes.clear()
+        val batchId = "b-1"
+        val members = listOf(
+            appRule("com.a", ruleId = "b-r1").copy(batchId = batchId, batchName = "Social"),
+            appRule("com.b", ruleId = "b-r2").copy(batchId = batchId, batchName = "Social"),
+        )
+        repository.insertBatch(members)
+        repository.deleteBatch(batchId)
+        assertEquals(
+            listOf(
+                Triple("rule_batch_create", "ok", null),
+                Triple("rule_batch_delete", "ok", null),
+            ),
+            outcomes,
+        )
+
+        outcomes.clear()
+        repository.insertRule(appRule("com.expire.example", ruleId = "r-exp-1").copy(blockExpiresAt = 1000L))
+        outcomes.clear()
+        repository.sweepExpired(nowMillis = 2000L)
+        assertEquals(listOf(Triple("rule_expire", "ok", "n1")), outcomes)
+    }
+
     @Test
     fun inactiveProfileRules_areNotEnforced() = runTest {
         seedProfile()

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
+import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -74,6 +75,9 @@ class CrashReporting @Inject constructor(
 
     private fun setCollectionEnabled(value: Boolean) {
         runCatching { FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(value) }
+        // The same "Crash reports" toggle covers the analytics rail (ProductAnalytics), including
+        // the SDK's own automatic collection, so opting out stops telemetry, not just our events.
+        runCatching { FirebaseAnalytics.getInstance(appContext).setAnalyticsCollectionEnabled(value) }
     }
 
     private companion object {

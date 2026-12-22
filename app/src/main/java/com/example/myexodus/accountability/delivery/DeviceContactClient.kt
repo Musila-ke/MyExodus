@@ -73,7 +73,8 @@ class DeviceContactClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val code = (e as? FirebaseFunctionsException)?.message
+            // Closed tokens only: the ledger records this string as a detail field.
+            val code = (e as? FirebaseFunctionsException)?.code?.name
                 ?: e.javaClass.simpleName
             Log.w(TAG, "device contact failed: $code")
             Result.Failed(code)

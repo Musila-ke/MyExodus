@@ -5,6 +5,8 @@ import com.example.myexodus.data.db.AppRulesStore
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.entity.RecoveryStreak
 import com.example.myexodus.notifications.NotificationAccess
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 
 /**
  * §6/§8 Step 4 "milestone alarm firing", kept out of the receiver so it is testable without
@@ -39,17 +41,32 @@ class MilestoneAlerter(
     private val repository: HabitRepository,
     private val anomalyLog: StreakAnomalyLog,
     private val readings: () -> TimeReadings,
+    private val diagnostics: DiagnosticsRecorder,
 ) {
 
     suspend fun handle(streakId: String, milestoneDay: Int) {
         val store = storeFactory.open() ?: return
-        val streak = store.recoveryStreakDao().getById(streakId) ?: return
-        if (streak.relapsedAt != null) return
+        val streak = store.recoveryStreakDao().getById(streakId)
+        if (streak == null) {
+            diagnostics.record(DiagnosticArea.STREAKS, "milestone_skipped", "no_streak")
+            return
+        }
+        if (streak.relapsedAt != null) {
+            diagnostics.record(DiagnosticArea.STREAKS, "milestone_skipped", "relapsed")
+            return
+        }
 
         repository.evaluate(streak.habitId)
 
-        val milestone = store.milestoneEventDao().get(streakId, milestoneDay) ?: return
-        if (milestone.achievedAt == null) return
+        val milestone = store.milestoneEventDao().get(streakId, milestoneDay)
+        if (milestone == null) {
+            diagnostics.record(DiagnosticArea.STREAKS, "milestone_skipped", "no_milestone")
+            return
+        }
+        if (milestone.achievedAt == null) {
+            diagnostics.record(DiagnosticArea.STREAKS, "milestone_skipped", "not_achieved")
+            return
+        }
         claimAndPost(store, streak, milestoneDay)
     }
 
@@ -91,18 +108,31 @@ class MilestoneAlerter(
     private suspend fun claimAndPost(store: AppRulesStore, streak: RecoveryStreak, milestoneDay: Int) {
         // Fetched before the claim: a missing habit row skips like a denial, without consuming
         // the claim (FK cascade makes it impossible while the streak exists).
-        val habit = store.habitProgressDao().getById(streak.habitId) ?: return
+        val habit = store.habitProgressDao().getById(streak.habitId)
+        if (habit == null) {
+            diagnostics.record(DiagnosticArea.STREAKS, "milestone_skipped", "habit_missing")
+            return
+        }
         // §6 step 4 / §9: denied permission skips silently WITHOUT consuming the claim, so the
-        // §14 delivery counter keeps meaning "a notification was actually posted".
-        if (!NotificationAccess.canPost(context)) return
+        // §14 delivery counter keeps meaning "a notification was actually posted". Once per
+        // process: the catch-up sweep retries every foreground refresh while an unclaimed
+        // milestone waits, and the NOTIFICATIONS transition row already names the gate.
+        if (!NotificationAccess.canPost(context)) {
+            if (postDeniedLogged.compareAndSet(false, true)) {
+                diagnostics.record(DiagnosticArea.STREAKS, "milestone_skipped", "post_denied")
+            }
+            return
+        }
         val nowWall = readings().tWallMillis
         if (store.milestoneEventDao()
                 .claimNotification(streak.streakId, milestoneDay, nowWall) != 1
         ) {
+            diagnostics.record(DiagnosticArea.STREAKS, "milestone_skipped", "claim_taken")
             return
         }
 
         anomalyLog.appendMilestonePosted(milestoneDay, nowWall)
+        diagnostics.record(DiagnosticArea.STREAKS, "milestone_posted", "day:$milestoneDay")
         StreakNotifications.postMilestone(
             context = context,
             streakId = streak.streakId,
@@ -111,4 +141,6 @@ class MilestoneAlerter(
             habitId = streak.habitId,
         )
     }
+
+    private val postDeniedLogged = java.util.concurrent.atomic.AtomicBoolean(false)
 }

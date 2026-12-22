@@ -8,6 +8,8 @@ import com.example.myexodus.BuildConfig
 import com.example.myexodus.blocking.ProtectionAuthority
 import com.example.myexodus.blocking.ProtectionStatusMonitor
 import com.example.myexodus.blocking.ProtectionStatusStore
+import com.example.myexodus.telemetry.ProductAnalytics
+import com.example.myexodus.telemetry.productAnalyticsOrNull
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -658,6 +660,9 @@ class UpdateCoordinator @Inject constructor(
         downloads.deleteAttemptFiles(attempt.attemptId)
         // §4: the cached policy still says AVAILABLE; the running version now satisfies it.
         refreshDisplayStatus(installedVersionCode(appContext))
+        // Receiver STATUS_SUCCESS handles the ordinary path; this covers the reconcile path
+        // when that callback was missed (markInstalled only runs on still-active attempts).
+        productAnalyticsOrNull(appContext)?.logEvent(ProductAnalytics.EVENT_UPDATE_INSTALLED)
     }
 
     /** §8.6: package replacement changes the installed version without a new check. */
@@ -702,6 +707,7 @@ class UpdateCoordinator @Inject constructor(
             versionCode = ready.versionCode,
             bytes = ready.apkSizeBytes,
         )
+        productAnalyticsOrNull(appContext)?.logEvent(ProductAnalytics.EVENT_UPDATE_STAGED)
         return ready
     }
 

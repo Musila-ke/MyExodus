@@ -53,6 +53,10 @@ class BrowserUrlScanner(
      *  `rootInActiveWindow` / `findAccessibilityNodeInfosByViewId` blocks for seconds when the
      *  tree is busy (ANR 2026-12-20, ADR #345). Tests inject an inline executor. */
     private val treeExecutor: Executor = DEFAULT_TREE_EXECUTOR,
+    /** Fail-open scan outcomes (support diagnostics, 2026-12-22): a scan that could not read
+     *  the bar looks identical to an unblocked site from every other vantage point. Closed
+     *  vocabulary: tree_read_threw / dispatch_failed / no_address_bar. */
+    private val onScanAnomaly: (reason: String) -> Unit = {},
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var pending: Runnable? = null
@@ -178,6 +182,7 @@ class BrowserUrlScanner(
                         readRoot = activeWindowRoot()
                         readField = extractUrlField(readRoot, viewId)
                     } catch (e: Exception) {
+                        onScanAnomaly("tree_read_threw")
                         if (BuildConfig.DEBUG) {
                             Log.i(TAG, "url scan no-op: tree read threw for $packageName ($viewId) ${e.javaClass.simpleName}")
                         }
@@ -188,6 +193,7 @@ class BrowserUrlScanner(
                 }
             }
             if (dispatched.isFailure) {
+                onScanAnomaly("dispatch_failed")
                 if (BuildConfig.DEBUG) Log.w(TAG, "url scan dropped: tree dispatch failed ($packageName)")
             }
         }
@@ -207,6 +213,7 @@ class BrowserUrlScanner(
             return
         }
         if (field == null) {
+            onScanAnomaly("no_address_bar")
             if (BuildConfig.DEBUG) {
                 Log.i(TAG, "url scan no-op: no address-bar text for $packageName ($viewId) root=${root?.packageName}")
             }

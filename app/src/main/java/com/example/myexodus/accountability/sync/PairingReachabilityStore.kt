@@ -2,6 +2,8 @@ package com.example.myexodus.accountability.sync
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -25,6 +27,7 @@ import javax.inject.Singleton
 @Singleton
 class PairingReachabilityStore @Inject constructor(
     @ApplicationContext private val appContext: Context,
+    private val diagnostics: DiagnosticsRecorder,
 ) {
     // Lazy: the Hilt graph is built at process start, which can be pre-unlock
     // (LOCKED_BOOT_COMPLETED) — CE SharedPreferences throw until first unlock.
@@ -37,12 +40,18 @@ class PairingReachabilityStore @Inject constructor(
 
     /** First denial wins — the card reports "since" and a later failing pass must not move it. */
     fun markDenied(pairId: String, atMillis: Long) {
-        if (deniedAt(pairId) == null) prefs.edit { putLong(key(pairId), atMillis) }
+        if (deniedAt(pairId) == null) {
+            prefs.edit { putLong(key(pairId), atMillis) }
+            diagnostics.record(DiagnosticArea.PARTNER, "pairing_denied")
+        }
     }
 
     /** Any successful read of the pairing is the disproof: the flag clears and the card goes. */
     fun markReachable(pairId: String) {
-        if (deniedAt(pairId) != null) prefs.edit { remove(key(pairId)) }
+        if (deniedAt(pairId) != null) {
+            prefs.edit { remove(key(pairId)) }
+            diagnostics.record(DiagnosticArea.PARTNER, "pairing_reachable")
+        }
     }
 
     /** Last server-answered read of [pairId]; null = this device has never reached it. The
@@ -71,7 +80,12 @@ class PairingReachabilityStore @Inject constructor(
      * raised at the sign-in site because the rotation can happen inside push registration,
      * before any pair is known — the next sync pass marks every enrollment from this.
      */
-    fun markIdentityRotated(atMillis: Long) = prefs.edit { putLong(KEY_ROTATED_AT, atMillis) }
+    fun markIdentityRotated(atMillis: Long) {
+        if (identityRotatedAt() == null) {
+            diagnostics.record(DiagnosticArea.PARTNER, "identity_rotated")
+        }
+        prefs.edit { putLong(KEY_ROTATED_AT, atMillis) }
+    }
 
     fun identityRotatedAt(): Long? = prefs.getLong(KEY_ROTATED_AT, 0L).takeIf { it > 0L }
 

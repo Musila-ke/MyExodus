@@ -322,5 +322,10 @@ service cloud.firestore {
     // FR-17 protection-status heartbeat: written only by submitProtectionHeartbeat, read only
     // through getCategoryInbox (consent + relationship revalidated server-side per call).
     match /protectionStatus/{document=**} { allow read, write: if false; }
+
+    // Observability directive §3D (owner directive 2026-12-22): remote telemetry event store,
+    // written only by the ingestTelemetry callable (Admin SDK) and read only by the operator
+    // console. Rows are closed-vocabulary ledger tokens and carry no user content (Decision 12).
+    match /telemetryEvents/{document=**} { allow read, write: if false; }
   }
 }

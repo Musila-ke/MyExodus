@@ -1,5 +1,7 @@
 package com.example.myexodus.account
 
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -27,6 +29,9 @@ class AuthCoordinator @Inject constructor(
     /** Plan §7 step 10/§8.7: the local teardown every identity change runs around its credential
      *  call. The default keeps the coordinator's own state machine testable without a session. */
     private val sessions: SessionTransitions = SessionTransitions.Unfenced,
+    /** Observability directive 2026-12-22: auth failures were invisible remotely. Closed tokens
+     *  only (operation + failure category — never an email, uid, or token). */
+    private val diagnostics: DiagnosticsRecorder? = null,
 ) {
     private val _state = MutableStateFlow<AuthState>(AuthState.Initializing)
     val state: StateFlow<AuthState> = _state.asStateFlow()
@@ -163,6 +168,7 @@ class AuthCoordinator @Inject constructor(
 
     /** A protected operation answered `REAUTH_REQUIRED`; show the provider's reauth form. */
     fun requireReauth(operation: AccountOperation) {
+        diagnostics?.record(DiagnosticArea.ACCOUNT, "auth_reauth_required", operation.wire())
         _state.value = AuthState.ReauthRequired(operation, (base as? AuthState.PersistentActive)?.email)
     }
 
@@ -202,6 +208,7 @@ class AuthCoordinator @Inject constructor(
                 throw e
             } catch (_: Exception) {
                 // Best-effort announcement; never block the sign-out itself.
+                diagnostics?.record(DiagnosticArea.ACCOUNT, "auth_sign_out", "pause_notice_failed")
             }
             try {
                 operations.signOut()
@@ -213,6 +220,7 @@ class AuthCoordinator @Inject constructor(
             base = AuthState.SignedOut
             identitySwitchAllowed = false
             _state.value = base
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "auth_sign_out", "ok")
             _events.send(AuthEvent.SignedOut)
             sessions.completeTransition(null)
         } catch (e: CancellationException) {
@@ -221,6 +229,7 @@ class AuthCoordinator @Inject constructor(
             throw e
         } catch (e: AuthOperationException) {
             _state.value = AuthState.AuthError(AccountOperation.SIGN_OUT, e.failure)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "auth_sign_out", e.failure.name.lowercase())
         }
     }
 
@@ -237,6 +246,7 @@ class AuthCoordinator @Inject constructor(
                 identitySwitchAllowed = identitySwitchAllowed && identity.isAnonymous
             }
             _state.value = base
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "auth_${operation.wire()}", "ok")
         } catch (e: CancellationException) {
             _state.value = base
             throw e
@@ -246,9 +256,11 @@ class AuthCoordinator @Inject constructor(
                 _events.send(AuthEvent.Collision)
             }
             _state.value = AuthState.AuthError(operation, e.failure)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "auth_${operation.wire()}", e.failure.name.lowercase())
         } catch (_: Exception) {
             base = stateOf(operations.currentIdentity())
             _state.value = AuthState.AuthError(operation, AuthFailure.UNKNOWN)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "auth_${operation.wire()}", "unknown")
         }
     }
 
@@ -297,8 +309,11 @@ class AuthCoordinator @Inject constructor(
             throw e
         } catch (_: Exception) {
             // Best effort by contract: an account exists even if the mail must be re-sent later.
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "auth_verify_email", "quiet_failed")
         }
     }
+
+    private fun AccountOperation.wire(): String = name.lowercase()
 
     private fun stateOf(identity: AuthIdentity?): AuthState = when {
         identity == null -> AuthState.SignedOut

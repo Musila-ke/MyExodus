@@ -23,6 +23,7 @@ import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticsRecorder
+import com.example.myexodus.telemetry.ProductAnalytics
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -215,6 +216,10 @@ class PartnerObservationProjectionTest {
             db.enrollmentDao(),
             { _, _, _, _ -> },
             DiagnosticsRecorder(
+                context,
+                CrashReporting(context),
+            ),
+            ProductAnalytics(
                 context,
                 CrashReporting(context),
             ),

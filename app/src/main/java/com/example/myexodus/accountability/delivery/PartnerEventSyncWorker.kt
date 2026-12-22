@@ -15,6 +15,8 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.util.canExpediteWork
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -33,6 +35,7 @@ class PartnerEventSyncWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val drain: PartnerEventDrain,
     private val outbox: ServiceEventOutbox,
+    private val diagnostics: DiagnosticsRecorder,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -45,9 +48,13 @@ class PartnerEventSyncWorker @AssistedInject constructor(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "drain failed", e)
+            diagnostics.record(DiagnosticArea.PARTNER, "partner_drain_failed", e.javaClass.simpleName)
             return Result.retry()
         }
         Log.i(TAG, "drain: $result")
+        if (result.rejected > 0) {
+            diagnostics.record(DiagnosticArea.PARTNER, "partner_drain_rejected", result.rejected.toString())
+        }
         scheduleNextRetry(applicationContext, result.earliestNextAttemptMs)
         return Result.success()
     }

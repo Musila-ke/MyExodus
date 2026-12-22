@@ -68,6 +68,28 @@ The first five are worth stopping for. The last one, use your judgment and note 
 3. Handles the failure/edge cases the plan's Error Handling and Edge Cases sections call out, not just the happy path.
 4. Tests exist per the plan's Testing Requirements.
 5. Any deviation from the plan is explicitly noted (comment/commit message/decision record: what, why, alternatives considered), never silent.
+6. The observability completion gate below is answered and passes.
+
+## Observability completion gate (owner mandate 2026-12-22 — permanent, ADR #349)
+Every new feature, service, worker, receiver, backend integration and fix ships with its
+observability at build time — never as a follow-up. The full standing requirement is
+`app/docs/OBSERVABILITY_REQUIREMENTS.md`; the live coverage matrix is
+`app/docs/diagnostics-coverage.md`; the last full audit is
+`app/docs/observability-audit-2026-12-22.md`. Extend the single rail
+(`DiagnosticsRecorder.record` → local ledger → Crashlytics `diag/<area>` + `ingestTelemetry` →
+`telemetryEvents`), never add a second sink. Answer all ten before declaring done:
+1. Are the meaningful operations of this change instrumented with at least one diagnostic row?
+2. Do success and failure produce distinct, closed-vocabulary outcomes?
+3. Are the state transitions it introduces or changes recorded (on transition, not per pass)?
+4. Are exceptions reported as closed tokens (enum/code/class name — never `getMessage()`)?
+5. Can a failure on a remote device be investigated from ledger rows + Crashlytics +
+   `telemetryEvents` alone (no logcat, no cable)?
+6. Does it survive offline?
+7. Is it transmitted and retrievable remotely when opt-in and authenticated?
+8. Is the privacy contract respected (Decision 12: closed tokens only, no user text,
+   remote-controlled strings mapped through a closed set)?
+9. Do tests cover the instrumentation?
+10. Is `app/docs/diagnostics-coverage.md` updated for any new area/code?
 
 ## Code Review Mode
 When asked to review existing code (not building new code), explicitly check it against the same standards you build with — don't just assess whether it runs or looks reasonable:

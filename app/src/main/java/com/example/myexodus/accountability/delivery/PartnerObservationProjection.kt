@@ -58,7 +58,7 @@ class PartnerObservationProjection(
     ) {
         val pairId = document.pairId
             ?: return run {
-                diagnostics.record(DiagnosticArea.PARTNER, "staged_no_pair", document.kind)
+                diagnostics.record(DiagnosticArea.PARTNER, "staged_no_pair", kindToken(document.kind))
             }
         when (document.kind) {
             PartnerEventKind.BLOCK_ATTEMPT.wire,
@@ -78,7 +78,7 @@ class PartnerObservationProjection(
     ) {
         val payload = runCatching { decodePayload(plaintext) }.getOrNull()
             ?: return run {
-                diagnostics.record(DiagnosticArea.PARTNER, "payload_decode_refused", document.kind)
+                diagnostics.record(DiagnosticArea.PARTNER, "payload_decode_refused", kindToken(document.kind))
             }
         if (notify) notifyEvent(pairId, document, payload)
         val store = storeFactory.open()
@@ -259,6 +259,10 @@ class PartnerObservationProjection(
             notify = notify,
         )
     }
+
+    /** The kind is read from a remote document — only the closed kind set reaches the ledger. */
+    private fun kindToken(kind: String?): String =
+        PartnerEventKind.fromWire(kind.orEmpty())?.wire ?: "unknown"
 
     private companion object {
         const val TAG = "MyExodusObservation"

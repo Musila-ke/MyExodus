@@ -1,5 +1,7 @@
 package com.example.myexodus.account
 
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -39,6 +41,9 @@ class DeletionCoordinator @Inject constructor(
     private val api: DeletionApi,
     private val localData: DeletionLocalData,
     private val relauncher: Relauncher,
+    /** Observability directive 2026-12-22: deletion failures were invisible remotely. Closed
+     *  tokens only — a deletion request carries no uid, email, or phrase. */
+    private val diagnostics: DiagnosticsRecorder? = null,
 ) {
     private val _state = MutableStateFlow<DeletionState>(DeletionState.Idle)
     val state: StateFlow<DeletionState> = _state.asStateFlow()
@@ -59,16 +64,17 @@ class DeletionCoordinator @Inject constructor(
             // The provider call failed; its own overlay is redundant once this card speaks.
             auth.dismissTransient()
             _state.value = DeletionState.Failed(DeletionFailure.REAUTH_FAILED)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "deletion_account", "reauth_failed")
             return
         }
-        request(active.uid, deleteDeviceData) { api.requestAccountDeletion(phrase) }
+        request(active.uid, deleteDeviceData, "deletion_account") { api.requestAccountDeletion(phrase) }
     }
 
     /** §6.8.9: the guest path is double-confirmed in the UI; the server checks the phrase. */
     suspend fun deleteGuestData(phrase: String) {
         if (_state.value == DeletionState.Working) return
         val uid = (auth.state.value as? AuthState.GuestActive)?.uid ?: return
-        request(uid, deleteDeviceData = false) { api.requestGuestDeletion(phrase) }
+        request(uid, deleteDeviceData = false, "deletion_guest") { api.requestGuestDeletion(phrase) }
     }
 
     /**
@@ -94,10 +100,12 @@ class DeletionCoordinator @Inject constructor(
         auth.signOut()
         if (auth.state.value is AuthState.SignedOut) {
             _state.value = DeletionState.Accepted(signOutBlocked = false)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "local_removal", "ok")
         } else {
             localData.clearPending(uid)
             auth.dismissTransient()
             _state.value = DeletionState.Failed(DeletionFailure.PENDING_WRITES)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "local_removal", "pending_writes")
         }
     }
 
@@ -110,6 +118,7 @@ class DeletionCoordinator @Inject constructor(
         localData.purgePendingFiles()
         localData.finishPendingPurge()
         _state.value = DeletionState.Accepted(signOutBlocked = false)
+        diagnostics?.record(DiagnosticArea.ACCOUNT, "retained_removal", "ok")
         // A marker that survived a failed delete retries at the next start; the relaunch is
         // needed either way — the stores this process opened are the ones just erased.
         relauncher.relaunch()
@@ -124,6 +133,7 @@ class DeletionCoordinator @Inject constructor(
     private suspend fun request(
         uid: String,
         deleteDeviceData: Boolean,
+        code: String,
         call: suspend () -> String,
     ) {
         _state.value = DeletionState.Working
@@ -133,9 +143,11 @@ class DeletionCoordinator @Inject constructor(
             throw e
         } catch (e: DeletionException) {
             _state.value = DeletionState.Failed(e.failure)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, code, e.failure.name.lowercase())
             return
         } catch (_: Exception) {
             _state.value = DeletionState.Failed(DeletionFailure.UNKNOWN)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, code, "unknown")
             return
         }
         // Written before the sign-out relaunch; the next launch purges before any store opens.
@@ -144,9 +156,11 @@ class DeletionCoordinator @Inject constructor(
         auth.signOut()
         if (auth.state.value is AuthState.SignedOut) {
             _state.value = DeletionState.Accepted(signOutBlocked = false)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, code, "ok")
         } else {
             auth.dismissTransient()
             _state.value = DeletionState.Accepted(signOutBlocked = true)
+            diagnostics?.record(DiagnosticArea.ACCOUNT, code, "sign_out_blocked")
         }
     }
 }

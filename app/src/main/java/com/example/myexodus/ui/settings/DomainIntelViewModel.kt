@@ -10,6 +10,7 @@ import com.example.myexodus.domainintel.DomainIntelRuntime
 import com.example.myexodus.domainintel.DomainIntelStatus
 import com.example.myexodus.domainintel.DomainIntelSuggestions
 import com.example.myexodus.domainintel.DatasetUpdater
+import com.example.myexodus.telemetry.ProductAnalytics
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ class DomainIntelViewModel @Inject constructor(
     private val runtime: DomainIntelRuntime,
     private val storeFactory: AppRulesStoreFactory,
     private val datasetUpdater: DatasetUpdater,
+    private val analytics: ProductAnalytics,
 ) : ViewModel() {
 
     data class CategoryUi(
@@ -124,6 +126,11 @@ class DomainIntelViewModel @Inject constructor(
 
     fun setYoutubeRestricted(enabled: Boolean) = write {
         runtime.youtubeRestricted = enabled
+        analytics.logEvent(
+            ProductAnalytics.EVENT_TOGGLE_CHANGED,
+            "toggle" to "youtube_strict",
+            "enabled" to enabled.toString(),
+        )
     }
 
     fun confirmAge() = write { runtime.setAgeVerified(true) }

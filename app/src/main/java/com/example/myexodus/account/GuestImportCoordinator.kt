@@ -8,6 +8,8 @@ import com.example.myexodus.backup.ImportCloudVerdict
 import com.example.myexodus.blocking.RulesRepository
 import com.example.myexodus.data.db.AppRulesStore
 import com.example.myexodus.data.db.AppRulesStoreFactory
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,6 +76,7 @@ class GuestImportCoordinator(
     private val rules: RulesRepository,
     private val planner: GuestImportPlanner,
     private val cloudGuard: ImportCloudGuard,
+    private val diagnostics: DiagnosticsRecorder? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     /** ADR #239: lets a one-time recovery import retire its offer exactly when the rows commit. */
     private val onImported: suspend (GuestQuarantineRecord) -> Unit = {},
@@ -134,6 +137,7 @@ class GuestImportCoordinator(
         if (record.targetUid != targetUid) return
         val db = storeFactory.open()
         if (db == null) {
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "guest_import_failed", "store_unavailable")
             _state.value = GuestImportState.Failed(ImportFailure.STORE_UNAVAILABLE, null)
             return
         }
@@ -156,6 +160,7 @@ class GuestImportCoordinator(
             return
         } catch (e: Exception) {
             Log.w(TAG, "guest import failed (${e.javaClass.simpleName})")
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "guest_import_failed", "import_failed")
             _state.value = GuestImportState.Failed(ImportFailure.IMPORT_FAILED, null)
             return
         }
@@ -167,9 +172,15 @@ class GuestImportCoordinator(
         if (!quarantine.save(done)) {
             // Rows committed but the journal did not record it; the replay deduplicates every
             // natural key, so Retry re-runs a zero-insert dry run and records the outcome.
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "guest_import_failed", "journal_write_failed")
             _state.value = GuestImportState.Failed(ImportFailure.IMPORT_FAILED, plan.summary)
             return
         }
+        diagnostics?.record(
+            DiagnosticArea.ACCOUNT,
+            "guest_imported",
+            "i${plan.summary.inserted}_u${plan.summary.updated}_d${plan.summary.deduplicated}",
+        )
         onImported(done)
         pending = null
         mergeHereConfirmed = false
@@ -208,6 +219,11 @@ class GuestImportCoordinator(
             db.withReadTransaction { readGuestSnapshot(db) }
         } catch (e: Exception) {
             Log.w(TAG, "local snapshot capture failed (${e.javaClass.simpleName})")
+            diagnostics?.record(
+                DiagnosticArea.ACCOUNT,
+                "local_snapshot_capture_failed",
+                e.javaClass.simpleName,
+            )
             return@withLock
         }
         quarantine.save(
@@ -256,6 +272,7 @@ class GuestImportCoordinator(
             is ImportCloudVerdict.RestoreRequired -> {
                 pending = record
                 if (mergeHereConfirmed) return true
+                diagnostics?.record(DiagnosticArea.ACCOUNT, "guest_import_pending_restore")
                 _state.value = if (hasLocalLogicalData(db)) {
                     GuestImportState.BaseConflict(record.purgeAtMs, verdict.remote.revision)
                 } else {
@@ -265,10 +282,12 @@ class GuestImportCoordinator(
             is ImportCloudVerdict.HardStop -> {
                 pending = record
                 mergeHereConfirmed = false
+                diagnostics?.record(DiagnosticArea.ACCOUNT, "guest_import_failed", "cloud_conflict")
                 _state.value = GuestImportState.Failed(ImportFailure.CLOUD_CONFLICT, null)
             }
             ImportCloudVerdict.Unavailable -> {
                 pending = record
+                diagnostics?.record(DiagnosticArea.ACCOUNT, "guest_import_failed", "cloud_unavailable")
                 _state.value = GuestImportState.Failed(ImportFailure.CLOUD_UNAVAILABLE, null)
             }
         }
@@ -351,6 +370,7 @@ class GuestImportCoordinator(
         if (record.targetUid != targetUid) return null
         val db = storeFactory.open()
         if (db == null) {
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "guest_import_failed", "store_unavailable")
             _state.value = GuestImportState.Failed(ImportFailure.STORE_UNAVAILABLE, null)
             return null
         }
@@ -364,6 +384,11 @@ class GuestImportCoordinator(
             plan
         } catch (e: Exception) {
             Log.w(TAG, "guest import dry run failed (${e.javaClass.simpleName})")
+            diagnostics?.record(
+                DiagnosticArea.ACCOUNT,
+                "guest_import_dryrun_failed",
+                e.javaClass.simpleName,
+            )
             _state.value = GuestImportState.Failed(ImportFailure.IMPORT_FAILED, null)
             null
         }

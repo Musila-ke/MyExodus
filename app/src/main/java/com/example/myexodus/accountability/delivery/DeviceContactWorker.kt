@@ -15,6 +15,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.util.canExpediteWork
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -31,6 +33,7 @@ class DeviceContactWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
     private val client: DeviceContactClient,
+    private val diagnostics: DiagnosticsRecorder,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -38,13 +41,24 @@ class DeviceContactWorker @AssistedInject constructor(
         val probeId = rawProbeId?.takeIf { DeviceContactProtocol.PROBE_ID.matches(it) }
         if (rawProbeId != null && probeId == null) {
             Log.w(TAG, "invalid probe id — not sending")
+            diagnostics.record(DiagnosticArea.PARTNER, "contact_invalid_probe")
             return Result.success()
         }
         val outcome = client.sendContact(probeId)
         Log.i(TAG, "contact: $outcome")
         return when (outcome) {
-            is DeviceContactClient.Result.Failed, DeviceContactClient.Result.Stale ->
+            is DeviceContactClient.Result.Failed -> {
+                diagnostics.record(DiagnosticArea.PARTNER, "contact_failed", outcome.errorCode)
                 if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.success()
+            }
+            DeviceContactClient.Result.Stale -> {
+                diagnostics.record(DiagnosticArea.PARTNER, "contact_stale")
+                if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.success()
+            }
+            DeviceContactClient.Result.InvalidProbe -> {
+                diagnostics.record(DiagnosticArea.PARTNER, "contact_invalid_probe")
+                Result.success()
+            }
             else -> Result.success()
         }
     }

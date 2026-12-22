@@ -54,6 +54,7 @@ class MilestoneAlerterTest {
     private lateinit var store: AppRulesStore
     private lateinit var anomalyFile: File
     private lateinit var repository: HabitRepository
+    private lateinit var diagnostics: com.example.myexodus.telemetry.DiagnosticsRecorder
     private lateinit var alerter: MilestoneAlerter
 
     private var now = TimeReadings(tWallMillis = T0, rBootMillis = 1_000, bootCount = 7)
@@ -76,12 +77,17 @@ class MilestoneAlerterTest {
             readings = { now },
             scheduler = MilestoneScheduler(context, factory, readings = { now }),
         )
+        diagnostics = com.example.myexodus.telemetry.DiagnosticsRecorder(
+            context,
+            com.example.myexodus.telemetry.CrashReporting(context),
+        )
         alerter = MilestoneAlerter(
             context = context,
             storeFactory = factory,
             repository = repository,
             anomalyLog = anomalyLog,
             readings = { now },
+            diagnostics = diagnostics,
         )
     }
 
@@ -122,6 +128,26 @@ class MilestoneAlerterTest {
         assertEquals(0, shadowOf(notificationManager()).size())
         assertNull(store.milestoneEventDao().get(streakIdOf(), 7)!!.notificationSentAt)
         assertEquals(0, postedLogLines())
+    }
+
+    @Test
+    fun ledgerRecordsTheSkipReasonAndThePost() = runBlocking {
+        seedProfile()
+        onboard()
+        grantNotifications()
+        now = TimeReadings(tWallMillis = T0 + 6 * DAY, rBootMillis = 1_000 + 6 * DAY, bootCount = 7)
+        alerter.handle(streakIdOf(), 7)
+        assertEquals(
+            "not_achieved",
+            diagnostics.entries().last { it.code == "milestone_skipped" }.detail,
+        )
+
+        now = TimeReadings(tWallMillis = T0 + 7 * DAY + 1_000, rBootMillis = 1_000 + 7 * DAY + 1_000, bootCount = 7)
+        alerter.handle(streakIdOf(), 7)
+        assertEquals(
+            "day:7",
+            diagnostics.entries().last { it.code == "milestone_posted" }.detail,
+        )
     }
 
     @Test

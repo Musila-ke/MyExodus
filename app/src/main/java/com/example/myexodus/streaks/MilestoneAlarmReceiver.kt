@@ -29,9 +29,17 @@ class MilestoneAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != MilestoneScheduler.ACTION_MILESTONE_ALARM) return
-        val streakId = intent.getStringExtra(EXTRA_STREAK_ID) ?: return
+        val streakId = intent.getStringExtra(EXTRA_STREAK_ID)
         val milestoneDay = intent.getIntExtra(EXTRA_MILESTONE_DAY, -1)
-        if (milestoneDay <= 0) return
+        if (streakId == null || milestoneDay <= 0) {
+            diagnosticsRecorderOrNull(context)?.record(
+                DiagnosticArea.STREAKS, "alarm_invalid",
+                if (streakId == null) "no_streak" else "bad_day",
+            )
+            return
+        }
+        diagnosticsRecorderOrNull(context)
+            ?.record(DiagnosticArea.STREAKS, "alarm_received", "day:$milestoneDay")
 
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

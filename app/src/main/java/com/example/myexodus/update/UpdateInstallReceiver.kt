@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import androidx.core.content.IntentCompat
+import com.example.myexodus.telemetry.ProductAnalytics
+import com.example.myexodus.telemetry.productAnalyticsOrNull
 
 /**
  * Plan §8.5: explicit non-exported status callback, correlated to the owned attempt and
@@ -78,6 +80,9 @@ internal class UpdateInstallReceiver : BroadcastReceiver() {
             }
         }
         store.saveAttempt(updated)
+        if (updated.state == AttemptState.SUCCEEDED) {
+            productAnalyticsOrNull(context)?.logEvent(ProductAnalytics.EVENT_UPDATE_INSTALLED)
+        }
         UpdateDiagnostics(context).record(
             code = "install_status",
             policySequence = attempt.policySequence,

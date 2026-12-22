@@ -16,8 +16,10 @@ class DomainUsageEngineBreakerTest {
         override fun elapsedMs(): Long = now
     }
 
-    private fun engine(clock: FakeMonotonicClock) =
-        DomainUsageEngine(EngineMode.ENFORCE, clock)
+    private fun engine(
+        clock: FakeMonotonicClock,
+        onEngineEvent: (String, String?) -> Unit = { _, _ -> },
+    ) = DomainUsageEngine(EngineMode.ENFORCE, clock, onEngineEvent = onEngineEvent)
 
     private fun DomainUsageEngine.fail() =
         hook("fallback") { throw IllegalStateException("hook boom") }
@@ -118,5 +120,31 @@ class DomainUsageEngineBreakerTest {
         val engine = engine(FakeMonotonicClock())
         assertEquals(42, engine.hook(-1) { 42 })
         assertEquals(0L, engine.counters.get(Counter.hook_exceptions))
+    }
+
+    @Test
+    fun breakerTrip_emitsOneDiagnosticEventAndSurvivesAThrowingCallback() {
+        val events = mutableListOf<Pair<String, String?>>()
+        val engine = engine(FakeMonotonicClock()) { code, detail -> events += code to detail }
+
+        repeat(MeteringConfig.BREAKER_MAX_EXCEPTIONS) { engine.fail() }
+
+        assertEquals(listOf("breaker_tripped" to null), events)
+
+        val throwing = engine(FakeMonotonicClock()) { _, _ -> throw IllegalStateException("telemetry down") }
+        repeat(MeteringConfig.BREAKER_MAX_EXCEPTIONS) { throwing.fail() }
+        assertTrue(throwing.dormantUntilRestart)
+    }
+
+    @Test
+    fun virtualMachineError_emitsFatalDiagnosticEvent() {
+        val events = mutableListOf<Pair<String, String?>>()
+        val engine = engine(FakeMonotonicClock()) { code, detail -> events += code to detail }
+
+        assertThrows(OutOfMemoryError::class.java) {
+            engine.hook(Unit) { throw OutOfMemoryError("oom") }
+        }
+
+        assertEquals(listOf("fatal_vm_error" to "OutOfMemoryError"), events)
     }
 }

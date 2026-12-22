@@ -193,6 +193,13 @@ class HabitRepository(
         runCatching { featureTelemetry(event, outcome, reason) }
     }
 
+    /** Observability directive 2026-12-22: the local file stays the deep evidence channel;
+     *  the ledger row makes the anomaly visible remotely. Closed tokens only. */
+    private fun recordAnomaly(anomaly: StreakAnomaly) {
+        anomalyLog.append(anomaly)
+        reportFeature(EVENT_STREAK_ANOMALY, anomaly.type.name.lowercase(), anomaly.resolution.name.lowercase())
+    }
+
     private fun rejected(reason: OnboardingResult.Rejected.Reason): OnboardingResult.Rejected {
         reportFeature(EVENT_STREAK_CREATE, "rejected", reason.name)
         return OnboardingResult.Rejected(reason)
@@ -297,7 +304,7 @@ class HabitRepository(
         val ready = guardingStore({ rejected(OnboardingResult.Rejected.Reason.STORE_UNAVAILABLE) }) {
             val anchor = when (val first = StreakTimer.firstAnchor(readings)) {
                 is FirstAnchor.Implausible -> {
-                    anomalyLog.append(first.anomaly)
+                    recordAnomaly(first.anomaly)
                     return@guardingStore rejected(OnboardingResult.Rejected.Reason.IMPLAUSIBLE_CLOCK)
                 }
 
@@ -836,7 +843,7 @@ class HabitRepository(
 
             is StreakEvaluation.RejectedBackwardClock -> {
                 // Nothing persisted (§9): hold the last valid accumulator, retry next evaluation.
-                anomalyLog.append(evaluation.anomaly)
+                recordAnomaly(evaluation.anomaly)
                 stampAchievedMilestones(db, habitId, streak, streak.currentStreakElapsedMs, readings.tWallMillis)
                 Outcome.Settled(habitStateOf(db, habit, streak))
             }
@@ -852,7 +859,7 @@ class HabitRepository(
                 )
                 if (updated == 0) {
                     // §8 Step 2.7: another writer advanced past us — re-fetch and retry.
-                    anomalyLog.append(
+                    recordAnomaly(
                         StreakAnomaly(
                             type = StreakAnomalyType.VERSION_CONFLICT,
                             tWallMillis = readings.tWallMillis,
@@ -865,7 +872,7 @@ class HabitRepository(
                     return Outcome.Retry
                 }
                 db.habitProgressDao().raiseAllTimeMax(habitId, evaluation.currentStreakElapsedMs)
-                evaluation.anomaly?.let(anomalyLog::append)
+                evaluation.anomaly?.let(::recordAnomaly)
                 stampAchievedMilestones(db, habitId, streak, evaluation.currentStreakElapsedMs, readings.tWallMillis)
                 if (dayOf(evaluation.currentStreakElapsedMs) > dayOf(streak.currentStreakElapsedMs)) {
                     // Appendix A.3: day-crossing only — bounds the partner feed to one
@@ -930,7 +937,7 @@ class HabitRepository(
         val relapsedAt = backdatedRelapseAt ?: readings.tWallMillis
 
         if (!StreakTimer.isRelapseTimestampValid(streak.recoveryStartAt, relapsedAt)) {
-            anomalyLog.append(
+            recordAnomaly(
                 StreakAnomaly(
                     type = StreakAnomalyType.RELAPSE_ROLLBACK_REJECTED,
                     tWallMillis = relapsedAt,
@@ -1081,6 +1088,7 @@ class HabitRepository(
 
         private const val EVENT_STREAK_CREATE = "streak_create"
         private const val EVENT_RELAPSE_LOG = "relapse_log"
+        private const val EVENT_STREAK_ANOMALY = "streak_anomaly"
 
         private const val TAG = "MyExodusHabitRepo"
     }

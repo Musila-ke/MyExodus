@@ -5,6 +5,8 @@ import android.util.Log
 import com.example.myexodus.account.AuthCoordinator
 import com.example.myexodus.account.AuthState
 import com.example.myexodus.accountability.sync.PartnerNotifications
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,9 @@ class PartnerDeliveryCoordinator(
     auth: AuthCoordinator,
     /** §8.3.1: registration/rotation only while the vault-access gate is open. */
     private val registrationAllowed: () -> Boolean,
+    /** Observability directive 2026-12-22: drain failures and registration blocks were logcat
+     *  only; the ledger row is what a remote "partner isn't getting notifications" can cite. */
+    private val diagnostics: DiagnosticsRecorder? = null,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -77,12 +82,22 @@ class PartnerDeliveryCoordinator(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "foreground drain failed", e)
+            diagnostics?.record(DiagnosticArea.PARTNER, "partner_drain_failed", e.javaClass.simpleName)
             return
         }
         // Plan Phase 1 diagnostics: a stalled registration must leave a trace, not just silence.
         if (result.claimed > 0 || result.registrationRequired) Log.i(TAG, "foreground drain: $result")
+        if (result.rejected > 0) {
+            diagnostics?.record(DiagnosticArea.PARTNER, "partner_drain_rejected", result.rejected.toString())
+        }
         if (allowRegistration) {
+            val previousBlock = _registrationBlock.value
             _registrationBlock.value = result.registrationBlock
+            if (result.registrationBlock != previousBlock) {
+                result.registrationBlock?.let {
+                    diagnostics?.record(DiagnosticArea.PARTNER, "partner_registration_blocked", it.name.lowercase())
+                }
+            }
             // Fix A discoverability (owner 2026-11-15): the prompt also persists in the tray,
             // so a stalled registration is visible without opening Settings → Account. Every
             // actionable block counts (2026-11-18 field test: only reauth was surfaced, and a

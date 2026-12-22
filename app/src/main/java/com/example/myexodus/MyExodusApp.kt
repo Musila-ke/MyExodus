@@ -74,6 +74,7 @@ import com.example.myexodus.streaks.MilestoneScheduler
 import com.example.myexodus.streaks.StreakNotifications
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.StartupTrace
+import com.example.myexodus.telemetry.enqueueTelemetryUpload
 import com.example.myexodus.vpn.VpnLifecycle
 import com.example.myexodus.widget.ProtectionSnapshotWriter
 import dagger.hilt.android.HiltAndroidApp
@@ -356,6 +357,9 @@ class MyExodusApp : Application(), Configuration.Provider {
             // consent-gated, so a non-consenting device sends nothing).
             enqueueProtectionHeartbeat(this)
             observeProtectionHeartbeat(this, domainIntel, applicationScope)
+            // Observability directive (2026-12-22): drain the diagnostics ledger to the
+            // remote event store — opt-out-gated by the same Settings toggle inside the worker.
+            enqueueTelemetryUpload(this)
             // Off the main thread: the sweep, the installer query, and the cached-envelope
             // signature check are all disk or crypto work (plan §11).
             applicationScope.launch { updateCoordinator.get().onMainProcessStart() }

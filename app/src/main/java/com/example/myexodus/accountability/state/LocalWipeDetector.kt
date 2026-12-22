@@ -22,6 +22,9 @@ class LocalWipeDetector(
     private val hasPriorPairingSignal: () -> Boolean,
     private val enrollments: suspend () -> List<EnrollmentRecord>,
     private val wipeOrphanPairData: suspend () -> Unit,
+    /** Diagnostics detail token for "partner data disappeared" support reports — one of
+     *  `orphan_cleared`, `clear_failed`, `store_unreadable`. */
+    private val onWipeDetected: (String) -> Unit = {},
 ) {
 
     /**
@@ -32,11 +35,15 @@ class LocalWipeDetector(
      */
     suspend fun detect(): Boolean {
         if (!runCatching { hasPriorPairingSignal() }.getOrDefault(false)) return false
-        val rows = runCatching { enrollments() }.getOrElse { return true }
+        val rows = runCatching { enrollments() }.getOrElse {
+            onWipeDetected("store_unreadable")
+            return true
+        }
         if (rows.isNotEmpty()) return false
         // Best effort — a failed clear re-detects on the next start anyway, and detection
         // itself must never crash app startup.
-        runCatching { wipeOrphanPairData() }
+        val cleared = runCatching { wipeOrphanPairData() }.isSuccess
+        onWipeDetected(if (cleared) "orphan_cleared" else "clear_failed")
         return true
     }
 }

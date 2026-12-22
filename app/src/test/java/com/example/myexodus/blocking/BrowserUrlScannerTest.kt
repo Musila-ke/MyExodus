@@ -75,6 +75,7 @@ class BrowserUrlScannerTest {
         usageTodayMs: (String) -> Long? = { null },
         focused: () -> Boolean = { false },
         treeExecutor: Executor = Executor { it.run() },
+        onScanAnomaly: (String) -> Unit = {},
     ): BrowserUrlScanner = BrowserUrlScanner(
         engine, stateMachine,
         onResult = { g, d, c, _ -> results.add(g to d); canonicals.add(c) },
@@ -87,6 +88,7 @@ class BrowserUrlScannerTest {
             browserBars[viewId.substringBefore(":id/")] == viewId.substringAfter(":id/")
         },
         treeExecutor = treeExecutor,
+        onScanAnomaly = onScanAnomaly,
     )
 
     /** [BrowserUrlScanner.resolveViewId] under the inline test executor: answers inline. */
@@ -212,9 +214,35 @@ class BrowserUrlScannerTest {
     @Test
     fun noAddressBarText_isSilentNoOp() {
         val gen = stateMachine.advance("com.android.chrome", 1, detectionTimeNanos = 1L)
-        scanner(null).onContentChanged("com.android.chrome", CHROME_BAR, { chromeRoot("x") }, gen)
+        val anomalies = mutableListOf<String>()
+        scanner(null, onScanAnomaly = anomalies::add)
+            .onContentChanged("com.android.chrome", CHROME_BAR, { chromeRoot("x") }, gen)
         idle()
         assertTrue(results.isEmpty())
+        assertEquals(listOf("no_address_bar"), anomalies)
+    }
+
+    @Test
+    fun treeReadThrow_reportsAnomalyAndStaysFailOpen() {
+        val gen = stateMachine.advance("com.android.chrome", 1, detectionTimeNanos = 1L)
+        val anomalies = mutableListOf<String>()
+        scanner("https://betting.example.com", onScanAnomaly = anomalies::add)
+            .onContentChanged("com.android.chrome", CHROME_BAR, { throw IllegalStateException("binder") }, gen)
+        idle()
+        assertTrue(results.isEmpty())
+        assertTrue("a tree read that threw must leave a diagnostics reason", anomalies.contains("tree_read_threw"))
+    }
+
+    @Test
+    fun treeDispatchFailure_reportsAnomaly() {
+        val gen = stateMachine.advance("com.android.chrome", 1, detectionTimeNanos = 1L)
+        val anomalies = mutableListOf<String>()
+        scanner("https://betting.example.com", treeExecutor = Executor { throw RuntimeException("rejected") },
+            onScanAnomaly = anomalies::add)
+            .onContentChanged("com.android.chrome", CHROME_BAR, { chromeRoot("x") }, gen)
+        idle()
+        assertTrue(results.isEmpty())
+        assertEquals(listOf("dispatch_failed"), anomalies)
     }
 
     @Test

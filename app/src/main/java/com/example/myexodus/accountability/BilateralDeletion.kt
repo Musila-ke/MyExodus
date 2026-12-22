@@ -88,6 +88,9 @@ class BilateralDeletion(
      *  the authorization boundary; a miss self-heals via the orphan sweep while unenrolled. */
     private val prunePartnerActivity: suspend (pairId: String) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
+    /** Diagnostics sink for the support report ("partnership ended unexpectedly / partner data
+     *  disappeared"): closed-vocabulary code + detail, never a pair id or display name. */
+    private val onEvent: (code: String, detail: String?) -> Unit = { _, _ -> },
 ) {
 
     sealed interface DeletionResult {
@@ -140,6 +143,7 @@ class BilateralDeletion(
             shredIfPending(existing)
             if (existing.role == UnpairState.ROLE_RESPONDER) resumeResponder(pairId)
             else resumeRequester(pairId)
+            onEvent("unpair_initiated", "resumed")
             return DeletionResult.Deleted
         }
 
@@ -147,6 +151,7 @@ class BilateralDeletion(
         // held — fail it cleanly.
         if (enrollmentDao.getByPairId(pairId) == null) {
             journal.delete(pairId)
+            onEvent("unpair_failed", "not_enrolled")
             return DeletionResult.Failed("not enrolled")
         }
 
@@ -214,6 +219,7 @@ class BilateralDeletion(
         shredPair(pairId)
 
         resumeRequester(pairId)
+        onEvent("unpair_initiated", if (reachable) "reachable" else "unreachable")
         return DeletionResult.Deleted
     }
 
@@ -282,9 +288,11 @@ class BilateralDeletion(
             shredPair(pairId)
         } catch (e: Exception) {
             Log.w(TAG, "incoming unpair shred failed pairId=$pairId — request stays unacked", e)
+            once("unpair_shred_failed", "received")
             return false
         }
         resumeResponder(pairId)
+        onEvent("unpair_received", null)
         return true
     }
 
@@ -313,9 +321,11 @@ class BilateralDeletion(
         )
         return try {
             shredPair(pairId)
+            onEvent("unpair_server_terminated", null)
             true
         } catch (e: Exception) {
             Log.w(TAG, "server-terminated shred failed pairId=$pairId — retried next pass", e)
+            once("unpair_shred_failed", "server_terminated")
             false
         }
     }
@@ -345,7 +355,10 @@ class BilateralDeletion(
                 }
                 shredIfPending(row)
                 if (row.role == UnpairState.ROLE_RESPONDER) resumeResponder(row.pairId) else resumeRequester(row.pairId)
-            }.onFailure { Log.w(TAG, "unpair resume failed pairId=${row.pairId}", it) }
+            }.onFailure {
+                Log.w(TAG, "unpair resume failed pairId=${row.pairId}", it)
+                once("unpair_resume_failed", it.javaClass.simpleName)
+            }
         }
         val after = runCatching { journal.all() }.getOrDefault(emptyList())
         // Compare the row columns this function mutates — a data-class equals would compare
@@ -427,9 +440,20 @@ class BilateralDeletion(
             .getOrDefault(false)
         if (acknowledged) {
             journal.markRevoked(pairId, now())
+            onEvent("unpair_terminated", null)
         } else {
             Log.w(TAG, "server-side revocation not acknowledged pairId=$pairId (retried next pass)")
+            // Retried every pass until acknowledged — one ledger row per process, not per pass.
+            once("unpair_terminate_unacked")
         }
+    }
+
+    /** Per-process first-occurrence latch for persistently failing paths (the ledger must
+     *  never cycle itself out over a long-standing condition). */
+    private val loggedOnce = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun once(code: String, detail: String? = null) {
+        if (loggedOnce.add(detail?.let { "$code:$it" } ?: code)) onEvent(code, detail)
     }
 
     companion object {

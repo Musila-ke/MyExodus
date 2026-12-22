@@ -65,6 +65,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineDispatcher
@@ -149,6 +150,9 @@ class DnsSinkholeVpnService : VpnService() {
         /** Network-DNS fallback cache: DNS bursts must not repeat binder round-trips per query. */
         const val NETWORK_DNS_TTL_MS = 15_000L
 
+        /** Observability directive 2026-12-22: cadence of the closed-token DNS health row. */
+        const val DNS_COUNTERS_PERIOD_MS = 6 * 60 * 60 * 1000L
+
         /** Bounded upstream reads: an idle flow still gets its hole-repair timer run. */
         const val RELAY_READ_TIMEOUT_MS = 1_000
 
@@ -196,6 +200,22 @@ class DnsSinkholeVpnService : VpnService() {
     private val flowOwners by lazy { FlowOwnerClassifier(this) }
     private val diagnostics by lazy { diagnosticsRecorderOrNull(this) }
     private val pendingDns = ConcurrentHashMap<String, PendingDns>()
+
+    /**
+     * Observability directive 2026-12-22: 6 h DNS health counters, emitted as one ledger row.
+     * INV-7: counts and a derived average only — never names, addresses, or per-query rows.
+     * shortcut: counters reset when the service stops (periodic row only while running);
+     * upgrade if per-session totals ever matter.
+     */
+    private val dnsQueries = AtomicLong()
+    private val dnsAnswered = AtomicLong()
+    private val dnsRetried = AtomicLong()
+    private val dnsExhaustedCount = AtomicLong()
+    private val dnsLatencyCount = AtomicLong()
+    private val dnsLatencySumMs = AtomicLong()
+    private val dnsNetCacheHits = AtomicLong()
+    private val dnsNetCacheMisses = AtomicLong()
+    @Volatile private var dnsCountersSinceMs = SystemClock.elapsedRealtime()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Set when a query exhausted every upstream candidate; cleared after a clean recovery window (ADR #339). */
@@ -688,6 +708,7 @@ class DnsSinkholeVpnService : VpnService() {
             servFailBytes = DnsMessages.buildServFail(query, packet, udp.payloadOffset),
         )
         pendingDns[key] = pending
+        dnsQueries.incrementAndGet()
         sendPending(pending, key)
     }
 
@@ -724,6 +745,7 @@ class DnsSinkholeVpnService : VpnService() {
             chase = SafeSearchChase(query, packet, udp.payloadOffset, target),
         )
         pendingDns[key] = pending
+        dnsQueries.incrementAndGet()
         sendPending(pending, key)
     }
 
@@ -762,7 +784,12 @@ class DnsSinkholeVpnService : VpnService() {
      */
     private fun networkDns(): NetworkDns {
         val now = SystemClock.elapsedRealtime()
-        networkDnsCache?.let { if (now - it.atMs < NETWORK_DNS_TTL_MS) return it }
+        val cached = networkDnsCache
+        if (cached != null && now - cached.atMs < NETWORK_DNS_TTL_MS) {
+            dnsNetCacheHits.incrementAndGet()
+            return cached
+        }
+        dnsNetCacheMisses.incrementAndGet()
         val servers = ArrayList<InetAddress>()
         var v6Available = false
         try {
@@ -800,8 +827,10 @@ class DnsSinkholeVpnService : VpnService() {
                     continue
                 }
                 pending.attempts++
+                dnsRetried.incrementAndGet()
                 sendPending(pending, key) // stamps lastSentAtMs
             }
+            emitDnsCounters(now)
             if (upstreamDown4 && recoveryHold4.recovered(now)) {
                 upstreamDown4 = false
                 evaluateHealth()
@@ -813,10 +842,31 @@ class DnsSinkholeVpnService : VpnService() {
         }
     }
 
+    private fun emitDnsCounters(now: Long) {
+        if (now - dnsCountersSinceMs < DNS_COUNTERS_PERIOD_MS) return
+        dnsCountersSinceMs = now
+        val q = dnsQueries.getAndSet(0)
+        val ok = dnsAnswered.getAndSet(0)
+        val rt = dnsRetried.getAndSet(0)
+        val ex = dnsExhaustedCount.getAndSet(0)
+        val latSum = dnsLatencySumMs.getAndSet(0)
+        val latN = dnsLatencyCount.getAndSet(0)
+        val hit = dnsNetCacheHits.getAndSet(0)
+        val miss = dnsNetCacheMisses.getAndSet(0)
+        if (q == 0L && rt == 0L && ex == 0L) return
+        val avg = if (latN > 0) latSum / latN else 0L
+        fun c(v: Long) = v.coerceIn(0, 99999)
+        diagnostics?.record(
+            DiagnosticArea.VPN, "dns_counters",
+            "q${c(q)}_ok${c(ok)}_rt${c(rt)}_ex${c(ex)}_avg${c(avg)}_ch${c(hit)}_cm${c(miss)}",
+        )
+    }
+
     private fun dnsExhausted(pending: PendingDns, key: String) {
         // Identity-checked: an answer that landed first already removed the entry and was
         // delivered — failing it now would post a stray SERVFAIL and a false DEGRADED.
         if (!pendingDns.remove(key, pending)) return
+        dnsExhaustedCount.incrementAndGet()
         val reply = VpnPacket.buildUdpPacket(pending.dnsIp, pending.deviceIp, 53, pending.devicePort, pending.servFailBytes)
         val written = writeTun(reply)
         // INV-7: family and attempt counts only — no addresses or names.
@@ -862,6 +912,9 @@ class DnsSinkholeVpnService : VpnService() {
                 val query = pending.query
                 if (!DnsMessages.matchesResponse(payload, query.qname, query.qtype, query.qclass)) continue
                 if (!pendingDns.remove(key, pending)) continue
+                dnsAnswered.incrementAndGet()
+                dnsLatencyCount.incrementAndGet()
+                dnsLatencySumMs.addAndGet(SystemClock.elapsedRealtime() - pending.startedAtMs)
                 // An answer arms this family's recovery window (ADR #339): the flag clears in
                 // dnsRetryLoop only after a clean hold with no exhaustion, so a half-working
                 // upstream no longer flips health and the ledger per query.
@@ -1522,6 +1575,9 @@ class DnsSinkholeVpnService : VpnService() {
         /** Sends so far; the retry watchdog increments before each re-send. */
         @Volatile var attempts = 1
         @Volatile var lastSentAtMs = SystemClock.elapsedRealtime()
+
+        /** First-send stamp for the 6 h latency average (observability directive 2026-12-22). */
+        val startedAtMs = SystemClock.elapsedRealtime()
 
         /** Endpoint of the latest successful send; only it may answer this attempt (§4.7). */
         @Volatile var sentTo: InetAddress? = null

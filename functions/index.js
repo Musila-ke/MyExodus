@@ -300,10 +300,11 @@ exports.retryDispatchSweep = retryDispatchSweep;
 
 // AD-18b: daily mailbox retention job — the only deleter of mailbox documents.
 // §9 corrected ordering / ADR #98: daily pairing idempotency-record retention (24h).
-const { cleanupMailboxes, cleanupIdempotencyRecords, cleanupEventRateLimits } = require('./cleanup');
+const { cleanupMailboxes, cleanupIdempotencyRecords, cleanupEventRateLimits, cleanupTelemetryEvents } = require('./cleanup');
 exports.cleanupMailboxes = cleanupMailboxes;
 exports.cleanupIdempotencyRecords = cleanupIdempotencyRecords;
 exports.cleanupEventRateLimits = cleanupEventRateLimits;
+exports.cleanupTelemetryEvents = cleanupTelemetryEvents;
 
 // V1 Req 35 / plan §8.4 Step 2: the SOS acceptance callable. The raw handler (injected db)
 // is exported for the emulator suite, same seam pattern as `_createRegisterPairing`.
@@ -522,3 +523,14 @@ const {
 } = require('./protection-heartbeat');
 exports.submitProtectionHeartbeat = createSubmitProtectionHeartbeat({ db });
 exports._createSubmitProtectionHeartbeatHandler = createSubmitProtectionHeartbeatHandler;
+
+// Observability directive §3D/§6 (owner directive 2026-12-22): the remote telemetry event
+// store behind the device diagnostics ledger — labeled closed-vocabulary batches, queryable
+// per installation. Retention: cleanupTelemetryEvents above. `_create*Handler` is the
+// emulator suite's seam.
+const {
+  createIngestTelemetry,
+  createIngestTelemetryHandler,
+} = require('./telemetry-ingest');
+exports.ingestTelemetry = createIngestTelemetry({ db });
+exports._createIngestTelemetryHandler = createIngestTelemetryHandler;

@@ -57,13 +57,21 @@ class PushInstallationRegistrar(
      */
     private val recipientInstallationId: suspend (uid: String) -> String? = { null },
     private val writeRecipient: suspend (uid: String, installationId: String, data: Map<String, Any>) -> Unit = { _, _, _ -> },
+    /** Observability directive 2026-12-22: every skip/failure stage lands in the ledger — the
+     *  "partner stopped receiving notifications" complaint is answered from these rows. */
+    private val onOutcome: (code: String, detail: String?) -> Unit = { _, _ -> },
 ) {
+
+    private fun emit(detail: String) {
+        runCatching { onOutcome("push_registration", detail) }
+    }
 
     suspend fun register(): Boolean {
         return try {
             val uid = ensureUid()
             if (uid == null) {
                 Log.w(TAG, "registration skipped: no uid (auth unavailable)")
+                emit("no_uid")
                 return false
             }
             // FID after auth: the first fetch may need network, and there is no point
@@ -72,25 +80,29 @@ class PushInstallationRegistrar(
             val installationId = ensureInstallationId()
             if (installationId == null) {
                 Log.w(TAG, "registration skipped: no installation id (FID unavailable)")
+                emit("no_fid")
                 return false
             }
             partnerSyncPhase = "push_installation_token"
             val token = fetchToken()?.takeIf { it.isNotBlank() }
             if (token == null) {
                 Log.w(TAG, "registration skipped: no FCM token")
+                emit("no_token")
                 return false
             }
             if (!sessionActive()) {
                 Log.i(TAG, "registration skipped: the session changed while resolving")
+                emit("session_changed")
                 return false
             }
             partnerSyncPhase = "push_installation_write"
+            val eligible = pushEligible()
             val data = FirestoreSchema.pushInstallationData(
                 provider = PROVIDER_FCM,
                 token = token,
                 platform = platform,
                 appVersion = appVersion,
-                pushEligible = pushEligible(),
+                pushEligible = eligible,
                 registrationKind = REGISTRATION_KIND_TOKEN,
             )
             write(uid, installationId, data)
@@ -98,23 +110,34 @@ class PushInstallationRegistrar(
             // Secondary by design — the primary registration already landed, so a mirror
             // failure degrades push wake only; the mailbox pull still converges.
             val recipientId = runCatching { recipientInstallationId(uid) }
-                .onFailure { Log.w(TAG, "recipient installation resolve failed", it) }
+                .onFailure {
+                    Log.w(TAG, "recipient installation resolve failed", it)
+                    emit("recipient_resolve_failed")
+                }
                 .getOrNull()
             if (recipientId != null && recipientId != installationId) {
                 runCatching { writeRecipient(uid, recipientId, data) }
-                    .onFailure { Log.w(TAG, "recipient push registration failed", it) }
+                    .onFailure {
+                        Log.w(TAG, "recipient push registration failed", it)
+                        emit("recipient_write_failed")
+                    }
             }
             Log.i(TAG, "push installation registered")
+            emit(if (eligible) "ok_eligible" else "ok_ineligible")
             // Only after the replacement landed: removing the legacy row first would leave
             // the device unregistered if this write then failed. Best-effort from here on.
             val legacyId = legacyInstallationId
             if (legacyId != null && legacyId != installationId) {
                 runCatching { deleteLegacy(uid, legacyId) }
-                    .onFailure { Log.w(TAG, "legacy installation cleanup failed", it) }
+                    .onFailure {
+                        Log.w(TAG, "legacy installation cleanup failed", it)
+                        emit("legacy_cleanup_failed")
+                    }
             }
             true
         } catch (e: Exception) {
             Log.w(TAG, "push installation registration failed", e)
+            emit("exception_${e.javaClass.simpleName}")
             false
         }
     }

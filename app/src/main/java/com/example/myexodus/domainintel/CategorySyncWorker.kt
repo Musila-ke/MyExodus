@@ -9,6 +9,7 @@ import com.example.myexodus.accountability.enrollment.EnrollmentDao
 import com.example.myexodus.accountability.sync.PushInstallationRegistrar
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.VaultLockedException
+import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -49,9 +50,11 @@ class CategorySyncWorker @AssistedInject constructor(
         withTimeout(PASS_TIMEOUT_MS) { runPass() }
     } catch (e: VaultLockedException) {
         Log.i(TAG, "category sync deferred: vault locked")
+        diagnostics.recordOnce("category_sync_skipped", "vault_locked")
         Result.retry()
     } catch (e: TimeoutCancellationException) {
         Log.w(TAG, "category sync timed out")
+        diagnostics.recordOnce("category_sync_skipped", "timed_out")
         Result.retry()
     } catch (e: kotlinx.coroutines.CancellationException) {
         // REPLACE cancels an in-flight pass on a newer consent change — honour it; treating
@@ -61,6 +64,7 @@ class CategorySyncWorker @AssistedInject constructor(
         // Transport/auth failure: rows stay CLOSED, the periodic pass retries. Never log
         // event content (AR-07); the exception class names the failure well enough.
         Log.w(TAG, "category sync failed: ${e.javaClass.simpleName}")
+        diagnostics.recordOnce("category_sync_failed", e.javaClass.simpleName)
         Result.retry()
     }
 
@@ -69,10 +73,17 @@ class CategorySyncWorker @AssistedInject constructor(
         // session AND the users/{uid}/push_installations/{FID} row the upload requires.
         if (!registrar.register()) {
             Log.i(TAG, "category sync skipped: registration unavailable")
+            diagnostics.recordOnce("category_sync_skipped", "registration_unavailable")
             return Result.retry()
         }
-        val fid = PushInstallationRegistrar.installationIdOf() ?: return Result.retry()
-        val store = storeFactory.open() ?: return Result.retry()
+        val fid = PushInstallationRegistrar.installationIdOf() ?: run {
+            diagnostics.recordOnce("category_sync_skipped", "no_installation")
+            return Result.retry()
+        }
+        val store = storeFactory.open() ?: run {
+            diagnostics.recordOnce("category_sync_skipped", "store_locked")
+            return Result.retry()
+        }
         val dao = store.domainIntelDao()
 
         val categories = dao.preferences().map { it.categoryId to it.shareWithPartner }
@@ -106,6 +117,7 @@ class CategorySyncWorker @AssistedInject constructor(
             // leaves a different local state, so the next pass resends; a crash before this
             // line only causes a harmless resend of the same state.
             CategorySync.markConsentSent(applicationContext, consentState)
+            diagnostics.record(DiagnosticArea.DOMAIN_INTEL, "consent_synced")
         }
 
         val sharedIds = categories.filter { it.second }.map { it.first }
@@ -121,10 +133,13 @@ class CategorySyncWorker @AssistedInject constructor(
             val results = CategoryInboxClient.submit(functions, fid, events)
             if (results.size != rows.size) {
                 Log.w(TAG, "upload verdict count ${results.size} != batch ${rows.size} — retrying later")
+                diagnostics.recordOnce("category_sync_failed", "verdict_count_mismatch")
                 return Result.retry()
             }
             calls++
             var progressed = false
+            var accepted = 0
+            var expired = 0
             results.forEachIndexed { index, result ->
                 val row = rows[index]
                 when {
@@ -132,6 +147,7 @@ class CategorySyncWorker @AssistedInject constructor(
                         result.code == CategoryInboxClient.RESULT_DUPLICATE -> {
                         dao.markUploaded(fid, row.categoryId, row.utcDate, now)
                         progressed = true
+                        accepted++
                     }
                     result.code == CategoryInboxClient.RESULT_INVALID -> {
                         // Every INVALID reason is terminal for this row (schema/taxonomy
@@ -139,10 +155,13 @@ class CategorySyncWorker @AssistedInject constructor(
                         Log.w(TAG, "event expired: ${result.reason ?: "INVALID"}")
                         dao.markExpired(fid, row.categoryId, row.utcDate)
                         progressed = true
+                        expired++
                     }
                     // NOT_SHARED: consent may be granted later — keep CLOSED.
                 }
             }
+            if (accepted > 0) diagnostics.record(DiagnosticArea.DOMAIN_INTEL, "upload_ok", accepted.toString())
+            if (expired > 0) diagnostics.record(DiagnosticArea.DOMAIN_INTEL, "upload_expired", expired.toString())
             // NOT_SHARED-only batches would otherwise loop forever over the same rows.
             if (!progressed) return Result.success()
         }
@@ -154,5 +173,13 @@ class CategorySyncWorker @AssistedInject constructor(
         const val PASS_TIMEOUT_MS = 150_000L
         const val MAX_EVENTS_PER_CALL = 50 // server cap (category-inbox-logic MAX_EVENTS_PER_CALL)
         const val MAX_CALLS_PER_PASS = 20 // server rate window (UPLOAD_LIMIT_MAX per 10 min)
+
+        /** Per-process latch: an unreachable network or a locked vault retries every pass and
+         *  would otherwise flood the ledger with the same fact. */
+        private val loggedOnce = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+        private fun DiagnosticsRecorder.recordOnce(code: String, detail: String) {
+            if (loggedOnce.add("$code:$detail")) record(DiagnosticArea.DOMAIN_INTEL, code, detail)
+        }
     }
 }

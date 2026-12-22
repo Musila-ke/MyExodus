@@ -26,7 +26,29 @@ class PairingReachabilityStoreTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    private fun store() = PairingReachabilityStore(context)
+    private fun store() = PairingReachabilityStore(
+        context,
+        com.example.myexodus.telemetry.DiagnosticsRecorder(
+            context,
+            com.example.myexodus.telemetry.CrashReporting(context),
+        ),
+    )
+
+    @Test
+    fun denialAndClearTransitionsLandOnTheDiagnosticsLedger() {
+        val diagnostics = com.example.myexodus.telemetry.DiagnosticsRecorder(
+            context,
+            com.example.myexodus.telemetry.CrashReporting(context),
+        )
+        val store = PairingReachabilityStore(context, diagnostics)
+        store.markDenied("pair-1", 1_000L)
+        store.markDenied("pair-1", 2_000L)
+        store.markReachable("pair-1")
+        assertEquals(
+            listOf("pairing_denied", "pairing_reachable"),
+            diagnostics.entries().map { it.code }.filter { it.startsWith("pairing_") },
+        )
+    }
 
     @Test
     fun deniedAt_isNullUntilADenialIsRecorded() {

@@ -190,7 +190,10 @@ class LocalSessionManager @Inject constructor(
             identity = current
             // A persisted sign-out that never reached the SDK (crash inside the transition)
             // is not a sign-out the user completed; keep the session instead.
-            if (store.signedOut() && current != null) store.setSignedOut(false)
+            if (store.signedOut() && current != null) {
+                store.setSignedOut(false)
+                telemetry.report(EVENT_SIGNOUT_RECONCILED)
+            }
             signedOut = store.signedOut()
             // Crash window: the credential changed but the process died before the scope pointer
             // moved. A retained database must never open under a different UID.
@@ -201,7 +204,10 @@ class LocalSessionManager @Inject constructor(
                 if (active != null && active != uidHash(current.uid)) {
                     // ADR #239: an unmarked change (signed in on a pre-R1.10 build) must not
                     // strand the retained data behind an empty scope without a way back.
-                    if (!switchedHere) scopes.recordRecoveryOffer(active, current.uid)
+                    if (!switchedHere) {
+                        scopes.recordRecoveryOffer(active, current.uid)
+                        telemetry.report(EVENT_SCOPE_RECOVERY_OFFERED)
+                    }
                     scopes.switchTo(current.uid)
                     Log.w(TAG, "identity changed outside a session transition; retained scope kept for recovery")
                 }
@@ -216,6 +222,8 @@ class LocalSessionManager @Inject constructor(
             if (pending == current && !signedOut) {
                 if (unregisterBounded(pending)) {
                     store.setPendingUnregister(null)
+                } else {
+                    telemetry.report(EVENT_PUSH_UNREGISTER_DEFERRED)
                 }
             } else if (pending != current) {
                 // The old UID is gone; its document can only be removed by that identity or the
@@ -285,13 +293,19 @@ class LocalSessionManager @Inject constructor(
                 // become unreachable. Retained and offered to the next persistent account.
                 if (wasAnonymous) {
                     val active = scopes.activeHash()
-                    if (active != null && active == uidHash(uid)) scopes.recordRecoveryOffer(active, null)
+                    if (active != null && active == uidHash(uid)) {
+                        scopes.recordRecoveryOffer(active, null)
+                        telemetry.report(EVENT_GUEST_RECOVERY_OFFERED)
+                    }
                 }
             }
         }
         // §4.3: the mapping is deletable only while this UID is current. Offline, the retry
         // metadata is retained and replayed at the next start on the same identity.
-        if (!unregisterBounded(uid)) store.setPendingUnregister(uid)
+        if (!unregisterBounded(uid)) {
+            store.setPendingUnregister(uid)
+            telemetry.report(EVENT_PUSH_UNREGISTER_DEFERRED)
+        }
         return TransitionStart.Started
     }
 
@@ -373,6 +387,10 @@ class LocalSessionManager @Inject constructor(
         const val TAG = "MyExodusSession"
         const val EVENT_CLOUD_BLOCKED = "session_cloud_blocked"
         const val EVENT_PENDING_WRITES_BLOCKED = "session_pending_writes_blocked"
+        const val EVENT_SIGNOUT_RECONCILED = "session_signout_reconciled"
+        const val EVENT_SCOPE_RECOVERY_OFFERED = "session_scope_recovery_offered"
+        const val EVENT_GUEST_RECOVERY_OFFERED = "session_guest_recovery_offered"
+        const val EVENT_PUSH_UNREGISTER_DEFERRED = "session_push_unregister_deferred"
         /** §8.7 needs a bounded wait; 5 s is long enough for an ordinary flush, short enough
          *  that a wedged queue surfaces the explicit-discard choice instead of hanging. */
         const val PENDING_WRITES_TIMEOUT_MS = 5_000L

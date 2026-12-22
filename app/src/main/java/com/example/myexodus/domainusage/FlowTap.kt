@@ -113,7 +113,7 @@ internal class GuardedTap(private val engine: DomainUsageEngine, private val inn
         try {
             inner.onClientData(data, off, len)
         } catch (e: VirtualMachineError) {
-            engine.counters.inc(Counter.fatal_vm_error)
+            engine.onFatalVmError(e)
             throw e
         } catch (e: Exception) {
             engine.onHookException()
@@ -125,7 +125,7 @@ internal class GuardedTap(private val engine: DomainUsageEngine, private val inn
         try {
             inner.onServerData(len)
         } catch (e: VirtualMachineError) {
-            engine.counters.inc(Counter.fatal_vm_error)
+            engine.onFatalVmError(e)
             throw e
         } catch (e: Exception) {
             engine.onHookException()
@@ -136,7 +136,7 @@ internal class GuardedTap(private val engine: DomainUsageEngine, private val inn
         try {
             inner.onClosed()
         } catch (e: VirtualMachineError) {
-            engine.counters.inc(Counter.fatal_vm_error)
+            engine.onFatalVmError(e)
             throw e
         } catch (e: Exception) {
             engine.onHookException()

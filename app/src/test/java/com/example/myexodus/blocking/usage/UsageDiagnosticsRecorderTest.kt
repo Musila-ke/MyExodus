@@ -14,6 +14,7 @@ import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.entity.UsageLedgerKind
 import com.example.myexodus.data.db.entity.UsageLedgerSource
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.time.LocalDate
 import java.time.ZoneId
@@ -48,6 +49,7 @@ class UsageDiagnosticsRecorderTest {
     private lateinit var db: AppRulesStore
     private lateinit var ledger: UsageLedgerRepository
     private lateinit var state: AccountingDiagnosticsState
+    private lateinit var diagnostics: DiagnosticsRecorder
     private lateinit var recorder: UsageDiagnosticsRecorder
 
     /** Fixed monotonic "now" the pass is called with; baseline rows sit relative to it. */
@@ -69,9 +71,10 @@ class UsageDiagnosticsRecorderTest {
         val dispatcher = Dispatchers.IO.limitedParallelism(1)
         ledger = UsageLedgerRepository(factory, dispatcher, CrashReporting(context))
         state = AccountingDiagnosticsState(context)
+        diagnostics = DiagnosticsRecorder(context, CrashReporting(context))
         recorder = UsageDiagnosticsRecorder(
             ledger, state, CrashReporting(context),
-            DiagnosticsRecorder(context, CrashReporting(context)),
+            diagnostics,
         )
     }
 
@@ -234,6 +237,52 @@ class UsageDiagnosticsRecorderTest {
         recorder.pass(UsageLedgerSource.PATH_A, BOOT, elapsedNow + 1_000L, wallNow + 1_000L)
 
         assertEquals(1, db.usageLedgerDao().rowsOfKindSince(UsageLedgerKind.HEARTBEAT, 0L).size)
+    }
+
+    // --- ADR #149 RC-1: deep-sleep marking on measurement_gap ---
+
+    @Test
+    fun deepSleepBetweenPasses_marksTheGapRowWithTheSleepShare() = runBlocking {
+        seedAccounting(endedAtElapsed = elapsedNow, endedAtWall = wallNow)
+        val uptime = 5_000_000L
+        // First pass at the baseline: quiet, and records the pass clock.
+        assertNull(recorder.pass(UsageLedgerSource.PATH_A, BOOT, elapsedNow, wallNow, uptimeNowMs = uptime))
+
+        // 5 min of elapsed time passed, but only 1 min of uptime: 4 min were deep sleep.
+        val request = recorder.pass(
+            UsageLedgerSource.PATH_A, BOOT,
+            elapsedNow + 300_000L, wallNow + 300_000L,
+            uptimeNowMs = uptime + 60_000L,
+        )
+
+        assertNotNull(request)
+        val row = diagnostics.entries().last()
+        assertEquals(DiagnosticArea.DOMAIN_USAGE.wire, row.area)
+        assertEquals("measurement_gap", row.code)
+        assertEquals("gap_ms:300000_source:PATH_A_sleep_ms:240000", row.detail)
+    }
+
+    @Test
+    fun noUptimeReading_leavesTheGapDetailWithoutASleepMark() = runBlocking {
+        seedAccounting(endedAtElapsed = elapsedNow - 10 * 60 * 1000L, endedAtWall = wallNow - 10 * 60 * 1000L)
+
+        assertNotNull(recorder.pass(UsageLedgerSource.PATH_A, BOOT, elapsedNow, wallNow))
+
+        assertEquals("gap_ms:600000_source:PATH_A", diagnostics.entries().last().detail)
+    }
+
+    @Test
+    fun uptimeAheadOfElapsed_clampsTheSleepMarkToZero() = runBlocking {
+        seedAccounting(endedAtElapsed = elapsedNow, endedAtWall = wallNow)
+        recorder.pass(UsageLedgerSource.PATH_A, BOOT, elapsedNow, wallNow, uptimeNowMs = 5_000_000L)
+
+        recorder.pass(
+            UsageLedgerSource.PATH_A, BOOT,
+            elapsedNow + 300_000L, wallNow + 300_000L,
+            uptimeNowMs = 5_000_000L + 400_000L,
+        )
+
+        assertTrue(diagnostics.entries().last().detail!!.endsWith("_sleep_ms:0"))
     }
 
     // --- §8.7 under "nothing tracked" (owner-reported false outage, 2026-10-03) ---

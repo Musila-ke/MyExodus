@@ -84,7 +84,13 @@ class StreaksViewModelTest {
         viewModel = StreaksViewModel(
             repository = repository,
             rulesRepository = RulesRepository(factory, RulesSnapshotPublisher(context, factory)),
-            milestoneAlerter = MilestoneAlerter(context, factory, repository, anomalyLog, { now }),
+            milestoneAlerter = MilestoneAlerter(
+                context, factory, repository, anomalyLog, { now },
+                com.example.myexodus.telemetry.DiagnosticsRecorder(
+                    context,
+                    com.example.myexodus.telemetry.CrashReporting(context),
+                ),
+            ),
         )
     }
 

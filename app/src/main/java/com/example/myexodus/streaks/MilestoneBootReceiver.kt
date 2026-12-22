@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +31,8 @@ class MilestoneBootReceiver : BroadcastReceiver() {
 
     @Inject lateinit var alerter: MilestoneAlerter
 
+    @Inject lateinit var diagnostics: DiagnosticsRecorder
+
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
 
@@ -39,8 +43,14 @@ class MilestoneBootReceiver : BroadcastReceiver() {
                     scheduler.reconcileAll()
                     alerter.catchUpAll()
                 }
+                diagnostics.record(DiagnosticArea.STREAKS, "boot_reconcile", "ok")
             } catch (t: Throwable) {
                 Log.w(TAG, "Milestone boot reconciliation failed", t)
+                diagnostics.record(
+                    DiagnosticArea.STREAKS,
+                    "boot_reconcile_failed",
+                    t.javaClass.simpleName,
+                )
             } finally {
                 pending.finish()
             }

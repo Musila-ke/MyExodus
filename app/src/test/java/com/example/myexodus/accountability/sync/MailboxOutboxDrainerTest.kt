@@ -119,7 +119,7 @@ class MailboxOutboxDrainerTest {
 
         val result = fake.drainer.drain("pair-1", "uid-me", "uid-partner")
 
-        assertEquals("offline", (result as MailboxOutboxDrainer.DrainResult.Failed).reason)
+        assertEquals("IllegalStateException", (result as MailboxOutboxDrainer.DrainResult.Failed).reason)
         assertEquals(listOf("m1"), fake.writes.map { it.messageId })
         assertEquals(listOf("m1"), fake.sent)
         // §8.5: the attempt is recorded with a closed code and a backed-off next due time.
@@ -189,7 +189,7 @@ class MailboxOutboxDrainerTest {
 
         val result = fake.drainer.drain("pair-1", "uid-me", "uid-partner")
 
-        assertEquals("db down", (result as MailboxOutboxDrainer.DrainResult.Failed).reason)
+        assertEquals("IllegalStateException", (result as MailboxOutboxDrainer.DrainResult.Failed).reason)
         assertTrue(fake.writes.isEmpty())
         assertTrue(fake.sent.isEmpty())
     }

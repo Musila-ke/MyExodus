@@ -9,6 +9,9 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.myexodus.accountability.delivery.enqueueDeviceContactProbe
 import com.example.myexodus.accountability.enrollment.EnrollmentDao
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
+import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
 import com.example.myexodus.util.canExpediteWork
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -56,6 +59,10 @@ class PartnerMessagingService : FirebaseMessagingService() {
     // test seam; partnerNameFor() treats that as "no local label" and posts the generic copy.
     @Inject lateinit var enrollmentDao: EnrollmentDao
 
+    /** Directly constructed in the instrumented test seam, where Hilt has not run either. */
+    private val diagnostics: DiagnosticsRecorder?
+        get() = runCatching { diagnosticsRecorderOrNull(this) }.getOrNull()
+
     override fun onMessageReceived(message: RemoteMessage) {
         // SOS §8.17/§6.7: a partner_nudge push is rendered here and now — one local
         // notification, nothing else: no Firestore reads, no decryption, no network from this
@@ -66,6 +73,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
             val nudgeId = PartnerNudgePush.validNudgeId(message.data[PartnerNudgePush.NUDGE_ID_KEY])
             if (nudgeId == null) {
                 Log.w(TAG, "partner_nudge push without a valid nudge_id — ignored")
+                diagnostics?.record(DiagnosticArea.PARTNER, "push_ignored", "invalid_nudge_id")
             } else {
                 val partnerName = partnerNameFor(
                     PartnerNudgePush.validPairId(message.data[PartnerNudgePush.PAIR_ID_KEY]),
@@ -139,8 +147,10 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.pairId,
                 )
             }
-            PartnerPushWake.Ignored ->
+            PartnerPushWake.Ignored -> {
                 Log.i(TAG, "ignoring unrecognized push (from ${message.from})")
+                diagnostics?.record(DiagnosticArea.PARTNER, "push_ignored", "unrecognized")
+            }
         }
     }
 
@@ -148,6 +158,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
      *  The sync pass includes registration, so the hop is the same as every other wake. */
     override fun onNewToken(token: String) {
         Log.i(TAG, "FCM token rotated — re-registering via sync pass")
+        diagnostics?.record(DiagnosticArea.PARTNER, "push_token_rotated")
         enqueueSync(null)
     }
 
@@ -156,6 +167,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
      *  sync pass to pick up whatever the push path missed. */
     override fun onDeletedMessages() {
         Log.w(TAG, "FCM deleted queued messages — reconciling")
+        diagnostics?.record(DiagnosticArea.PARTNER, "push_deleted_messages")
         enqueueSync(null)
     }
 

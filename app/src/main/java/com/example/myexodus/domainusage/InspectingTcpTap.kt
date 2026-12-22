@@ -48,7 +48,7 @@ internal class InspectingTcpTap(
             }
             return hold(data, off, len)
         } catch (e: VirtualMachineError) {
-            engine.counters.inc(Counter.fatal_vm_error)
+            engine.onFatalVmError(e)
             throw e
         } catch (e: Exception) {
             engine.onHookException()
@@ -60,7 +60,7 @@ internal class InspectingTcpTap(
         try {
             counter?.touchChunk(len, engine.clock)
         } catch (e: VirtualMachineError) {
-            engine.counters.inc(Counter.fatal_vm_error)
+            engine.onFatalVmError(e)
             throw e
         } catch (e: Exception) {
             engine.onHookException()
@@ -82,7 +82,7 @@ internal class InspectingTcpTap(
                 if (!handedOff.get()) engine.pool.wrap(buffer, 0).release()
             }
         } catch (e: VirtualMachineError) {
-            engine.counters.inc(Counter.fatal_vm_error)
+            engine.onFatalVmError(e)
             throw e
         } catch (e: Exception) {
             engine.onHookException()

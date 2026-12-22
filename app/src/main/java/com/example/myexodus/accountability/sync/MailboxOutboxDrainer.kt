@@ -99,7 +99,9 @@ class MailboxOutboxDrainer(
             pendingRows(pairId, drainStartedAt, BATCH)
         } catch (e: Exception) {
             Log.w(TAG, "outbox read failed", e)
-            return DrainResult.Failed(e.message ?: "outbox read failed")
+            return DrainResult.Failed(
+                (e as? FirebaseFirestoreException)?.code?.name ?: e.javaClass.simpleName,
+            )
         }
         var sent = 0
         for (row in rows) {
@@ -144,13 +146,13 @@ class MailboxOutboxDrainer(
                     Log.w(TAG, "mailbox write denied (${row.messageId}) — left pending")
                     DrainResult.PermissionDenied
                 } else {
-                    DrainResult.Failed(e.message ?: "mailbox write failed")
+                    DrainResult.Failed(e.code.name)
                 }
             } catch (e: Exception) {
                 bookkeeping("attempt log", row.messageId) {
                     recordFailure(row, TRANSPORT_ERROR, startedAt)
                 }
-                return DrainResult.Failed(e.message ?: "mailbox write failed")
+                return DrainResult.Failed(e.javaClass.simpleName)
             }
             bookkeeping("mark SENT", row.messageId) { markSent(row.messageId) }
             sent++

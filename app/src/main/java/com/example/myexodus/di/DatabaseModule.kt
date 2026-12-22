@@ -25,6 +25,7 @@ import com.example.myexodus.data.db.SqlCipherVaultKeys
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
+import com.example.myexodus.telemetry.ProductAnalytics
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
@@ -146,6 +147,7 @@ object DatabaseModule {
         publisher: RulesSnapshotPublisher,
         crashReporting: CrashReporting,
         diagnostics: DiagnosticsRecorder,
+        analytics: ProductAnalytics,
     ): RulesRepository = RulesRepository(
         storeFactory,
         publisher,
@@ -160,6 +162,20 @@ object DatabaseModule {
         featureTelemetry = { event, outcome, reason ->
             crashReporting.featureOutcome(event, outcome, reason)
             diagnostics.record(DiagnosticArea.BLOCKING, event, listOfNotNull(outcome, reason).joinToString(":"))
+            if (outcome == "ok") {
+                val analyticsEvent = when (event) {
+                    "rule_create" -> ProductAnalytics.EVENT_RULE_CREATED
+                    "rule_update" -> ProductAnalytics.EVENT_RULE_UPDATED
+                    "rule_delete" -> ProductAnalytics.EVENT_RULE_DELETED
+                    "rule_expire" -> ProductAnalytics.EVENT_RULE_EXPIRED
+                    "rule_batch_create" -> ProductAnalytics.EVENT_BATCH_CREATED
+                    "rule_batch_update" -> ProductAnalytics.EVENT_BATCH_UPDATED
+                    "rule_batch_delete" -> ProductAnalytics.EVENT_BATCH_DELETED
+                    "rule_assign" -> ProductAnalytics.EVENT_RULE_ASSIGNED
+                    else -> null
+                }
+                if (analyticsEvent != null) analytics.logEvent(analyticsEvent)
+            }
         },
     )
 }

@@ -40,6 +40,7 @@ import com.example.myexodus.data.db.entity.RecoverySession
 import com.example.myexodus.data.db.entity.RestrictionRule
 import com.example.myexodus.data.db.entity.UsageLedgerSource
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.CpuHealthSampler
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.telemetry.StartupTrace
@@ -120,6 +121,7 @@ class EnforcementForegroundService : Service() {
     @Inject lateinit var storeFactory: AppRulesStoreFactory
     @Inject lateinit var profiler: LatencyProfiler
     @Inject lateinit var crashReporting: CrashReporting
+    @Inject lateinit var cpuHealth: CpuHealthSampler
 
     /** Support ledger under its own name — [diagnostics] above is the accounting rail. */
     @Inject lateinit var ledger: DiagnosticsRecorder
@@ -553,6 +555,7 @@ class EnforcementForegroundService : Service() {
             SystemClock.elapsedRealtime(),
             passWallMs,
             trackingActive = tracked.isNotEmpty(),
+            uptimeNowMs = SystemClock.uptimeMillis(),
         ) ?: return
         if (!hasAccess) {
             // §8.9: without the permission there is nothing to query and nothing to conclude —
@@ -670,6 +673,9 @@ class EnforcementForegroundService : Service() {
             // the platform's own foreground record; §8.9's overlap check keeps it from ever
             // crediting time a live row already covers.
             val nowWallMs = System.currentTimeMillis()
+            // Daily CPU health row (owner go 2026-12-22): checks the wall stamp every poll,
+            // records at most one ledger row per 24 h.
+            runCatching { cpuHealth.maybeSample(nowWallMs) }
             if (nowWallMs - lastAuditWallMs >= PERIODIC_AUDIT_INTERVAL_MS &&
                 periodicAuditJob?.isActive != true
             ) {

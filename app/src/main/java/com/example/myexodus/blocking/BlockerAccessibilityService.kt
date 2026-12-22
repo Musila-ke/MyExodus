@@ -123,7 +123,16 @@ class BlockerAccessibilityService : AccessibilityService() {
             stateMachine = this.stateMachine,
             onResult = ::handleUrlResult,
             usageTodayMs = { ruleId -> domainUsageEngine.usageTodayMs(ruleId) },
+            onScanAnomaly = ::recordUrlScanAnomaly,
         )
+    }
+
+    /** Once per process per reason: a browser whose bar cannot be read fails open on every
+     *  content change, so an unlatched row would flood the ledger with the same fact. */
+    private fun recordUrlScanAnomaly(reason: String) {
+        if (urlScanAnomaliesLogged.add(reason)) {
+            diagnostics.record(DiagnosticArea.BLOCKING, "url_scan_noop", reason)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1562,6 +1571,9 @@ class BlockerAccessibilityService : AccessibilityService() {
         /** True between onServiceConnected and onDestroy; the device suite waits on it because
          *  the accessibility re-bind after a process restart lags on XOS. */
         val connected = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Per-process latch for [recordUrlScanAnomaly]: one row per reason, across rebinds. */
+        private val urlScanAnomaliesLogged = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
         /** Elapsed realtime of the last onDestroy; 0 = no drop since process start. The
          *  partner-visible capability reports settle an unbound service inside this window

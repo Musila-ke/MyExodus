@@ -13,6 +13,7 @@ import dagger.hilt.components.SingletonComponent
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.json.JSONArray
@@ -39,6 +40,8 @@ enum class DiagnosticArea(val wire: String) {
     WIDGET("widget"),
     ACCOUNT("account"),
     STREAKS("streaks"),
+    PERF("perf"),
+    TELEMETRY("telemetry"),
 }
 
 data class DiagnosticEntry(
@@ -46,6 +49,15 @@ data class DiagnosticEntry(
     val area: String,
     val code: String,
     val detail: String?,
+)
+
+/** One ledger row awaiting remote upload; [id] is the idempotency key of the server row. */
+data class PendingTelemetry(
+    val id: String,
+    val area: String,
+    val code: String,
+    val detail: String?,
+    val atMs: Long,
 )
 
 /**
@@ -93,8 +105,15 @@ class DiagnosticsRecorder @Inject constructor(
         }
     }
 
-    /** The plain-text support bundle: header facts plus the retained entries, newest last. */
-    fun exportText(nowMs: Long = System.currentTimeMillis()): String {
+    /**
+     * The plain-text support bundle: header facts, the caller's [snapshot] of current device
+     * state (closed-vocabulary `key=value` lines — a complaint is answered from state at
+     * export plus what happened before it), then the retained entries, newest last.
+     */
+    fun exportText(
+        nowMs: Long = System.currentTimeMillis(),
+        snapshot: List<String> = emptyList(),
+    ): String {
         val format = timeFormat()
         return buildString {
             appendLine("MyExodus support report")
@@ -107,12 +126,76 @@ class DiagnosticsRecorder @Inject constructor(
                 "Device: ${Build.MANUFACTURER} ${Build.MODEL} · " +
                     "Android ${Build.VERSION.SDK_INT}",
             )
+            if (snapshot.isNotEmpty()) {
+                appendLine("State at export:")
+                snapshot.forEach { appendLine("  $it") }
+            }
             appendLine("Events below are closed-vocabulary; retained at most 30 days.")
             entries().forEach { entry ->
                 append(format.format(Instant.ofEpochMilli(entry.atMs)))
                 append(' ').append(entry.area).append(": ").append(entry.code)
                 entry.detail?.let { append(" (").append(it).append(')') }
                 appendLine()
+            }
+        }
+    }
+
+    /**
+     * Rows not yet acknowledged by the remote event store, oldest first, capped at [limit].
+     * Rows recorded before ids existed get one assigned and persisted here, so a retry after
+     * a process death reuses the same id and the server's deterministic doc id stays
+     * idempotent. Persisting the ids also prunes expired rows on the way through.
+     */
+    fun pendingForUpload(limit: Int): List<PendingTelemetry> = synchronized(LOCK) {
+        val cutoff = System.currentTimeMillis() - RETENTION_MS
+        val array = runCatching { read() }.getOrDefault(JSONArray())
+        val kept = JSONArray()
+        val out = ArrayList<PendingTelemetry>()
+        var dirty = false
+        for (i in 0 until array.length()) {
+            val entry = array.optJSONObject(i)
+            if (entry == null || entry.optLong(K_TIME) < cutoff) {
+                dirty = true
+                continue
+            }
+            kept.put(entry)
+            if (entry.optBoolean(K_UPLOADED, false)) continue
+            var id = entry.optString(K_ID).takeIf { it.isNotEmpty() }
+            if (id == null) {
+                id = newEventId()
+                entry.put(K_ID, id)
+                dirty = true
+            }
+            if (out.size < limit) {
+                out += PendingTelemetry(
+                    id = id,
+                    area = entry.optString(K_AREA),
+                    code = entry.optString(K_CODE),
+                    detail = entry.optString(K_DETAIL).takeIf { it.isNotBlank() },
+                    atMs = entry.optLong(K_TIME),
+                )
+            }
+        }
+        if (dirty) runCatching { prefs?.edit { putString(KEY, kept.toString()) } }
+        out
+    }
+
+    /** Flags the acknowledged ids so they are not uploaded again. Rows stay in the ledger
+     *  (still exported in the support report) until retention or the entry cap prunes them. */
+    fun markUploaded(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        synchronized(LOCK) {
+            runCatching {
+                val array = read()
+                var changed = false
+                for (i in 0 until array.length()) {
+                    val entry = array.optJSONObject(i) ?: continue
+                    if (entry.optString(K_ID) in ids && !entry.optBoolean(K_UPLOADED, false)) {
+                        entry.put(K_UPLOADED, true)
+                        changed = true
+                    }
+                }
+                if (changed) prefs?.edit { putString(KEY, array.toString()) }
             }
         }
     }
@@ -131,6 +214,7 @@ class DiagnosticsRecorder @Inject constructor(
             .put(K_TIME, atMs)
             .put(K_AREA, area.wire)
             .put(K_CODE, clean(code))
+            .put(K_ID, newEventId())
             .apply { cleanDetail?.let { put(K_DETAIL, it) } }
         runCatching {
             synchronized(LOCK) {
@@ -167,6 +251,8 @@ class DiagnosticsRecorder @Inject constructor(
     private fun clean(value: String): String =
         value.replace(NON_TOKEN, "_").take(MAX_FIELD_LENGTH)
 
+    private fun newEventId(): String = UUID.randomUUID().toString().replace("-", "").take(16)
+
     private fun timeFormat(): DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
 
@@ -178,6 +264,8 @@ class DiagnosticsRecorder @Inject constructor(
         private const val K_AREA = "a"
         private const val K_CODE = "c"
         private const val K_DETAIL = "d"
+        private const val K_ID = "i"
+        private const val K_UPLOADED = "u"
         private const val MAX_ENTRIES = 500
         private const val MAX_FIELD_LENGTH = 64
         private const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000

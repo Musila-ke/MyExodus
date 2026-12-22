@@ -11,6 +11,7 @@ import com.example.myexodus.streaks.SystemStreakClock
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
+import com.example.myexodus.telemetry.ProductAnalytics
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -44,6 +45,7 @@ object StreaksModule {
         @ApplicationContext context: Context,
         crashReporting: CrashReporting,
         diagnostics: DiagnosticsRecorder,
+        analytics: ProductAnalytics,
         crossingCache: PartnerStreakCrossingCache,
     ): HabitRepository = HabitRepository(
         storeFactory = storeFactory,
@@ -53,6 +55,17 @@ object StreaksModule {
         featureTelemetry = { event, outcome, reason ->
             crashReporting.featureOutcome(event, outcome, reason)
             diagnostics.record(DiagnosticArea.STREAKS, event, listOfNotNull(outcome, reason).joinToString(":"))
+            when (event) {
+                "streak_create" -> if (outcome == "ok") analytics.logEvent(ProductAnalytics.EVENT_HABIT_ONBOARDED)
+                "relapse_log" -> if (outcome == "ok") analytics.logEvent(ProductAnalytics.EVENT_RELAPSE_LOGGED)
+                // Anomaly rows carry anomaly type in outcome and resolution in reason — never "ok".
+                "streak_anomaly" -> analytics.logEvent(
+                    ProductAnalytics.EVENT_STREAK_ANOMALY,
+                    "type" to outcome,
+                    "resolution" to (reason ?: "unknown"),
+                )
+                else -> Unit
+            }
         },
         crossingCache = crossingCache,
     )
@@ -63,12 +76,14 @@ object StreaksModule {
         storeFactory: AppRulesStoreFactory,
         repository: HabitRepository,
         anomalyLog: StreakAnomalyLog,
+        diagnostics: DiagnosticsRecorder,
     ): MilestoneAlerter = MilestoneAlerter(
         context = context,
         storeFactory = storeFactory,
         repository = repository,
         anomalyLog = anomalyLog,
         readings = { SystemStreakClock.read(context) },
+        diagnostics = diagnostics,
     )
 
     private const val ANOMALY_LOG_FILE_NAME = "streak-anomaly.log"

@@ -813,7 +813,22 @@ class MainActivity : FragmentActivity() {
                         // from an older wake. A failed call means "couldn't load", never "none".
                         // Owner decision 2026-12-12: the read is scoped to the selected pairing.
                         onLoadCategoryReports = { pairId ->
-                            runCatching { CategoryInboxClient.inbox(functions, pairId) }.getOrNull()
+                            runCatching { CategoryInboxClient.inbox(functions, pairId) }
+                                .onSuccess { inbox ->
+                                    diagnosticsRecorder.record(
+                                        DiagnosticArea.DOMAIN_INTEL,
+                                        "category_inbox_ok",
+                                        "digests_${inbox.digests.size}_sharing_${inbox.sharing.size}",
+                                    )
+                                }
+                                .onFailure { e ->
+                                    diagnosticsRecorder.record(
+                                        DiagnosticArea.DOMAIN_INTEL,
+                                        "category_inbox_failed",
+                                        e.javaClass.simpleName,
+                                    )
+                                }
+                                .getOrNull()
                         },
                         partnerSelection = partnerSelection,
                         ceremonyDeps = ceremonyDeps,

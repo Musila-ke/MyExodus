@@ -110,3 +110,28 @@ async function allAcked(messageDoc, recipientUid) {
   const unacked = unackedInstallationIds(instSnap.docs.map((d) => ({ id: d.id, ...d.data() })), acked);
   return unacked.length === 0;
 }
+
+// Observability directive §3D (2026-12-22): the remote telemetry event store is
+// server-only and retained 30 days — the same window as the device ledger the rows came
+// from. One incremental batch per daily run, like the idempotency sweep above.
+exports.cleanupTelemetryEvents = onSchedule(
+  {
+    region: REGION,
+    schedule: '17 4 * * *',
+    timeZone: 'UTC',
+    maxInstances: 1,
+    timeoutSeconds: 300,
+  },
+  async () => {
+    const expired = await db.collection('telemetryEvents')
+      .where('expiresAtMs', '<', Date.now())
+      .orderBy('expiresAtMs')
+      .limit(CLEANUP_BATCH)
+      .get();
+    if (expired.empty) return;
+    const batch = db.batch();
+    expired.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+    logger.info('telemetry cleanup', { deleted: expired.size });
+  },
+);

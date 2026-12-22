@@ -13,6 +13,8 @@ import com.example.myexodus.data.db.entity.DailyUsageTracker
 import com.example.myexodus.data.db.entity.RestrictionRule
 import com.example.myexodus.data.db.entity.UsageLedger
 import com.example.myexodus.domainusage.RuleUsageDaily
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileInputStream
@@ -67,6 +69,7 @@ interface ScopeSnapshotReader {
 class KeystoreScopeSnapshotReader @Inject constructor(
     @ApplicationContext private val context: Context,
     private val storeFactory: AppRulesStoreFactory,
+    private val diagnostics: DiagnosticsRecorder? = null,
 ) : ScopeSnapshotReader {
 
     override suspend fun snapshotOf(scopeHash: String): GuestSnapshot? =
@@ -112,6 +115,11 @@ class KeystoreScopeSnapshotReader @Inject constructor(
         } catch (e: Exception) {
             // Class name only: no data, no keys in logs.
             Log.w(TAG, "retained scope read failed (${e.javaClass.simpleName})")
+            diagnostics?.record(
+                DiagnosticArea.ACCOUNT,
+                "retained_scope_read_failed",
+                e.javaClass.simpleName,
+            )
             null
         } finally {
             deleteWithSidecars(staging)
@@ -154,6 +162,7 @@ class ScopeRecoveryImporter(
     /** ADR #240: only an account-bound offer may import without the user staging it. */
     private val boundOffer: () -> String? = recoveryOffer,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val diagnostics: DiagnosticsRecorder? = null,
 ) {
 
     /** True while a staged but unimported recovery copy exists for the current account. */
@@ -176,7 +185,11 @@ class ScopeRecoveryImporter(
         val target = (auth.durableState as? AuthState.PersistentActive)?.uid
             ?: return RecoveryStage.Failed(RecoveryFailure.STORE_UNAVAILABLE)
         val hash = recoveryOffer() ?: return RecoveryStage.NotOffered
-        val snapshot = reader.snapshotOf(hash) ?: return RecoveryStage.Failed(RecoveryFailure.UNREADABLE)
+        val snapshot = reader.snapshotOf(hash)
+        if (snapshot == null) {
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "recovery_stage_failed", "unreadable")
+            return RecoveryStage.Failed(RecoveryFailure.UNREADABLE)
+        }
         val saved = quarantine.save(
             GuestQuarantineRecord(
                 transitionId = "recovery-$hash",
@@ -188,7 +201,12 @@ class ScopeRecoveryImporter(
                 snapshot = snapshot,
             ),
         )
-        return if (saved) RecoveryStage.Staged else RecoveryStage.Failed(RecoveryFailure.STORE_UNAVAILABLE)
+        if (!saved) {
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "recovery_stage_failed", "store_unavailable")
+            return RecoveryStage.Failed(RecoveryFailure.STORE_UNAVAILABLE)
+        }
+        diagnostics?.record(DiagnosticArea.ACCOUNT, "recovery_staged")
+        return RecoveryStage.Staged
     }
 
     /**
@@ -202,13 +220,32 @@ class ScopeRecoveryImporter(
      */
     suspend fun restoreLocalData(scopeHash: String): LocalRestore? {
         if ((auth.durableState as? AuthState.PersistentActive)?.uid == null) return null
-        val retained = reader.localDataOf(scopeHash) ?: return null
-        val db = storeFactory.open() ?: return null
+        val retained = reader.localDataOf(scopeHash)
+        if (retained == null) {
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "retained_local_restore_failed", "unreadable")
+            return null
+        }
+        val db = storeFactory.open()
+        if (db == null) {
+            diagnostics?.record(DiagnosticArea.ACCOUNT, "retained_local_restore_failed", "store_unavailable")
+            return null
+        }
         val profileId = rules.ensureActiveProfile().userId
         return try {
-            db.withWriteTransaction { restoreInto(db, profileId, retained) }
+            db.withWriteTransaction { restoreInto(db, profileId, retained) }.also { restored ->
+                diagnostics?.record(
+                    DiagnosticArea.ACCOUNT,
+                    "retained_local_restored",
+                    "i${restored.rulesInserted}_d${restored.rulesDeduplicated}_c${restored.rulesCapped}_u${restored.usageRows}",
+                )
+            }
         } catch (e: Exception) {
             Log.w(TAG, "retained local-data restore failed (${e.javaClass.simpleName})")
+            diagnostics?.record(
+                DiagnosticArea.ACCOUNT,
+                "retained_local_restore_failed",
+                e.javaClass.simpleName,
+            )
             null
         }
     }

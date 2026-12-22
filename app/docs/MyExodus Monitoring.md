@@ -74,17 +74,30 @@ entire payload. Both seams are defaulted constructor params, so unwired construc
 `telemetry/DiagnosticsRecorder` is the on-device complement to the Crashlytics rails: a
 bounded local ledger (500 entries, 30-day retention) covering **every** feature area —
 VPN, App Lock, backup, partner sync/pairing, plans, recovery, updates, accessibility,
-permissions, database, notifications, SOS, blocking, domain usage, widget, account,
-streaks. Each `record(area, code, detail)` also forwards to the same
-`CrashReporting.featureOutcome` rail as `diag/<area>`, so the opt-in remote path and the
+permissions, database, notifications, SOS, blocking, domain usage, domain intel, widget,
+account, streaks, perf, telemetry. Each `record(area, code, detail)` also forwards to the
+same `CrashReporting.featureOutcome` rail as `diag/<area>`, so the opt-in remote path and the
 opt-out local path carry identical rows. Codes/details are closed-vocabulary tokens
 (Decision 12: never labels, names, targets, or user text; charset `[A-Za-z0-9_.:+-]`,
 64-char cap). Settings → Support report (`ui/settings/SupportReportScreen.kt`) previews
-`exportText()` and shares it as plain text through the system sheet — the owner-runbook
-replacement for logcat on a device that cannot be plugged in. Instrumentation is
-transition-gated (flip guards, one row per outage) so the ledger cannot cycle itself out
-inside its retention window. The complete per-area site/code checklist — the owner-requested
-list — is `diagnostics-coverage.md`; keep it in sync when adding a record site.
+`exportText(nowMs, supportSnapshotLines(context))` — a closed-vocabulary state snapshot
+(`settings/SupportSnapshot.kt`) leads the export — and shares it as plain text through the
+system sheet — the owner-runbook replacement for logcat on a device that cannot be plugged
+in. Instrumentation is transition-gated (flip guards, one row per outage) so the ledger
+cannot cycle itself out inside its retention window. The complete per-area site/code
+checklist — the owner-requested list — is `diagnostics-coverage.md`; keep it in sync when
+adding a record site.
+
+**Remote upload (owner directive 2026-12-22, "eyes everywhere").** Unuploaded ledger rows
+are drained to the backend by `TelemetryUploadWorker` (periodic 6 h + process-start one-shot,
+`NetworkType.CONNECTED`) through the `ingestTelemetry` callable: App Check + auth, per-event
+validation (one invalid row is rejected+counted without sinking its batch), rate limit 30
+calls / 10 min per uid, account-deletion tombstone, deterministic doc id
+`telemetryEvents/{installId}__{eventId}`, 30-day `expiresAtMs` deleted daily by
+`cleanupTelemetryEvents`; `firestore.rules` denies all client access. The same Crash reports
+opt-out gates it. The worker's own failures/refusals/recoveries are recorded in the new
+`telemetry` area. The full triple-verification audit, the completion gate and the standing
+requirement live in `observability-audit-2026-12-22.md` and `OBSERVABILITY_REQUIREMENTS.md`.
 
 The accessibility cause block (#324) records its own rows here: `ACCESSIBILITY/cause_off` /
 `cause_down` at snapshot time and `PERMISSIONS/gap_raised_<capability>` (detail = cause) at

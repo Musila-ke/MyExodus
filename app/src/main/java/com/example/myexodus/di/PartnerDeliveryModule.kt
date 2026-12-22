@@ -326,6 +326,7 @@ object PartnerDeliveryModule {
         drain: PartnerEventDrain,
         auth: AuthCoordinator,
         appLock: Provider<AppLockCoordinator>,
+        diagnostics: DiagnosticsRecorder,
     ): PartnerDeliveryCoordinator = PartnerDeliveryCoordinator(
         context = context,
         outbox = outbox,
@@ -333,6 +334,7 @@ object PartnerDeliveryModule {
         ownerUid = { FirebaseAuth.getInstance().currentUser?.uid },
         auth = auth,
         registrationAllowed = { appLock.get().state.value.allowsVaultAccess },
+        diagnostics = diagnostics,
     )
 }
 

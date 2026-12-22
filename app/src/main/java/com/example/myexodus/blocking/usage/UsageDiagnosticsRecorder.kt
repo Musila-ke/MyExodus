@@ -70,7 +70,9 @@ class UsageDiagnosticsRecorder @Inject constructor(
         elapsedNowMs: Long,
         wallClockMs: Long,
         trackingActive: Boolean = true,
+        uptimeNowMs: Long? = null,
     ): GapRecoveryRequest? {
+        val sleepMs = deepSleepSinceLastPass(elapsedNowMs, uptimeNowMs)
         // §9's "unavailable boot count": nothing is attributable to a monotonic frame that
         // cannot be named, and nothing is invented to fill in for it. Record and stop.
         if (bootCount < 0) {
@@ -123,13 +125,23 @@ class UsageDiagnosticsRecorder @Inject constructor(
                 ),
             )
             Log.w(TAG, "measurement gap ${gapSpanMs}ms since elapsed=${baseline.elapsedEndMs} source=$source")
+            // ADR #149 RC-1: deep sleep fabricates gaps (elapsedRealtime runs through it, the
+            // wakelock-free FGS does not) — the row is marked with the measured sleep share,
+            // never suppressed (sleep and a process kill are indistinguishable at detection).
+            val details = buildList {
+                add("gap_ms" to gapSpanMs.toString())
+                add("source" to source)
+                sleepMs?.let { add("sleep_ms" to it.toString()) }
+            }
             crashReporting.nonFatal(
                 "accounting_measurement_gap",
                 cause = "no_observation",
-                "gap_ms" to gapSpanMs.toString(),
-                "source" to source,
+                *details.toTypedArray(),
             )
-            diagnostics.record(DiagnosticArea.DOMAIN_USAGE, "measurement_gap", "gap_ms:${gapSpanMs}_source:$source")
+            diagnostics.record(
+                DiagnosticArea.DOMAIN_USAGE, "measurement_gap",
+                "gap_ms:${gapSpanMs}_source:$source" + (sleepMs?.let { "_sleep_ms:$it" } ?: ""),
+            )
             request = recoveryRequest(gapSpanMs, wallClockMs, elapsedNowMs)
         }
         // The gap row above is already liveness evidence anchored at "now"; otherwise the
@@ -190,6 +202,28 @@ class UsageDiagnosticsRecorder @Inject constructor(
     fun markResolvedThrough(nowWallClockMs: Long) {
         state.markGapsResolvedThrough(nowWallClockMs)
     }
+
+    /**
+     * Deep-sleep time between consecutive passes: elapsedRealtime keeps counting through deep
+     * sleep while uptimeMillis does not, so their span difference is the sleep share of a gap.
+     * Per-process memory only — after a process death the previous reading is honestly unknown
+     * and the first pass records no sleep mark (a kill is not sleep).
+     */
+    private fun deepSleepSinceLastPass(elapsedNowMs: Long, uptimeNowMs: Long?): Long? {
+        if (uptimeNowMs == null) return null
+        synchronized(passClockLock) {
+            val prevElapsed = lastPassElapsedMs
+            val prevUptime = lastPassUptimeMs
+            lastPassElapsedMs = elapsedNowMs
+            lastPassUptimeMs = uptimeNowMs
+            if (prevElapsed < 0L || prevUptime < 0L) return null
+            return maxOf(0L, (elapsedNowMs - prevElapsed) - (uptimeNowMs - prevUptime))
+        }
+    }
+
+    private val passClockLock = Any()
+    private var lastPassElapsedMs = -1L
+    private var lastPassUptimeMs = -1L
 
     /**
      * The newest row either live accounting path wrote. Merged rather than per-source on

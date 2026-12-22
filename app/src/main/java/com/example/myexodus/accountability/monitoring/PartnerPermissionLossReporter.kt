@@ -10,6 +10,7 @@ import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.data.db.entity.PartnerProtectionGap
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
+import com.example.myexodus.telemetry.ProductAnalytics
 
 /**
  * Owner directive 2026-11-10, shared by both transports: a grant the other phone lost alerts
@@ -28,6 +29,7 @@ class PartnerPermissionLossReporter(
         accessibilityCause: AccessibilityGapCause?,
     ) -> Unit,
     private val diagnostics: DiagnosticsRecorder,
+    private val analytics: ProductAnalytics,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun report(
@@ -80,6 +82,12 @@ class PartnerPermissionLossReporter(
             if (notify) {
                 enrollmentDao.getByPairId(pairId)?.let { enrollment ->
                     notifyLost(pairId, displayNameOf(enrollment), needing, accessibilityCause)
+                    needing.keys.sortedBy { it.wire }.forEach { capability ->
+                        analytics.logEvent(
+                            ProductAnalytics.EVENT_GAP_ALERT_SHOWN,
+                            "capability" to capability.wire,
+                        )
+                    }
                 }
             }
         }.onFailure { Log.w(TAG, "permission-lost notification failed pairId=$pairId", it) }

@@ -62,31 +62,39 @@ class RulesRepository(
         else -> failure.javaClass.simpleName
     }
 
+    /** One outcome per rule write (observability directive 2026-12-22): closed tokens only —
+     *  never the target, a label, or the cap message. Best-effort so telemetry never throws
+     *  into the write. */
+    private suspend fun <T> tracked(event: String, block: suspend () -> T): T {
+        val result = try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            runCatching { featureTelemetry(event, "failed", ruleCreateReason(e)) }
+            throw e
+        }
+        runCatching { featureTelemetry(event, "ok", null) }
+        return result
+    }
+
     private fun journaled(rows: List<PartnerEventJournal>) {
         if (rows.isEmpty()) return
         runCatching(onJournaled)
     }
 
-    suspend fun insertRule(rule: RestrictionRule) {
-        try {
-            val db = store()
-            val dao = db.restrictionRuleDao()
-            requireCapacity(dao, rule.profileId, rule.targetType)
-            val journal = journalRows(null, rule)
-            dao.insertAndBump(rule, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
-            publisher.loadFromDb()
-            ensureCheckInsShared(rule.assignedPairId)
-            journaled(journal)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            runCatching { featureTelemetry(EVENT_RULE_CREATE, "failed", ruleCreateReason(e)) }
-            throw e
-        }
-        runCatching { featureTelemetry(EVENT_RULE_CREATE, "ok", null) }
+    suspend fun insertRule(rule: RestrictionRule) = tracked(EVENT_RULE_CREATE) {
+        val db = store()
+        val dao = db.restrictionRuleDao()
+        requireCapacity(dao, rule.profileId, rule.targetType)
+        val journal = journalRows(null, rule)
+        dao.insertAndBump(rule, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
+        publisher.loadFromDb()
+        ensureCheckInsShared(rule.assignedPairId)
+        journaled(journal)
     }
 
-    suspend fun updateRule(rule: RestrictionRule) {
+    suspend fun updateRule(rule: RestrictionRule) = tracked(EVENT_RULE_UPDATE) {
         val db = store()
         val old = db.restrictionRuleDao().getById(rule.ruleId)
         val journal = if (old == null) emptyList() else journalRows(old, rule)
@@ -96,7 +104,7 @@ class RulesRepository(
         journaled(journal)
     }
 
-    suspend fun deleteRule(rule: RestrictionRule) {
+    suspend fun deleteRule(rule: RestrictionRule) = tracked(EVENT_RULE_DELETE) {
         val db = store()
         val journal = journalRows(rule, null)
         db.restrictionRuleDao().deleteAndBump(
@@ -121,38 +129,46 @@ class RulesRepository(
         val active = getActiveRules()
         val due = active.filter { it.isEnabled && it.isExpiredAt(nowMillis) }
         if (due.isEmpty()) return
-        val db = store()
-        val dao = db.restrictionRuleDao()
-        val versionDao = db.policyVersionDao()
-        val journalDao = db.partnerEventJournalDao()
-        val allRows = mutableListOf<PartnerEventJournal>()
-        // A batch whose every live member is expiring is told once ("Social media (12 items)
-        // ended"), not twelve times; a partly expiring batch still reports per member.
-        val wholeBatches = mutableListOf<Pair<List<RestrictionRule>, List<PartnerEventJournal>>>()
-        due.mapNotNull { it.batchId }.toSet().forEach { batchId ->
-            val members = active.filter { it.batchId == batchId }
-            val live = members.filter { it.isEnabled }
-            if (live.isNotEmpty() && live.all { it.isExpiredAt(nowMillis) }) {
-                val rows = batchJournalRows(members, RuleChange.EXPIRED)
-                if (rows.isNotEmpty()) wholeBatches += members to rows
+        try {
+            val db = store()
+            val dao = db.restrictionRuleDao()
+            val versionDao = db.policyVersionDao()
+            val journalDao = db.partnerEventJournalDao()
+            val allRows = mutableListOf<PartnerEventJournal>()
+            // A batch whose every live member is expiring is told once ("Social media (12 items)
+            // ended"), not twelve times; a partly expiring batch still reports per member.
+            val wholeBatches = mutableListOf<Pair<List<RestrictionRule>, List<PartnerEventJournal>>>()
+            due.mapNotNull { it.batchId }.toSet().forEach { batchId ->
+                val members = active.filter { it.batchId == batchId }
+                val live = members.filter { it.isEnabled }
+                if (live.isNotEmpty() && live.all { it.isExpiredAt(nowMillis) }) {
+                    val rows = batchJournalRows(members, RuleChange.EXPIRED)
+                    if (rows.isNotEmpty()) wholeBatches += members to rows
+                }
             }
+            val handled = wholeBatches.flatMap { (members, _) -> members.map { it.ruleId } }.toSet()
+            wholeBatches.forEach { (members, rows) ->
+                allRows += rows
+                dao.updateBatchAndBump(
+                    members.filter { it.isEnabled }.map { it.copy(isEnabled = false) }, versionDao, journalDao, rows,
+                )
+            }
+            // EXPIRED, not DISABLED: a set duration running out is not the owner switching the
+            // block off, and the partner's copy says so (owner mandate 2026-10-31).
+            due.filter { it.ruleId !in handled }.forEach { rule ->
+                val rows = journalRows(rule, rule.copy(isEnabled = false), forcedChange = RuleChange.EXPIRED)
+                allRows += rows
+                dao.updateAndBump(rule.copy(isEnabled = false), versionDao, journalDao, rows)
+            }
+            publisher.loadFromDb()
+            journaled(allRows)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            runCatching { featureTelemetry(EVENT_RULE_EXPIRE, "failed", ruleCreateReason(e)) }
+            throw e
         }
-        val handled = wholeBatches.flatMap { (members, _) -> members.map { it.ruleId } }.toSet()
-        wholeBatches.forEach { (members, rows) ->
-            allRows += rows
-            dao.updateBatchAndBump(
-                members.filter { it.isEnabled }.map { it.copy(isEnabled = false) }, versionDao, journalDao, rows,
-            )
-        }
-        // EXPIRED, not DISABLED: a set duration running out is not the owner switching the
-        // block off, and the partner's copy says so (owner mandate 2026-10-31).
-        due.filter { it.ruleId !in handled }.forEach { rule ->
-            val rows = journalRows(rule, rule.copy(isEnabled = false), forcedChange = RuleChange.EXPIRED)
-            allRows += rows
-            dao.updateAndBump(rule.copy(isEnabled = false), versionDao, journalDao, rows)
-        }
-        publisher.loadFromDb()
-        journaled(allRows)
+        runCatching { featureTelemetry(EVENT_RULE_EXPIRE, "ok", "n${due.size}") }
     }
 
     /** #18 cleanup: delete a whole batch behind one snapshot reload — per-rule [deleteRule]
@@ -161,17 +177,19 @@ class RulesRepository(
      *  before the single reload are equivalent to one. */
     suspend fun deleteRules(rules: List<RestrictionRule>) {
         if (rules.isEmpty()) return
-        val db = store()
-        val versionDao = db.policyVersionDao()
-        val journalDao = db.partnerEventJournalDao()
-        val allRows = mutableListOf<PartnerEventJournal>()
-        rules.forEach {
-            val rows = journalRows(it, null)
-            allRows += rows
-            db.restrictionRuleDao().deleteAndBump(it, versionDao, journalDao, rows)
+        tracked(EVENT_RULE_DELETE) {
+            val db = store()
+            val versionDao = db.policyVersionDao()
+            val journalDao = db.partnerEventJournalDao()
+            val allRows = mutableListOf<PartnerEventJournal>()
+            rules.forEach {
+                val rows = journalRows(it, null)
+                allRows += rows
+                db.restrictionRuleDao().deleteAndBump(it, versionDao, journalDao, rows)
+            }
+            publisher.loadFromDb()
+            journaled(allRows)
         }
-        publisher.loadFromDb()
-        journaled(allRows)
     }
 
     /**
@@ -179,7 +197,7 @@ class RulesRepository(
      * commit in a single transaction, so the partner learns about the batch as a whole and can
      * never see half of it. Caps are checked per target type before anything is written.
      */
-    suspend fun insertBatch(rules: List<RestrictionRule>) {
+    suspend fun insertBatch(rules: List<RestrictionRule>) = tracked(EVENT_RULE_BATCH_CREATE) {
         require(rules.isNotEmpty()) { "A batch needs at least one rule" }
         val batchId = rules.first().batchId ?: throw IllegalArgumentException("Batch rules need a batch_id")
         require(rules.all { it.batchId == batchId }) { "Batch members must share one batch_id" }
@@ -198,7 +216,7 @@ class RulesRepository(
     /** Batch pause/resume (Rules screen): one batch-level row ("Social media (12 items)
      *  disabled"), never twelve member rows. The row describes the whole batch, so the
      *  identity is built from every member even when only some still needed switching. */
-    suspend fun setBatchEnabled(batchId: String, enabled: Boolean) {
+    suspend fun setBatchEnabled(batchId: String, enabled: Boolean) = tracked(EVENT_RULE_BATCH_UPDATE) {
         val db = store()
         val dao = db.restrictionRuleDao()
         val members = dao.getByBatch(batchId)
@@ -211,7 +229,7 @@ class RulesRepository(
                 blockExpiresAt = if (enabled && member.isExpiredAt(nowMs)) 0L else member.blockExpiresAt,
             )
         }
-        if (changed.isEmpty()) return
+        if (changed.isEmpty()) return@tracked
         val journal = batchJournalRows(members, if (enabled) RuleChange.ENABLED else RuleChange.DISABLED)
         dao.updateBatchAndBump(changed, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
@@ -229,12 +247,12 @@ class RulesRepository(
      *  batch-level UNASSIGNED row (owner mandate 2026-10-31: removing the partner from the
      *  block notifies them). Identity comes from the pre-write members — the route needs the
      *  pair id the rows are being cleared from. */
-    suspend fun removeBatchPartner(batchId: String) {
+    suspend fun removeBatchPartner(batchId: String) = tracked(EVENT_RULE_ASSIGN) {
         val db = store()
         val dao = db.restrictionRuleDao()
         val members = dao.getByBatch(batchId)
         val changed = members.filter { it.assignedPairId != null }.map { it.copy(assignedPairId = null) }
-        if (changed.isEmpty()) return
+        if (changed.isEmpty()) return@tracked
         val journal = batchJournalRows(members, RuleChange.UNASSIGNED)
         dao.updateBatchAndBump(changed, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
@@ -245,12 +263,12 @@ class RulesRepository(
      *  (owner report 2026-11-11: a batch could lose a partner but never gain one — the
      *  editor exists only at creation). A mixed batch, reachable only by row mutation, first
      *  tells each old pair it lost its members. */
-    suspend fun assignBatchPartner(batchId: String, pairId: String) {
+    suspend fun assignBatchPartner(batchId: String, pairId: String) = tracked(EVENT_RULE_ASSIGN) {
         val db = store()
         val dao = db.restrictionRuleDao()
         val members = dao.getByBatch(batchId)
         val changed = members.filter { it.assignedPairId != pairId }.map { it.copy(assignedPairId = pairId) }
-        if (changed.isEmpty()) return
+        if (changed.isEmpty()) return@tracked
         val lost = members.filter { it.assignedPairId != null && it.assignedPairId != pairId }
         val journal = batchJournalRows(lost, RuleChange.UNASSIGNED) +
             batchJournalRows(changed, RuleChange.ASSIGNED)
@@ -264,13 +282,13 @@ class RulesRepository(
      *  The partner still sees the batch as one entity (ADR #249): one UPDATED row when its
      *  pair is unchanged, UNASSIGNED to a pair that loses it, ASSIGNED to the pair that gains
      *  it. Callers pass the full desired member list; ids kept mean "same member". */
-    suspend fun updateBatch(batchId: String, rules: List<RestrictionRule>) {
+    suspend fun updateBatch(batchId: String, rules: List<RestrictionRule>) = tracked(EVENT_RULE_BATCH_UPDATE) {
         require(rules.isNotEmpty()) { "A batch needs at least one rule" }
         require(rules.all { it.batchId == batchId }) { "Batch members must share one batch_id" }
         val db = store()
         val dao = db.restrictionRuleDao()
         val existing = dao.getByBatch(batchId)
-        if (existing.isEmpty()) return
+        if (existing.isEmpty()) return@tracked
         val existingById = existing.associateBy { it.ruleId }
         val keptIds = rules.map { it.ruleId }.toSet()
         val removed = existing.filter { it.ruleId !in keptIds }
@@ -298,11 +316,11 @@ class RulesRepository(
 
     /** Deletes every member with one batch-level DELETED row, so the partner sees the batch
      *  disappear as one event instead of N deletions. */
-    suspend fun deleteBatch(batchId: String) {
+    suspend fun deleteBatch(batchId: String) = tracked(EVENT_RULE_BATCH_DELETE) {
         val db = store()
         val dao = db.restrictionRuleDao()
         val members = dao.getByBatch(batchId)
-        if (members.isEmpty()) return
+        if (members.isEmpty()) return@tracked
         val journal = batchJournalRows(members, RuleChange.DELETED)
         dao.deleteBatchAndBump(members, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
@@ -506,6 +524,13 @@ class RulesRepository(
     companion object {
         private const val TAG = "MyExodusRules"
         private const val EVENT_RULE_CREATE = "rule_create"
+        private const val EVENT_RULE_UPDATE = "rule_update"
+        private const val EVENT_RULE_DELETE = "rule_delete"
+        private const val EVENT_RULE_EXPIRE = "rule_expire"
+        private const val EVENT_RULE_BATCH_CREATE = "rule_batch_create"
+        private const val EVENT_RULE_BATCH_UPDATE = "rule_batch_update"
+        private const val EVENT_RULE_BATCH_DELETE = "rule_batch_delete"
+        private const val EVENT_RULE_ASSIGN = "rule_assign"
 
         /** The placeholder for a device whose owner never chose a name — never sent as a
          *  pairing label; the ceremony shows an empty field until the owner types one. */

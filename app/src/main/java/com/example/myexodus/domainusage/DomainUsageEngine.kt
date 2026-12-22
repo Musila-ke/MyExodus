@@ -33,6 +33,9 @@ class DomainUsageEngine(
     @PublishedApi internal val counters: EngineCounters = EngineCounters(),
     val wallClock: WallClock = SystemWallClock(),
     private val debugBuild: Boolean = false,
+    /** Exceptional engine transitions only (breaker trip, fatal VM error, DB degraded) —
+     *  the contract counters stay log-only. Must never throw; the engine guards it. */
+    private val onEngineEvent: (String, String?) -> Unit = { _, _ -> },
 ) {
 
     /**
@@ -66,12 +69,18 @@ class DomainUsageEngine(
         return try {
             body()
         } catch (e: VirtualMachineError) {
-            counters.inc(Counter.fatal_vm_error)
+            onFatalVmError(e)
             throw e
         } catch (e: Exception) {
             onHookException()
             fallback
         }
+    }
+
+    @PublishedApi
+    internal fun onFatalVmError(error: VirtualMachineError) {
+        counters.inc(Counter.fatal_vm_error)
+        emitEngineEvent("fatal_vm_error", error.javaClass.simpleName)
     }
 
     @PublishedApi
@@ -95,8 +104,14 @@ class DomainUsageEngine(
         if (tripped) {
             dormantUntilRestart = true
             counters.inc(Counter.breaker_tripped)
+            emitEngineEvent("breaker_tripped")
             refreshStatus()
         }
+    }
+
+    /** Diagnostics callback is best-effort: a telemetry fault must never break a hook. */
+    private fun emitEngineEvent(code: String, detail: String? = null) {
+        runCatching { onEngineEvent(code, detail) }
     }
 
     // ---- S6: attribution, taps and the DNS decision (plan §8 S6) ----
@@ -478,6 +493,7 @@ class DomainUsageEngine(
     }
 
     private fun setDbDegraded(degraded: Boolean) {
+        if (degraded != dbDegraded) emitEngineEvent("db_degraded", degraded.toString())
         dbDegraded = degraded
         refreshStatus()
     }

@@ -11,6 +11,8 @@ import com.example.myexodus.domainusage.EngineCounters
 import com.example.myexodus.domainusage.EngineMode
 import com.example.myexodus.domainusage.PublicSuffixList
 import com.example.myexodus.domainusage.SystemMonotonicClock
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -55,10 +57,14 @@ object DomainUsageModule {
         AndroidDomainUsageHost(context)
 
     @Provides @Singleton
-    fun provideDomainUsageEngine(counters: EngineCounters): DomainUsageEngine = DomainUsageEngine(
+    fun provideDomainUsageEngine(
+        counters: EngineCounters,
+        diagnostics: DiagnosticsRecorder,
+    ): DomainUsageEngine = DomainUsageEngine(
         mode = EngineMode.effectiveMode(BuildConfig.DOMAIN_USAGE_MODE, BuildConfig.DEBUG, null),
         clock = SystemMonotonicClock(),
         counters = counters,
         debugBuild = BuildConfig.DEBUG,
+        onEngineEvent = { code, detail -> diagnostics.record(DiagnosticArea.DOMAIN_USAGE, code, detail) },
     )
 }

@@ -191,7 +191,8 @@ class MailboxOutboxDrainerCrashWindowTest {
         }
         unavailable.attemptError = IllegalStateException("disk full")
         val failed = unavailable.drain()
-        assertEquals("unavailable", (failed as MailboxOutboxDrainer.DrainResult.Failed).reason)
+        // Closed tokens only (privacy): the reason is a ledger detail field, never exception text.
+        assertEquals("UNAVAILABLE", (failed as MailboxOutboxDrainer.DrainResult.Failed).reason)
         assertTrue("the attempt log is best-effort too", unavailable.attempts.isEmpty())
 
         val denied = Outbox(listOf(row("m1")))
@@ -204,7 +205,7 @@ class MailboxOutboxDrainerCrashWindowTest {
         val generic = Outbox(listOf(row("m1")))
         generic.writeError = { IllegalStateException("socket closed") }
         generic.attemptError = IllegalStateException("disk full")
-        assertEquals("socket closed", (generic.drain() as MailboxOutboxDrainer.DrainResult.Failed).reason)
+        assertEquals("IllegalStateException", (generic.drain() as MailboxOutboxDrainer.DrainResult.Failed).reason)
     }
 
     // ---- batch continuation across passes ----
@@ -217,7 +218,7 @@ class MailboxOutboxDrainerCrashWindowTest {
         }
 
         val first = outbox.drain()
-        assertEquals("unavailable", (first as MailboxOutboxDrainer.DrainResult.Failed).reason)
+        assertEquals("UNAVAILABLE", (first as MailboxOutboxDrainer.DrainResult.Failed).reason)
         assertEquals(listOf("m1", "m2"), outbox.writes)
         assertEquals(listOf("m3", "m4", "m5"), outbox.pending.map { it.messageId })
         assertEquals(listOf("m3" to 42L), outbox.attempts)
