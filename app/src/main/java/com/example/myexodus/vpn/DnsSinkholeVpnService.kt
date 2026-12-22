@@ -757,7 +757,8 @@ class DnsSinkholeVpnService : VpnService() {
      */
     private fun sendPending(pending: PendingDns, key: String) {
         val socket = (if (pending.isV6) dnsSocket6 else dnsSocket4) ?: return
-        val upstream = DnsUpstreamPolicy.pick(candidatesFor(pending.isV6), pending.attempts - 1) ?: return
+        val candidates = candidatesFor(pending.isV6)
+        val upstream = DnsUpstreamPolicy.pick(candidates, pending.attempts - 1) ?: return
         try {
             socket.send(DatagramPacket(pending.queryBytes, pending.queryBytes.size, upstream, 53))
             pending.sentTo = upstream // §4.7 step 8: only this endpoint can answer this attempt
@@ -767,7 +768,7 @@ class DnsSinkholeVpnService : VpnService() {
         // INV-7: family and attempt counts only — the retry trail is the field evidence that a
         // network is blocking its primary upstream (ADR #318).
         if (pending.attempts > 1) {
-            Log.i(TAG, "dns upstream retry v${if (pending.isV6) 6 else 4} attempt=${pending.attempts}/${DnsUpstreamPolicy.MAX_ATTEMPTS}")
+            Log.i(TAG, "dns upstream retry v${if (pending.isV6) 6 else 4} attempt=${pending.attempts}/${DnsUpstreamPolicy.maxAttempts(candidates)}")
         }
         pending.lastSentAtMs = SystemClock.elapsedRealtime()
     }
@@ -810,11 +811,11 @@ class DnsSinkholeVpnService : VpnService() {
     }
 
     /**
-     * Bounded retransmission (ADR #318): every [DnsUpstreamPolicy.RETRY_INTERVAL_MS] an
-     * unanswered pending query advances to the next candidate — covering lost UDP and
-     * upstreams that are unreachable (send throws) or silently blocked. After
-     * [DnsUpstreamPolicy.MAX_ATTEMPTS] sends the device is answered SERVFAIL locally so it
-     * fails fast and re-queries instead of timing out.
+     * Bounded retransmission (ADR #318, ADR #350): every [DnsUpstreamPolicy.RETRY_INTERVAL_MS]
+     * an unanswered pending query advances to the next candidate — covering lost UDP and
+     * upstreams that are unreachable (send throws) or silently blocked. Once the full chain
+     * is spent ([DnsUpstreamPolicy.maxAttempts]) the device is answered SERVFAIL locally so
+     * it fails fast and re-queries instead of timing out.
      */
     private fun dnsRetryLoop() {
         while (running) {
@@ -822,7 +823,7 @@ class DnsSinkholeVpnService : VpnService() {
             val now = SystemClock.elapsedRealtime()
             for ((key, pending) in pendingDns) {
                 if (now - pending.lastSentAtMs < DnsUpstreamPolicy.RETRY_INTERVAL_MS) continue
-                if (pending.attempts >= DnsUpstreamPolicy.MAX_ATTEMPTS) {
+                if (pending.attempts >= DnsUpstreamPolicy.maxAttempts(candidatesFor(pending.isV6))) {
                     dnsExhausted(pending, key)
                     continue
                 }

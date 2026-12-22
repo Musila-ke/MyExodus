@@ -53,6 +53,7 @@ const {
   visibleDigestCategories,
   buildCategoryWakeData,
   buildSharingWakeData,
+  buildProtectionWakeData,
 } = require('./category-inbox-logic');
 const { visibleProtectionStatus } = require('./protection-heartbeat-logic');
 const { LIVENESS_COLLECTION } = require('./device-liveness-logic');
@@ -833,9 +834,10 @@ function defaultSend() {
 /**
  * Digest rows revalidate pairing + live consent immediately before dispatch (§4.11/§8.13);
  * sharing rows (owner directive 2026-12-11) check the pairing only — the event IS the consent
- * change. Either way the wake goes to each usable partner installation. Since the owner
- * directive 2026-12-12 a sharing wake carries its opaque taxonomy ids (never names, counts or
- * uid); nothing here logs them.
+ * change; protection rows (ADR #350) revalidate pairing + protection visibility. Either way
+ * the wake goes to each usable partner installation. Since the owner directive 2026-12-12 a
+ * sharing wake carries its opaque taxonomy ids (never names, counts or uid); nothing here
+ * logs them.
  */
 async function dispatchOutboxEntry({ db, digestId, send, at }) {
   const outboxRef = db.doc(`categoryNotifyOutbox/${digestId}`);
@@ -846,6 +848,9 @@ async function dispatchOutboxEntry({ db, digestId, send, at }) {
   // Rows written before the sharing events existed carry no kind and are digests.
   if (outbox.kind === 'sharing') {
     return dispatchSharingEntry({ db, outboxRef, outbox, send, at });
+  }
+  if (outbox.kind === 'protection') {
+    return dispatchProtectionEntry({ db, outboxRef, outbox, send, at });
   }
 
   const digestSnap = await db.doc(`partnerCategoryDigests/${digestId}`).get();
@@ -917,6 +922,44 @@ async function dispatchSharingEntry({ db, outboxRef, outbox, send, at }) {
       eventSnap.get('categoryIds'),
       eventSnap.get('pairId'),
     ),
+    send,
+    at,
+    outboxRef,
+    outbox,
+  });
+}
+
+/**
+ * ADR #350: a protection-state wake (STOPPED transition or a sustained DEGRADED episode).
+ * Both gates are revalidated right before the wake leaves the backend: the pairing must still
+ * be active and protection must still be visible to that pair — a split or a revoked consent
+ * drops the row silently (the consent change emits its own event).
+ */
+async function dispatchProtectionEntry({ db, outboxRef, outbox, send, at }) {
+  const pairSnap = await db.doc(`pairings/${outbox.pairId}`).get();
+  const members = pairSnap.exists ? pairSnap.get('members') : null;
+  const relationActive = pairSnap.exists && pairSnap.get('status') === 'active' &&
+    Array.isArray(members) && members.includes(outbox.subjectUid) &&
+    members.includes(outbox.partnerUid);
+  let visible = false;
+  if (relationActive) {
+    const consentSnap = await db.doc(`categorySharingConsent/${outbox.subjectUid}`).get();
+    visible = protectionVisibleForPair(
+      consentSnap.exists ? consentSnap.data() : null, outbox.pairId,
+    );
+  }
+  if (!relationActive || !visible) {
+    await outboxRef.set({
+      status: 'CANCELLED',
+      cancelReason: relationActive ? 'CONSENT_REVOKED' : 'RELATION_REVOKED',
+      updatedAtMs: at,
+    }, { merge: true });
+    return { status: 'CANCELLED' };
+  }
+  return sendWakeToPartner({
+    db,
+    partnerUid: outbox.partnerUid,
+    wakeData: buildProtectionWakeData(outbox.notificationId, outbox.state, outbox.pairId),
     send,
     at,
     outboxRef,

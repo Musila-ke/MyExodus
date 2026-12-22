@@ -13,26 +13,38 @@ class DnsUpstreamPolicyTest {
     private val v6Primary = InetAddress.getByName("2001:4860:4860::8888")
     private val netV4a = InetAddress.getByName("192.168.1.1")
     private val netV4b = InetAddress.getByName("10.0.0.1")
+    private val netV4c = InetAddress.getByName("10.0.0.2")
+    private val netV4d = InetAddress.getByName("10.0.0.3")
     private val netV6 = InetAddress.getByName("fe80::1")
     private val sinkholeV4 = InetAddress.getByName("192.0.2.53")
     private val sinkholeV6 = InetAddress.getByName("fd00:14:14::53")
+    private val cloudflareV4 = InetAddress.getByName("1.1.1.1")
+    private val quad9V4 = InetAddress.getByName("9.9.9.9")
+    private val cloudflareV6 = InetAddress.getByName("2606:4700:4700::1111")
+    private val quad9V6 = InetAddress.getByName("2620:fe::fe")
 
     @Test
-    fun candidates_primaryFirstThenNetworkOfSameFamily() {
+    fun fallbacks_areTheDocumentedPublicResolvers() {
+        assertEquals(listOf(cloudflareV4, quad9V4), DnsUpstreamPolicy.FALLBACK_DNS_V4)
+        assertEquals(listOf(cloudflareV6, quad9V6), DnsUpstreamPolicy.FALLBACK_DNS_V6)
+    }
+
+    @Test
+    fun candidates_primaryFirstThenNetworkOfSameFamilyThenFallbacks() {
         val got = DnsUpstreamPolicy.candidates(v4Primary, listOf(netV6, netV4a, netV4b), isV6 = false, exclude = emptySet())
-        assertEquals(listOf(v4Primary, netV4a, netV4b), got)
+        assertEquals(listOf(v4Primary, netV4a, netV4b, cloudflareV4, quad9V4), got)
     }
 
     @Test
     fun candidates_v6QueryGetsOnlyV6Candidates() {
         val got = DnsUpstreamPolicy.candidates(v6Primary, listOf(netV4a, netV6), isV6 = true, exclude = emptySet())
-        assertEquals(listOf(v6Primary, netV6), got)
+        assertEquals(listOf(v6Primary, netV6, cloudflareV6, quad9V6), got)
     }
 
     @Test
     fun candidates_dedupesPrimaryRepeatedByNetwork() {
         val got = DnsUpstreamPolicy.candidates(v4Primary, listOf(v4Primary, netV4a), isV6 = false, exclude = emptySet())
-        assertEquals(listOf(v4Primary, netV4a), got)
+        assertEquals(listOf(v4Primary, netV4a, cloudflareV4, quad9V4), got)
     }
 
     @Test
@@ -40,13 +52,43 @@ class DnsUpstreamPolicyTest {
         // A fallback must never loop back into our own TUN resolver.
         val exclude = setOf(sinkholeV4, sinkholeV6)
         assertEquals(
-            listOf(v4Primary),
+            listOf(v4Primary, cloudflareV4, quad9V4),
             DnsUpstreamPolicy.candidates(v4Primary, listOf(sinkholeV4), isV6 = false, exclude = exclude),
         )
         assertEquals(
-            listOf(v6Primary),
+            listOf(v6Primary, cloudflareV6, quad9V6),
             DnsUpstreamPolicy.candidates(v6Primary, listOf(sinkholeV6), isV6 = true, exclude = exclude),
         )
+    }
+
+    @Test
+    fun candidates_networkResolversCappedSoFallbacksStayInBudget() {
+        // ADR #350: the chain is bounded (primary + 2 network + 2 fallbacks) so the public
+        // fallbacks always fall inside the retry budget.
+        val got = DnsUpstreamPolicy.candidates(
+            v4Primary, listOf(netV4a, netV4b, netV4c, netV4d), isV6 = false, exclude = emptySet(),
+        )
+        assertEquals(listOf(v4Primary, netV4a, netV4b, cloudflareV4, quad9V4), got)
+        assertEquals(6, DnsUpstreamPolicy.maxAttempts(got))
+    }
+
+    @Test
+    fun candidates_fallbacksDedupeAgainstNetworkResolvers() {
+        val got = DnsUpstreamPolicy.candidates(v4Primary, listOf(cloudflareV4), isV6 = false, exclude = emptySet())
+        assertEquals(listOf(v4Primary, cloudflareV4, quad9V4), got)
+        assertEquals(4, DnsUpstreamPolicy.maxAttempts(got))
+    }
+
+    @Test
+    fun maxAttempts_triesEveryCandidateThenRetriesTheLast() {
+        val list = listOf(v4Primary, netV4a, cloudflareV4, quad9V4)
+        val attempts = DnsUpstreamPolicy.maxAttempts(list)
+        assertEquals(5, attempts)
+        for (i in 0 until attempts - 1) {
+            assertEquals(list[i], DnsUpstreamPolicy.pick(list, i))
+        }
+        assertEquals(quad9V4, DnsUpstreamPolicy.pick(list, attempts - 1))
+        assertEquals(1, DnsUpstreamPolicy.maxAttempts(emptyList()))
     }
 
     @Test

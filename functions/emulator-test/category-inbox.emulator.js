@@ -26,6 +26,7 @@ const {
 } = require('../category-inbox');
 const { THRESHOLD, eventIdOf, digestDocId, aggregateDocId, eventDocId } = require('../category-inbox-logic');
 const { NO_RECENT_CHECK_IN } = require('../protection-heartbeat-logic');
+const { createSubmitProtectionHeartbeatHandler } = require('../protection-heartbeat');
 
 const PROJECT_ID = 'demo-myexodus-category-inbox';
 const ALICE = 'alice-uid';
@@ -133,6 +134,24 @@ const upload = (events, { uid = ALICE, installationId = ALICE_INSTALL } = {}) =>
 
 const inbox = (uid = BOB, data = {}) =>
   createGetCategoryInboxHandler({ db })({ auth: { uid }, data });
+
+const beat = (state, { uid = ALICE, installationId = ALICE_INSTALL, challenge } = {}) =>
+  createSubmitProtectionHeartbeatHandler({ db, now: () => clockMs })({
+    auth: { uid },
+    data: {
+      installationId,
+      state,
+      freshness: 'FRESH',
+      datasetSequence: 1,
+      policyGeneration: 1,
+      appVersion: '1.1.86',
+      pairingVersion: '',
+      ...(challenge ? { challenge } : {}),
+    },
+  });
+
+const protectionOutboxRows = async () =>
+  (await db.collection('categoryNotifyOutbox').where('kind', '==', 'protection').get()).docs;
 
 async function expectRejection(promise, code, message) {
   try {
@@ -917,4 +936,152 @@ test('dispatch: per-pair scoping revalidated — a reassigned partner is never w
   });
   assert.strictEqual(outcome.status, 'CANCELLED');
   assert.strictEqual(sends.length, 0);
+});
+
+// ---------------------------------------------------------------------------------------
+// ADR #350: protection-state partner wake — STOPPED on transition, DEGRADED after a sustained
+// episode, both riding the shared outbox pipeline.
+
+test('protection heartbeat: STOPPED transition writes one partner wake and dispatches it', async () => {
+  await setConsent([], { protectionSharing: true });
+  const baseline = await beat('ACTIVE');
+  assert.strictEqual(baseline.accepted, true);
+  clockMs += 60_000;
+  const stopped = await beat('STOPPED', { challenge: baseline.challenge });
+  assert.strictEqual(stopped.accepted, true);
+
+  const rows = await protectionOutboxRows();
+  assert.strictEqual(rows.length, 1);
+  const row = rows[0];
+  assert.strictEqual(row.get('subjectUid'), ALICE);
+  assert.strictEqual(row.get('partnerUid'), BOB);
+  assert.strictEqual(row.get('pairId'), PAIR_ID);
+  assert.strictEqual(row.get('state'), 'STOPPED');
+  assert.strictEqual(row.get('status'), 'PENDING');
+  assert.strictEqual(row.get('notificationId'), row.id);
+  assert.ok(row.get('expireAt'));
+
+  const sends = [];
+  const outcome = await dispatchOutboxEntry({
+    db,
+    digestId: row.id,
+    send: async (installation, data) => sends.push({ installation, data }),
+    at: clockMs,
+  });
+  assert.strictEqual(outcome.status, 'SENT');
+  assert.strictEqual(sends.length, 1);
+  assert.strictEqual(sends[0].installation.token, 'bob-token');
+  assert.deepStrictEqual(
+    Object.keys(sends[0].data).sort(), ['id', 'pairId', 'state', 'type', 'v'],
+  );
+  assert.strictEqual(sends[0].data.type, 'PARTNER_PROTECTION_UPDATE');
+  assert.strictEqual(sends[0].data.state, 'STOPPED');
+  assert.strictEqual(sends[0].data.pairId, PAIR_ID);
+
+  // A repeated STOPPED beat stays silent.
+  clockMs += 30 * 60_000;
+  await beat('STOPPED', { challenge: baseline.challenge });
+  assert.strictEqual((await protectionOutboxRows()).length, 1);
+});
+
+test('protection heartbeat: DEGRADED notifies once only after a continuous 15-minute episode', async () => {
+  await setConsent([], { protectionSharing: true });
+  const baseline = await beat('ACTIVE');
+  clockMs += 60_000;
+
+  const degradedAt = clockMs;
+  await beat('DEGRADED', { challenge: baseline.challenge });
+  assert.strictEqual((await protectionOutboxRows()).length, 0);
+
+  clockMs = degradedAt + 10 * 60_000;
+  await beat('DEGRADED', { challenge: baseline.challenge });
+  assert.strictEqual((await protectionOutboxRows()).length, 0);
+
+  clockMs = degradedAt + 16 * 60_000;
+  await beat('DEGRADED', { challenge: baseline.challenge });
+  const rows = await protectionOutboxRows();
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].get('state'), 'DEGRADED');
+  const sends = [];
+  const outcome = await dispatchOutboxEntry({
+    db,
+    digestId: rows[0].id,
+    send: async (installation, data) => sends.push({ installation, data }),
+    at: clockMs,
+  });
+  assert.strictEqual(outcome.status, 'SENT');
+  assert.strictEqual(sends[0].data.state, 'DEGRADED');
+
+  // Same episode: no second wake on later beats.
+  clockMs += 30 * 60_000;
+  await beat('DEGRADED', { challenge: baseline.challenge });
+  assert.strictEqual((await protectionOutboxRows()).length, 1);
+});
+
+test('protection heartbeat: a flapping DEGRADED/ACTIVE device writes no protection wake', async () => {
+  await setConsent([], { protectionSharing: true });
+  let reply = await beat('ACTIVE');
+  for (let i = 0; i < 4; i++) {
+    clockMs += 5 * 60_000;
+    reply = await beat('DEGRADED', { challenge: reply.challenge });
+    clockMs += 5 * 60_000;
+    reply = await beat('ACTIVE', { challenge: reply.challenge });
+  }
+  assert.strictEqual((await protectionOutboxRows()).length, 0);
+});
+
+test('protection wake: unassigned partner hears nothing; revoked consent cancels at dispatch', async () => {
+  await setConsent([], { protectionSharing: true, protectionPairIds: [] });
+  let reply = await beat('ACTIVE');
+  clockMs += 60_000;
+  await beat('STOPPED', { challenge: reply.challenge });
+  assert.strictEqual((await protectionOutboxRows()).length, 0);
+
+  // Assigned again: the next STOPPED transition writes the row, then consent is revoked.
+  clockMs += 60_000;
+  await setConsent([], { protectionSharing: true, protectionPairIds: [PAIR_ID] });
+  clockMs += 60_000;
+  reply = await beat('ACTIVE', { challenge: reply.challenge });
+  clockMs += 60_000;
+  await beat('STOPPED', { challenge: reply.challenge });
+  const rows = await protectionOutboxRows();
+  assert.strictEqual(rows.length, 1);
+
+  await setConsent([], { protectionSharing: false });
+  const sends = [];
+  const outcome = await dispatchOutboxEntry({
+    db,
+    digestId: rows[0].id,
+    send: async (...args) => sends.push(args),
+    at: clockMs,
+  });
+  assert.strictEqual(outcome.status, 'CANCELLED');
+  assert.strictEqual(sends.length, 0);
+  assert.strictEqual(
+    (await db.doc(`categoryNotifyOutbox/${rows[0].id}`).get()).get('cancelReason'),
+    'CONSENT_REVOKED',
+  );
+});
+
+test('protection wake: an ended pair cancels the wake at dispatch', async () => {
+  await setConsent([], { protectionSharing: true });
+  const baseline = await beat('ACTIVE');
+  clockMs += 60_000;
+  await beat('STOPPED', { challenge: baseline.challenge });
+  const rows = await protectionOutboxRows();
+  assert.strictEqual(rows.length, 1);
+  await db.doc(`pairings/${PAIR_ID}`).set({ members: [ALICE, BOB], status: 'terminated' });
+  const sends = [];
+  const outcome = await dispatchOutboxEntry({
+    db,
+    digestId: rows[0].id,
+    send: async (...args) => sends.push(args),
+    at: clockMs,
+  });
+  assert.strictEqual(outcome.status, 'CANCELLED');
+  assert.strictEqual(sends.length, 0);
+  assert.strictEqual(
+    (await db.doc(`categoryNotifyOutbox/${rows[0].id}`).get()).get('cancelReason'),
+    'RELATION_REVOKED',
+  );
 });

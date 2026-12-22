@@ -4,11 +4,11 @@ import java.net.Inet6Address
 import java.net.InetAddress
 
 /**
- * Upstream DNS selection and bounded-retry policy (ADR #318). A hardcoded resolver list is a
- * single point of failure: networks that block or intercept 8.8.8.8 (public-Wi-Fi portals,
- * carrier filters) broke all resolution. Queries try the hardcoded primary first, then the
- * current network's own resolvers, one attempt per second, and fail fast with SERVFAIL
- * instead of hanging.
+ * Upstream DNS selection and bounded-retry policy (ADR #318, ADR #350). A hardcoded resolver
+ * list is a single point of failure: networks that block or intercept 8.8.8.8 (public-Wi-Fi
+ * portals, carrier filters) broke all resolution. Queries try the hardcoded primary first,
+ * then the current network's own resolvers, then independent public fallbacks, one attempt
+ * per second, and fail with SERVFAIL once the whole chain is spent instead of hanging.
  *
  * Blocked names are answered locally before this policy is consulted, so fallback queries
  * only ever carry names the user is allowed to resolve.
@@ -18,13 +18,21 @@ object DnsUpstreamPolicy {
     /** One retransmission per second per upstream candidate. */
     const val RETRY_INTERVAL_MS = 1_000L
 
-    /** Three sends total (first send + two retries), then SERVFAIL to the device. */
-    const val MAX_ATTEMPTS = 3
+    /** Public fallbacks after the primary and network resolvers (ADR #350). */
+    val FALLBACK_DNS_V4: List<InetAddress> =
+        listOf("1.1.1.1", "9.9.9.9").map(InetAddress::getByName) // NOSONAR: documented public resolvers
+    val FALLBACK_DNS_V6: List<InetAddress> =
+        listOf("2606:4700:4700::1111", "2620:fe::fe").map(InetAddress::getByName) // NOSONAR: documented public resolvers
+
+    /** Network-sourced resolvers kept per query; bounds the chain so the fallbacks at the
+     *  tail always fall inside the retry budget. */
+    const val MAX_NETWORK_RESOLVERS = 2
 
     /**
-     * Family-matched, primary-first, deduplicated candidate list. [networkDns] is the active
-     * non-VPN network's resolver set; [exclude] drops the sinkhole's own advertised resolvers
-     * so a fallback query can never be forwarded back into the TUN.
+     * Family-matched, primary-first, deduplicated candidate list: primary, up to
+     * [MAX_NETWORK_RESOLVERS] of [networkDns] (the active non-VPN network's resolver set),
+     * then the public fallbacks. [exclude] drops the sinkhole's own advertised resolvers so a
+     * fallback query can never be forwarded back into the TUN.
      */
     fun candidates(
         primary: InetAddress,
@@ -33,13 +41,24 @@ object DnsUpstreamPolicy {
         exclude: Set<InetAddress>,
     ): List<InetAddress> {
         val out = LinkedHashSet<InetAddress>()
-        for (address in listOf(primary) + networkDns) {
-            if ((address is Inet6Address) != isV6) continue
-            if (address in exclude) continue
-            out.add(address)
+        fun accept(address: InetAddress): Boolean =
+            (address is Inet6Address) == isV6 && address !in exclude && out.add(address)
+        accept(primary)
+        var network = 0
+        for (address in networkDns) {
+            if (network >= MAX_NETWORK_RESOLVERS) break
+            if (accept(address)) network++
         }
+        for (address in if (isV6) FALLBACK_DNS_V6 else FALLBACK_DNS_V4) accept(address)
         return out.toList()
     }
+
+    /**
+     * Sends per query before SERVFAIL: every candidate once, plus one retry of the last
+     * candidate (ADR #350 — the fixed 3-send budget never reached a fallback on networks
+     * whose resolver list was longer than two).
+     */
+    fun maxAttempts(candidates: List<InetAddress>): Int = candidates.size + 1
 
     /**
      * Candidates in order, clamped at the last: attempt 0 -> primary, attempt 1 -> first

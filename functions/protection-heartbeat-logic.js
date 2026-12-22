@@ -34,6 +34,10 @@ const FRESHNESS_STATES = Object.freeze(['FRESH', 'STALE', 'INVALID', 'MISSING', 
 // "This means status is unknown; it does not prove that the user deliberately disabled
 // protection").
 const NO_RECENT_CHECK_IN = 'NO_RECENT_CHECK_IN';
+// ADR #350: a partner hears about protection STOPPED on the transition into it, and about
+// DEGRADED only after the episode has lasted this long — a phone that flaps between DEGRADED
+// and ACTIVE (DNS hiccups) must never notify per flip (real device: dozens per day).
+const DEGRADED_NOTIFY_AFTER_MS = 15 * 60 * 1000;
 
 const MAX_APP_VERSION = 40;
 const MAX_PAIRING_VERSION = 512;
@@ -177,11 +181,51 @@ function visibleProtectionStatus(consentData, statusData, nowMs, lastCheckInAtMs
   };
 }
 
+/**
+ * Partner-notification decision for one ACCEPTED heartbeat (ADR #350).
+ *
+ * - STOPPED: announce on the transition into STOPPED from another reported state. A first
+ *   report ever is a baseline, not a transition, and repeated STOPPED beats stay silent.
+ * - DEGRADED: announce once per continuous episode, only once it has lasted
+ *   [DEGRADED_NOTIFY_AFTER_MS]. Continuity breaks when the previous beat was another state or
+ *   arrived more than the unknown window ago (the device was silent — what happened in
+ *   between is unknown, so the episode restarts).
+ *
+ * @returns {{ notifyState: 'STOPPED'|'DEGRADED'|null, degradedSinceMs: number|null,
+ *            degradedNotified: boolean }} bookkeeping is stored on the status row.
+ */
+function decideProtectionNotification(previous, next, nowMs) {
+  const prevState = previous && typeof previous.state === 'string' ? previous.state : null;
+  const prevDegradedSince = previous ? Number(previous.degradedSinceMs) || 0 : 0;
+  const prevLastReceived = previous ? Number(previous.lastReceivedAtMs) || 0 : 0;
+  if (next.state === 'DEGRADED') {
+    const continuous = prevState === 'DEGRADED' && prevDegradedSince > 0 && prevLastReceived > 0 &&
+      nowMs - prevLastReceived <= NO_CHECK_IN_AFTER_MS;
+    const degradedSinceMs = continuous ? prevDegradedSince : nowMs;
+    const alreadyNotified = continuous && previous.degradedNotified === true;
+    const notify = !alreadyNotified && nowMs - degradedSinceMs >= DEGRADED_NOTIFY_AFTER_MS;
+    return {
+      notifyState: notify ? 'DEGRADED' : null,
+      degradedSinceMs,
+      degradedNotified: alreadyNotified || notify,
+    };
+  }
+  if (next.state === 'STOPPED') {
+    return {
+      notifyState: prevState !== null && prevState !== 'STOPPED' ? 'STOPPED' : null,
+      degradedSinceMs: null,
+      degradedNotified: false,
+    };
+  }
+  return { notifyState: null, degradedSinceMs: null, degradedNotified: false };
+}
+
 module.exports = {
   CHECK_IN_INTERVAL_MS,
   NO_CHECK_IN_AFTER_MS,
   CHALLENGE_SELF_HEAL_MS,
   MIN_ACCEPT_INTERVAL_MS,
+  DEGRADED_NOTIFY_AFTER_MS,
   PROTECTION_STATES,
   FRESHNESS_STATES,
   NO_RECENT_CHECK_IN,
@@ -190,5 +234,6 @@ module.exports = {
   isChallenge,
   validateHeartbeatInput,
   decideHeartbeat,
+  decideProtectionNotification,
   visibleProtectionStatus,
 };

@@ -118,6 +118,10 @@ object PartnerNotifications {
     /** Owner directive 2026-12-11: one tray entry per share-toggle change, keyed by the
      *  event's opaque id (an FCM retry replaces instead of stacking). */
     const val NOTIF_SHARING_UPDATE = 2010
+
+    /** ADR #350: one tray entry per protection-state change, keyed by the event's opaque id
+     *  (an FCM retry replaces instead of stacking). */
+    const val NOTIF_PROTECTION_UPDATE = 2011
     private const val REGISTRATION_PAUSED_TAG = "partner-registration-paused"
 
     /** Retired 2026-10-28 (owner ruling): the server no longer asks the user to check in.
@@ -754,6 +758,44 @@ object PartnerNotifications {
             namedText = specific,
             publicText = specific,
             tag = partnerTag("sharing-update", notificationId),
+            openPartnerView = VIEW_REPORTS,
+            openPairId = pairId,
+        )
+    }
+
+    /** ADR #350: the phone's protection turned off (STOPPED) or stayed limited past the
+     *  server's debounce (DEGRADED). Closed state vocabulary; the unlocked copy names the
+     *  partner when this phone has a local label (D16 pattern), the lockscreen public
+     *  version keeps the state line without the name. [pairId] routes the tap to that
+     *  pair's reports page. The stable per-event tag makes an FCM retry replace instead
+     *  of stacking a duplicate. */
+    fun notifyProtectionUpdate(
+        context: Context,
+        notificationId: String,
+        state: String,
+        pairId: String? = null,
+        partnerName: String? = null,
+    ) {
+        val degraded = state == PartnerPushParser.STATE_DEGRADED
+        val textRes = if (degraded) R.string.partner_protection_update_text_degraded
+        else R.string.partner_protection_update_text_stopped
+        post(
+            context,
+            CHANNEL_ACCOUNTABILITY_EVENTS,
+            context.getString(R.string.partner_channel_activity_name),
+            NotificationManager.IMPORTANCE_HIGH,
+            NOTIF_PROTECTION_UPDATE,
+            R.string.partner_protection_update_title,
+            textRes,
+            namedText = partnerName?.let {
+                context.getString(
+                    if (degraded) R.string.partner_protection_update_text_degraded_named
+                    else R.string.partner_protection_update_text_stopped_named,
+                    it,
+                )
+            },
+            publicText = context.getString(textRes),
+            tag = partnerTag("protection-update", notificationId),
             openPartnerView = VIEW_REPORTS,
             openPairId = pairId,
         )

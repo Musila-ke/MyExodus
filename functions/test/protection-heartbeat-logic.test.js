@@ -8,9 +8,11 @@ const assert = require('node:assert');
 const {
   NO_CHECK_IN_AFTER_MS,
   MIN_ACCEPT_INTERVAL_MS,
+  DEGRADED_NOTIFY_AFTER_MS,
   NO_RECENT_CHECK_IN,
   validateHeartbeatInput,
   decideHeartbeat,
+  decideProtectionNotification,
   visibleProtectionStatus,
 } = require('../protection-heartbeat-logic');
 
@@ -205,4 +207,124 @@ test('a stale degraded report stays degraded until the 75-minute window, then un
     ).state,
     NO_RECENT_CHECK_IN,
   );
+});
+
+// ---------------------------------------------------------------------------------------
+// ADR #350 partner notification decisions.
+
+function statusRow(overrides = {}) {
+  return {
+    state: 'ACTIVE', freshness: 'FRESH', datasetSequence: 2, lastReceivedAtMs: NOW,
+    degradedSinceMs: null, degradedNotified: false, ...overrides,
+  };
+}
+
+test('protection notification: STOPPED announces once on the transition, never on a baseline', () => {
+  // A first report ever is a baseline, not a transition.
+  assert.strictEqual(
+    decideProtectionNotification(null, { state: 'STOPPED' }, NOW).notifyState, null,
+  );
+  // Repeated STOPPED beats stay silent.
+  assert.strictEqual(
+    decideProtectionNotification(
+      statusRow({ state: 'STOPPED' }), { state: 'STOPPED' }, NOW + 60_000,
+    ).notifyState,
+    null,
+  );
+  // A real transition announces.
+  assert.strictEqual(
+    decideProtectionNotification(
+      statusRow({ state: 'ACTIVE' }), { state: 'STOPPED' }, NOW + 60_000,
+    ).notifyState,
+    'STOPPED',
+  );
+  assert.strictEqual(
+    decideProtectionNotification(
+      statusRow({ state: 'DEGRADED', degradedSinceMs: NOW }), { state: 'STOPPED' }, NOW + 60_000,
+    ).notifyState,
+    'STOPPED',
+  );
+  // Leaving STOPPED clears the degradation bookkeeping.
+  assert.deepStrictEqual(
+    decideProtectionNotification(statusRow({ state: 'STOPPED' }), { state: 'ACTIVE' }, NOW + 60_000),
+    { notifyState: null, degradedSinceMs: null, degradedNotified: false },
+  );
+});
+
+test('protection notification: DEGRADED announces once after the continuous debounce', () => {
+  const first = decideProtectionNotification(statusRow(), { state: 'DEGRADED' }, NOW);
+  assert.strictEqual(first.notifyState, null);
+  assert.strictEqual(first.degradedSinceMs, NOW);
+  assert.strictEqual(first.degradedNotified, false);
+
+  const tenMin = NOW + 10 * 60 * 1000;
+  const stillEarly = decideProtectionNotification(
+    statusRow({ state: 'DEGRADED', degradedSinceMs: NOW, lastReceivedAtMs: NOW }),
+    { state: 'DEGRADED' },
+    tenMin,
+  );
+  assert.strictEqual(stillEarly.notifyState, null);
+  assert.strictEqual(stillEarly.degradedSinceMs, NOW);
+  assert.strictEqual(stillEarly.degradedNotified, false);
+
+  const atThreshold = NOW + DEGRADED_NOTIFY_AFTER_MS;
+  const announce = decideProtectionNotification(
+    statusRow({ state: 'DEGRADED', degradedSinceMs: NOW, lastReceivedAtMs: tenMin }),
+    { state: 'DEGRADED' },
+    atThreshold,
+  );
+  assert.strictEqual(announce.notifyState, 'DEGRADED');
+  assert.strictEqual(announce.degradedSinceMs, NOW);
+  assert.strictEqual(announce.degradedNotified, true);
+
+  // Once per episode.
+  const repeat = decideProtectionNotification(
+    statusRow({
+      state: 'DEGRADED', degradedSinceMs: NOW, degradedNotified: true, lastReceivedAtMs: atThreshold,
+    }),
+    { state: 'DEGRADED' },
+    atThreshold + 30 * 60 * 1000,
+  );
+  assert.strictEqual(repeat.notifyState, null);
+  assert.strictEqual(repeat.degradedNotified, true);
+});
+
+test('protection notification: a flapping device never accumulates a DEGRADED episode', () => {
+  // DEGRADED -> ACTIVE clears the episode; the next DEGRADED starts a fresh clock.
+  const cleared = decideProtectionNotification(
+    statusRow({ state: 'DEGRADED', degradedSinceMs: NOW, lastReceivedAtMs: NOW }),
+    { state: 'ACTIVE' },
+    NOW + 60_000,
+  );
+  assert.deepStrictEqual(
+    cleared, { notifyState: null, degradedSinceMs: null, degradedNotified: false },
+  );
+  const restarted = decideProtectionNotification(
+    statusRow({ state: 'ACTIVE', lastReceivedAtMs: NOW + 60_000 }),
+    { state: 'DEGRADED' },
+    NOW + 120_000,
+  );
+  assert.strictEqual(restarted.notifyState, null);
+  assert.strictEqual(restarted.degradedSinceMs, NOW + 120_000);
+  // The old episode stamp is gone, so one minute of the new episode announces nothing.
+  const young = decideProtectionNotification(
+    statusRow({
+      state: 'DEGRADED', degradedSinceMs: NOW + 120_000, lastReceivedAtMs: NOW + 120_000,
+    }),
+    { state: 'DEGRADED' },
+    NOW + 180_000,
+  );
+  assert.strictEqual(young.notifyState, null);
+  assert.strictEqual(young.degradedSinceMs, NOW + 120_000);
+});
+
+test('protection notification: silence past the unknown window restarts a DEGRADED episode', () => {
+  const restarted = decideProtectionNotification(
+    statusRow({ state: 'DEGRADED', degradedSinceMs: NOW, lastReceivedAtMs: NOW }),
+    { state: 'DEGRADED' },
+    NOW + NO_CHECK_IN_AFTER_MS + 1000,
+  );
+  assert.strictEqual(restarted.notifyState, null);
+  assert.strictEqual(restarted.degradedSinceMs, NOW + NO_CHECK_IN_AFTER_MS + 1000);
+  assert.strictEqual(restarted.degradedNotified, false);
 });

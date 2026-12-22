@@ -9,6 +9,7 @@
 // permission-denied; no registered installation under the caller's uid → permission-denied
 // (same AD-18a binding submitCategoryEvents uses). Heartbeats contain no category activity.
 
+const { randomUUID } = require('node:crypto');
 const { getFirestore } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { logger } = require('firebase-functions');
@@ -16,7 +17,9 @@ const { logger } = require('firebase-functions');
 const {
   validateHeartbeatInput,
   decideHeartbeat,
+  decideProtectionNotification,
 } = require('./protection-heartbeat-logic');
+const { protectionVisibleForPair, expiryFrom } = require('./category-inbox-logic');
 
 const REGION = 'us-central1';
 const MAX_PAIRINGS_PER_USER = 50;
@@ -26,17 +29,29 @@ async function assertNotDeleting(db, uid) {
   if (tombstone.exists) throw new HttpsError('permission-denied', 'ACCOUNT_DELETING');
 }
 
-/** Active pair ids for the caller — the server's own relationship truth (§4.12). */
-async function activePairIdsOf(db, uid) {
+/** Active pairings for the caller — the server's own relationship truth (§4.12). */
+async function activePairsOf(db, uid) {
   const snap = await db.collection('pairings')
     .where('members', 'array-contains', uid)
     .limit(MAX_PAIRINGS_PER_USER)
     .get();
-  return snap.docs
-    .filter((doc) => doc.get('status') === 'active' && Array.isArray(doc.get('members')) &&
-      doc.get('members').includes(uid))
-    .map((doc) => doc.id)
-    .sort();
+  const pairs = [];
+  for (const doc of snap.docs) {
+    const members = doc.get('members');
+    if (doc.get('status') !== 'active' || !Array.isArray(members) || !members.includes(uid)) {
+      continue;
+    }
+    const partnerUid = members.find((member) => member !== uid);
+    if (typeof partnerUid !== 'string' || partnerUid.length === 0) continue;
+    pairs.push({ pairId: doc.id, partnerUid });
+  }
+  // Code-unit order, same as the pre-existing activePairIdsOf (...).sort().
+  return pairs.sort((a, b) => (a.pairId < b.pairId ? -1 : a.pairId > b.pairId ? 1 : 0));
+}
+
+/** Active pair ids for the caller — the server's own relationship truth (§4.12). */
+async function activePairIdsOf(db, uid) {
+  return (await activePairsOf(db, uid)).map((pair) => pair.pairId);
 }
 
 function createSubmitProtectionHeartbeatHandler({ db, now = () => Date.now() }) {
@@ -55,6 +70,7 @@ function createSubmitProtectionHeartbeatHandler({ db, now = () => Date.now() }) 
       logger.warn('submitProtectionHeartbeat rejected', { reason: 'CONSENT_REQUIRED' });
       throw new HttpsError('permission-denied', 'CONSENT_REQUIRED');
     }
+    const consentData = consentSnap.data();
     const heartbeat = validation.heartbeat;
     const installSnap = await db.doc(
       `users/${auth.uid}/push_installations/${heartbeat.installationId}`,
@@ -64,7 +80,8 @@ function createSubmitProtectionHeartbeatHandler({ db, now = () => Date.now() }) 
       throw new HttpsError('permission-denied', 'INSTALL_NOT_REGISTERED');
     }
 
-    const pairIds = await activePairIdsOf(db, auth.uid);
+    const pairs = await activePairsOf(db, auth.uid);
+    const pairIds = pairs.map((pair) => pair.pairId);
     const nowMs = now();
     const statusRef = db.doc(`protectionStatus/${auth.uid}`);
 
@@ -79,6 +96,7 @@ function createSubmitProtectionHeartbeatHandler({ db, now = () => Date.now() }) 
         });
       }
       if (decision.outcome === 'ACCEPTED') {
+        const notify = decideProtectionNotification(previous, heartbeat, nowMs);
         tx.set(statusRef, {
           uid: auth.uid,
           installationId: heartbeat.installationId,
@@ -89,11 +107,34 @@ function createSubmitProtectionHeartbeatHandler({ db, now = () => Date.now() }) 
           appVersion: heartbeat.appVersion,
           pairingVersion: heartbeat.pairingVersion,
           pairIds,
+          degradedSinceMs: notify.degradedSinceMs,
+          degradedNotified: notify.degradedNotified,
           challenge: decision.challenge,
           challengeIssuedAtMs: decision.challengeIssuedAtMs,
           lastReceivedAtMs: nowMs,
           updatedAtMs: nowMs,
         });
+        // ADR #350: the partner wake rides the shared outbox pipeline (trigger + sweep),
+        // written atomically with the status row so a beat can never be recorded without its
+        // announcement. Only pairs protection is visible to; dispatch revalidates again.
+        if (notify.notifyState) {
+          for (const pair of pairs) {
+            if (!protectionVisibleForPair(consentData, pair.pairId)) continue;
+            const id = randomUUID();
+            tx.set(db.doc(`categoryNotifyOutbox/${id}`), {
+              kind: 'protection',
+              subjectUid: auth.uid,
+              partnerUid: pair.partnerUid,
+              pairId: pair.pairId,
+              notificationId: id,
+              state: notify.notifyState,
+              status: 'PENDING',
+              attempts: 0,
+              createdAtMs: nowMs,
+              expireAt: expiryFrom(nowMs),
+            });
+          }
+        }
       }
       return {
         ok: true,

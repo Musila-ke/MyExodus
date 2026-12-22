@@ -120,6 +120,7 @@ import com.example.myexodus.accountability.sync.MessageSendOutcome
 import com.example.myexodus.accountability.sync.PartnerAlertHealth
 import com.example.myexodus.accountability.sync.PartnerSyncSignals
 import com.example.myexodus.domainintel.PartnerInbox
+import com.example.myexodus.domainintel.PartnerProtectionStatus
 import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.ui.AppMark
 import com.example.myexodus.ui.BackRow
@@ -434,6 +435,13 @@ fun PartnerScreen(
     // Owner report 2026-11-22 #5: the server read is the slow half of this page; while it is in
     // flight the check-in cards must say "loading", never pass for "nothing reported".
     var statusLoading by remember { mutableStateOf(true) }
+    // Owner ask 2026-12-22 (Arsene investigation): the partner's protection state is on the
+    // hub, not only behind the Reports subpage. Read from the same inbox callable, bounded
+    // to one call a minute per pair (the PartnerDmsClient status bound). Null = no honest
+    // reading (not loaded, not shared, or the read failed) — the card then renders nothing.
+    var hubProtection by remember { mutableStateOf<PartnerProtectionStatus?>(null) }
+    var hubProtectionPair by remember { mutableStateOf<String?>(null) }
+    var hubProtectionAt by remember { mutableLongStateOf(0L) }
     // Owner report 2026-11-22 #6: coaching items = the plans the partner authored for this
     // subject in this partnership (local rows), not the legacy wire count. Null = no honest read.
     var partnerPlanCount by remember { mutableStateOf<Int?>(null) }
@@ -501,6 +509,30 @@ fun PartnerScreen(
         partnerPlanCount = planCount
         partnerStatus = status
         statusLoading = false
+        // Owner ask 2026-12-22: the hub's protection card reads the same inbox callable as
+        // the Reports page, bounded to one call a minute per pair so resume/pull reloads
+        // cannot burst it. It refreshes on the hub only — the Reports page makes its own
+        // fresh read when open. Switching partners clears first, never the previous
+        // partner's reading under a new selection; a failed read clears too (no stale claim).
+        val protectionPairId = (state as? PartnerDashboardUi.Paired)?.pairId
+        if (protectionPairId == null) {
+            hubProtection = null
+            hubProtectionPair = null
+        } else {
+            if (hubProtectionPair != protectionPairId) {
+                hubProtection = null
+                hubProtectionPair = protectionPairId
+                hubProtectionAt = 0L
+            }
+            if (view == null && System.currentTimeMillis() - hubProtectionAt >= PROTECTION_REFRESH_MS) {
+                val read = runCatching { onLoadCategoryReports(protectionPairId) }
+                    .onFailure { Log.w(TAG, "hub protection read failed", it) }
+                    .getOrNull()?.protectionStatus?.firstOrNull()
+                if (epoch != reloadEpoch.get()) return
+                hubProtection = read
+                hubProtectionAt = System.currentTimeMillis()
+            }
+        }
     }
 
     /** §19.5: bring another supported user's dashboard forward — persisted, then reloaded.
@@ -994,6 +1026,9 @@ fun PartnerScreen(
                 // labels, wrapped "None shared with you yet" mid-phrase and left Requests
                 // floating alone; grouped rows read top-down in the order the viewer acts —
                 // their progress, then rules and plans, then the management surfaces.
+                // Owner ask 2026-12-22 (Arsene investigation): protection state lives on the
+                // hub, not only inside the Reports subpage — same card, same server reading.
+                hubProtection?.let { status -> ProtectionCard(status) }
                 HubGroup(R.string.partner_group_progress) {
                     IndexRow(
                         icon = Icons.Outlined.Timeline,
@@ -3383,6 +3418,10 @@ internal fun pairedOnText(epochMillis: Long): String =
         .format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
 
 private const val TAG = "MyExodusPartnerTab"
+
+/** Owner ask 2026-12-22: the hub's protection read is bounded to one call a minute per pair —
+ *  the same traffic bound as the connection reading (PartnerDmsClient.status). */
+private const val PROTECTION_REFRESH_MS = 60_000L
 
 /** Hub-tile datum for plans (ADR #193): [todo] null = nothing on this phone is waiting to be
  *  checked off (no incoming plans), so the tile shows its description instead of a zero. */

@@ -39,10 +39,56 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-22):** `policy-000055` (sequence 55, OFFER 85/1.1.83, rollout 100,
-sequence-4 dataset metadata) is latest, `artifact-v85` is the matching APK; publisher state
-`{highestPolicySequence: 55, highestVersionCode: 85}`. Dated publication records appear inline
+**Current head (2026-12-22):** `policy-000056` (sequence 56, OFFER 86/1.1.84, rollout 100,
+sequence-4 dataset metadata) is latest, `artifact-v86` is the matching APK; publisher state
+`{highestPolicySequence: 56, highestVersionCode: 86}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-22 (v86/1.1.84).** Carries ADR #350 (Arsene investigation:
+protection-state partner wake on STOPPED transition and a debounced one-shot DEGRADED after a
+continuous 15-minute episode via a server-decided notification written to the existing
+`categoryNotifyOutbox` rail inside the heartbeat transaction and dispatched with pairing +
+consent revalidation as `PARTNER_PROTECTION_UPDATE`; client parser/notification 2011; the
+protection card now also rendered on the partner hub main page, refreshed at most once a
+minute; DNS upstream fallback chain — primary → up to 2 network resolvers → public fallbacks
+1.1.1.1/9.9.9.9 (v4) and 2606:4700:4700::1111/2620:fe::fe (v6), family-matched deduped
+sinkhole-excluded, `maxAttempts = candidates + 1`). Server side deployed to `myexodus-53804`
+on 2026-12-22 (`submitProtectionHeartbeat`, `categoryNotifyTrigger`, `categoryNotifySweep`,
+`getCategoryInbox`; deployed zips byte-diffed identical to the repo). Release notes "v86
+(1.1.84): Partners are now told when a phone's protection turns off, or stays limited for a
+sustained period. The protection status is also shown on the partner dashboard's main page,
+not only inside Reports. When the phone's network DNS server fails, the app now tries public
+DNS resolvers before giving up, so sites load more reliably and protection no longer flips
+between Active and Limited as often. No action needed." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 86 / versionName
+1.1.84, APK 53,500,905 bytes, SHA-256
+`bf28106aa99a82c95e76f6f3c16540775191ff8bd8b162e86dfd2185f1525247`, `UPDATE_RELEASE_REPOSITORY`
+value `Musila-ke/MyExodus-Releases` present in the classes dex (classes4.dex), signed by the
+release identity (certificate SHA-256 `8f881880…854b`). Gates before publish: JVM full suite
+329 result files / 3,174 tests / 0 failures / 0 errors / 0 skipped (fresh `--rerun` on the
+final tree after the version bump); functions 317/317 + `test:category-inbox` emulator 39/39;
+:app:lintDebug alone "No issues found."; Opengrep 2.2.0 0 findings (7 rules / 636 files / 32
+partially analyzed); Gitleaks 8.30.1 history 316 commits (23.58 MB) + worktree (20.44 MB) 0
+leaks; Trivy 0.77.0 app lockfile 46 HIGH/CRITICAL (42H/4C, baseline-identical), functions 0;
+`UpdatePolicyTest` 27/27 after signing. `artifact-v86` published as an immutable prerelease
+(`app-release.apk`, 53,500,905 B); `policy-000056` published as latest with
+`update-manifest.json` (1,462 B, SHA-256
+`7c59d3c3cb9de7abf4cff9deb286ff4753d3010818c8271256ed8eba78d834dd`, payload `policySequence`
+56, cohort salt `7f08ff4249e08dca55a7db2d51d9ee3b`, rollout 100) plus the four
+`dataset-*.json` assets re-attached from policy-000055 (sequence-4 envelopes:
+`dataset-root.json` 2,187 B `fd6ae602…`; `dataset-timestamp.json` 555 B `140a9601…`;
+`dataset-snapshot.json` 551 B `eea5fb88…`; `dataset-targets.json` 1,115 B `9fe81dde…`).
+Verified anonymously: `/releases/latest` redirects to `policy-000056`; the live manifest
+hashes to `7c59d3c3…34dd` and decodes to sequence 56, OFFER 86/1.1.84 at rollout 100 with
+the signed notes; the anonymous APK download is 53,500,905 bytes with SHA-256
+`bf28106a…5247`; all four dataset assets match byte-for-byte. **X6532 physical leg PASSED
+(2026-12-22, wireless adb `192.168.0.106:5555`):** `install -r` of the built release APK
+(versionCode 86 / versionName 1.1.84; `firstInstallTime` 2026-11-15 17:13:06 preserved;
+`lastUpdateTime` 2026-12-22 21:42:15), upgrade dialog "MyExodus is now on version 1.1.84",
+VPN + enforcement + accessibility services up, crash buffer empty, Partner hub main page
+rendered the new "Protection status — On — The phone's last report says protection is on."
+card beside "Their phone — Checking in", heartbeat log `state=ACTIVE accepted=true`,
+rotation guard `accelerometer_rotation=0 user_rotation=0`.
 
 **Publication record, 2026-12-22 (v85/1.1.83).** Carries ADR #349 (observability
 triple-verification: one rail `DiagnosticsRecorder` ledger → Crashlytics + `ingestTelemetry`

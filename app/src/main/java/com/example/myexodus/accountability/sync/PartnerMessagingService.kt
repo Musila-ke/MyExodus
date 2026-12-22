@@ -28,8 +28,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * everything downstream. A wake with no messageId still runs the pass, which is how in-app
  * sync stays current when a visible notification is muted or never shown.
  *
- * Two exceptions are rendered here as local notifications posted immediately, and both are
- * data-only pushes:
+ * Some callbacks are rendered here as local notifications posted immediately — all are
+ * data-only pushes whose event must alert now, not at the next sync pass:
  * - `partner_nudge` (SOS §8.17/FR-20): the payload carries no content to protect, and a nudge
  *   must alert now, not at the next work run. Since D16 (owner ruling 2026-10-23) the push
  *   carries the pair id; this phone resolves its own pairing label and names the sender,
@@ -39,6 +39,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   The provider-rendered version could only carry fixed anonymous copy and a bare launcher
  *   tap (owner report: the tap "took me nowhere"), so the server sends data-only and this
  *   service names the partner and routes the tap to their check-ins page.
+ * - `PARTNER_CATEGORY_DIGEST` (§8.14) and `PARTNER_SHARING_UPDATE` (owner directive
+ *   2026-12-11): the wake is the event — an opaque id plus the routing pair id; the copy
+ *   renders locally and the tap opens that pair's reports page.
+ * - `PARTNER_PROTECTION_UPDATE` (ADR #350): the phone's protection turned off (STOPPED) or
+ *   stayed limited past the server's debounce (DEGRADED); closed state vocabulary.
  *
  * All other callbacks enqueue the same one-time partner-sync work rather than doing work
  * inline: the service's execution window is short. The work is EXPEDITED (owner ruling
@@ -145,6 +150,20 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.scope,
                     wake.categoryIds,
                     wake.pairId,
+                )
+            }
+            // ADR #350: the phone's protection turned off or stayed limited past the
+            // server's debounce — the event itself must reach this phone now. Closed state
+            // vocabulary; the copy renders locally, the tap opens the pair's reports page.
+            is PartnerPushWake.ProtectionUpdate -> {
+                Log.i(TAG, "protection update wake")
+                diagnostics?.record(DiagnosticArea.PARTNER, "protection_push", wake.state)
+                PartnerNotifications.notifyProtectionUpdate(
+                    this,
+                    wake.notificationId,
+                    wake.state,
+                    wake.pairId,
+                    partnerNameFor(wake.pairId),
                 )
             }
             PartnerPushWake.Ignored -> {

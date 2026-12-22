@@ -359,6 +359,60 @@ class PartnerPushParserTest {
     }
 
     @Test
+    fun protectionUpdateWake_parsesStoppedAndDegradedWithRouting() {
+        // ADR #350: the closed two-value state vocabulary plus the routing pairId.
+        assertEquals(
+            PartnerPushWake.ProtectionUpdate(MESSAGE_ID, PartnerPushParser.STATE_STOPPED, PAIR_ID),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE", "id" to MESSAGE_ID,
+                    "state" to "STOPPED", "pairId" to PAIR_ID,
+                ),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.ProtectionUpdate(MESSAGE_ID, PartnerPushParser.STATE_DEGRADED),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE", "id" to MESSAGE_ID,
+                    "state" to "DEGRADED",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun protectionUpdateWake_withAnUnknownStateOrBadId_isIgnored() {
+        for (state in listOf("ACTIVE", "DISABLED", "stopped", "", "ON")) {
+            assertEquals(
+                "state=$state",
+                PartnerPushWake.Ignored,
+                PartnerPushParser.parse(
+                    mapOf(
+                        "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE",
+                        "id" to MESSAGE_ID, "state" to state,
+                    ),
+                ),
+            )
+        }
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(
+                mapOf("v" to "1", "type" to "PARTNER_PROTECTION_UPDATE", "state" to "STOPPED"),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE",
+                    "id" to "has space", "state" to "STOPPED",
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun unknownOrAbsentType_isIgnored() {
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(emptyMap()))
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(mapOf("v" to "1")))

@@ -6822,3 +6822,121 @@ mapping cycle); evidence in `app/docs/device-evidence-2026-12-22-observability-r
 **Verified.** Functions `npm --prefix functions test` 313 pass / 0 fail (incl. 11 telemetry-ingest-logic tests: closed field set, area set, free-text refusal, per-event drop, all-invalid refusal, detail rules, installId, batch bound, timestamp window, app metadata, deterministic doc); functions emulator `npm --prefix functions run test:telemetry` 7/7 (auth write, idempotent re-upload, mixed batch → `{accepted:2, rejected:1}`, missing auth, invalid payload, deletion tombstone, rate window); app JVM 1023 tests 0 failures/0 errors across `accountability.*` + `telemetry.*` (incl. `TelemetryUploadClientTest`, `DiagnosticsRecorderTest`, `CpuHealthSamplerTest`, `MailboxOutboxDrainerTest`, `MailboxOutboxDrainerCrashWindowTest`, `PartnerObservationProjectionTest`); wrap gates: full JVM suite 329 result files / 3,167 tests / 0 failures / 0 errors / 0 skipped, `:app:lintDebug` alone 0 issues, Opengrep 0 findings (7 rules / 633 files), Gitleaks 0 leaks (git 312 commits + worktree), Trivy 46 HIGH/CRITICAL baseline-identical (42H/4C, test/lint classpaths) + functions 0, `UpdatePolicyTest` 27/27 after signing; live proof X6532 500 rows in 5 `ingestTelemetry` calls (8 areas, 22 codes) + API-37 AVD YouTube Strict on→off→on leg; coverage/privacy/retirement/redundancy evidence in `app/docs/observability-audit-2026-12-22.md` and `app/docs/device-evidence-2026-12-22-observability-remote-telemetry.md`.
 
 **Honest limits.** `TelemetryUploadWorker`'s error-branch glue has no direct unit test (no FirebaseFunctions fake in the suite); its pure parts and the server are tested. On a server-accepted partial batch or an `invalid-argument` refusal the client marks the rows uploaded, so refused rows are dropped remotely (local ledger export keeps them; server warns). Live device upload proof passed 2026-12-22 on the X6532 (v85). Notification display on the partner's phone (T3), FCM delivery receipts and OS-initiated installer abort causes remain not technically observable. Crashlytics keeps only the most recent ~8 non-fatals per issue, so the Firestore pipeline + local ledger are the complete record.
+
+## #350 — Protection-State Partner Wake, the Hub Protection Card, and a DNS Upstream Fallback Chain (Arsene investigation, 2026-12-22)
+
+**Status.** PUBLISHED 2026-12-22 as v86/1.1.84 (`artifact-v86`, `policy-000056` sequence 56,
+rollout 100). Server deployed to `myexodus-53804` (`submitProtectionHeartbeat`,
+`categoryNotifyTrigger`, `categoryNotifySweep`, `getCategoryInbox`; deployed zips re-downloaded
+from `gcf-v2-sources-913808045052-us-central1` and byte-diffed identical to the repo). Live
+device proof on the X6532 (v86 installed via `install -r`; hub protection card rendered).
+
+**Context.** Investigating Arsene's handset (Samsung SM-A135F, Android 34) produced three
+findings: (1) the VPN really went off for 27 s during an in-app update (`vpn/revoked`
+16:43:00Z → `vpn/start` 16:43:27Z) and no partner notification existed by design; (2) his
+"can't connect" reports matched chronic DNS upstream exhaustion (112 v4 exhaustion episodes
+in the 500-row ledger window, SERVFAIL) — the fixed 3-send budget against the primary plus
+the network resolvers never reached an independent public fallback; (3) the partner hub main
+page carried no protection state — it lived only behind the Reports subpage.
+
+**Decision.**
+
+1. **Server-decided protection notifications** (`functions/protection-heartbeat-logic.js`):
+   `decideProtectionNotification(previous, next, nowMs)` returns
+   `{notifyState: 'STOPPED'|'DEGRADED'|null, degradedSinceMs, degradedNotified}`. STOPPED
+   announces once on the transition from another reported state (a first-ever report is
+   baseline silent; repeated STOPPED stays silent). DEGRADED announces once per continuous
+   episode only after `DEGRADED_NOTIFY_AFTER_MS` (15 min); continuity breaks on another state
+   or a silence gap beyond `NO_CHECK_IN_AFTER_MS` (75 min). `submitProtectionHeartbeat`
+   (`functions/protection-heartbeat.js`) resolves `activePairsOf(db, uid)` → `[{pairId,
+   partnerUid}]`, and on ACCEPTED persists `degradedSinceMs`/`degradedNotified` on
+   `protectionStatus/{uid}` and writes `categoryNotifyOutbox/{randomUUID()}` `{kind:
+   'protection', subjectUid, partnerUid, pairId, notificationId, state, status:'PENDING',
+   attempts:0, createdAtMs, expireAt: expiryFrom(nowMs)}` for every pair where
+   `protectionVisibleForPair(consentData, pairId)` — inside the same transaction as the
+   status row.
+2. **Outbox dispatch + wake payload**: `dispatchOutboxEntry` (`functions/category-inbox.js`)
+   routes `kind === 'protection'` → `dispatchProtectionEntry`, which revalidates the active
+   pairing (status active, both members) → CANCELLED `RELATION_REVOKED`, revalidates
+   `protectionVisibleForPair` → CANCELLED `CONSENT_REVOKED`, else
+   `sendWakeToPartner(buildProtectionWakeData(notificationId, state, pairId))` =
+   `{v:'1', type:'PARTNER_PROTECTION_UPDATE', id, state}` (+ `pairId` when non-empty).
+   Trigger + sweep are the existing wake rail; nothing new fires.
+3. **Client parser + notification**: `PartnerPushWake.ProtectionUpdate(notificationId,
+   state, pairId=null)`; closed state set `{STOPPED, DEGRADED}`, `MESSAGE_ID` check,
+   `pairId` through `PartnerNudgePush.validPairId`, anything malformed → `Ignored`.
+   `PartnerNotifications.notifyProtectionUpdate` → `NOTIF_PROTECTION_UPDATE = 2011` on
+   `CHANNEL_ACCOUNTABILITY_EVENTS` HIGH, named unlocked text when a local partner label
+   exists (`partner_protection_update_text_stopped_named`/`_degraded_named`), generic public
+   text, stable tag `partnerTag("protection-update", notificationId)` (an FCM retry replaces
+   instead of stacking), tap opens the partner view `VIEW_REPORTS` for `openPairId`. The
+   service branch records diagnostics `PARTNER/protection_push` + the state token.
+4. **Hub protection card**: `PartnerScreen` holds `hubProtection`/`hubProtectionPair`/
+   `hubProtectionAt`; reloaded inside `reload()` when paired and no detail view is open, at
+   most once per `PROTECTION_REFRESH_MS` (60 s), reading
+   `onLoadCategoryReports(pairId)?.protectionStatus?.firstOrNull()` with the
+   `reloadEpoch` guard; switching pairs clears first; a failed read clears to null (no stale
+   claim); renders the same `ProtectionCard` (now `internal` in `CategoryReportsView.kt`) on
+   the hub (`PartnerScreen.kt` main column), not only in Reports. The inbox read is
+   instrumented in `MainActivity` (`category_inbox_ok` detail `digests_N_sharing_N`,
+   `category_inbox_failed` + exception class simple name).
+5. **DNS upstream fallback chain**: new `DnsUpstreamPolicy` fields —
+   `FALLBACK_DNS_V4 = [1.1.1.1, 9.9.9.9]`, `FALLBACK_DNS_V6 = [2606:4700:4700::1111,
+   2620:fe::fe]`, `MAX_NETWORK_RESOLVERS = 2`; `candidates(primary, networkDns, isV6,
+   exclude)` = primary → up to 2 network resolvers → family-matched, deduplicated fallbacks
+   (sinkhole-advertised resolvers excluded so a fallback can never loop back into the TUN);
+   `maxAttempts(candidates) = candidates.size + 1` (every candidate once, then one retry of
+   the last; longest chain 6 sends ≈ 6 s at `RETRY_INTERVAL_MS` 1 s, empty → 1); `pick`
+   clamps at the last candidate. `DnsSinkholeVpnService.sendPending`/`dnsRetryLoop`/
+   `candidatesFor` use it; the old fixed `MAX_ATTEMPTS` constant is gone.
+
+**Rejected.** (a) Client-side transition detection — the previous state lives server-side on
+`protectionStatus/{uid}`, and the outbox is the existing durable wake rail with revalidation
+and retry; (b) a reminder on every DEGRADED heartbeat — one notification per continuous
+episode (per-pass repeats would spam a partner for an unchanged state; the hub card shows it
+continuously); (c) waking on the first-ever report or repeated STOPPED — the baseline is
+silence, only transitions carry signal; (d) hardcoding the fallbacks ahead of the network
+resolvers or without exclusions — network resolvers first preserves user intent, the family
+match avoids burning attempts on the wrong address family, and excluding sinkhole-advertised
+resolvers prevents a self-loop; (e) unbounded retries — the budget stays bounded (~6 s worst
+case) so failure surfaces as SERVFAIL, not a hang.
+
+**Verified.** Functions `npm --prefix functions test` 317/317 (incl.
+`protection-heartbeat-logic.test.js` 14/14 with the 4 new notification-decision cases and
+`category-inbox-logic.test.js` 20/20); functions emulator `npm --prefix functions run
+test:category-inbox` 39/39 (5 new: STOPPED transition wakes once, DEGRADED once after a
+continuous 15-minute episode, flapping writes no wake, revoked consent cancels at dispatch,
+ended pair cancels at dispatch); adversarial boundary probe (node, 18 assertions: baseline
+STOPPED silence, repeated STOPPED silence, DISABLED/DEGRADED→STOPPED wake, 15-min boundary
+just-under silent / exactly-at wakes, notified stays silent, flap resets, 75-min gap exactly
+stays continuous / >75 min restarts, malformed bookkeeping, exact wake field set,
+empty-pairId omission); app JVM full suite 329 result files / 3,174 tests / 0 failures / 0 errors / 0 skipped (fresh `--rerun` on the final tree after the version bump); `:app:lintDebug` alone "No issues
+found."; `UpdatePolicyTest` 27/27 after signing; wrap scans: Opengrep 2.2.0 0 findings
+(7 rules / 636 files / 32 partially analyzed), Gitleaks 8.30.1 history 316 commits
+(23.58 MB) + worktree (20.44 MB) 0 leaks, Trivy 0.77.0 app lockfile 46 HIGH/CRITICAL
+(42H/4C, baseline-identical) + functions 0. Build: `-Pmyexodus.updateRepository=
+Musila-ke/MyExodus-Releases`, versionCode 86 / versionName 1.1.84, APK 53,500,905 B, SHA-256
+`bf28106aa99a82c95e76f6f3c16540775191ff8bd8b162e86dfd2185f1525247`, `UPDATE_RELEASE_REPOSITORY`
+value present in classes4.dex, cert `8f881880…854b`. `artifact-v86` prerelease; `policy-000056`
+latest — manifest 1,462 B SHA-256 `7c59d3c3cb9de7abf4cff9deb286ff4753d3010818c8271256ed8eba78d834dd`,
+seq 56, OFFER 86/1.1.84, rollout 100, salt `7f08ff4249e08dca55a7db2d51d9ee3b`, 4 dataset
+assets unchanged (`fd6ae602…`/`140a9601…`/`eea5fb88…`/`9fe81dde…`); anonymous latest redirect →
+`policy-000056`; anonymous APK byte-exact; publisher state `{56, 86}`. **X6532 physical leg
+PASSED (2026-12-22, wireless adb `192.168.0.106:5555`):** `install -r` of the v86 APK
+(versionCode 86 / versionName 1.1.84, `firstInstallTime` 2026-11-15 17:13:06 preserved,
+`lastUpdateTime` 2026-12-22 21:42:15), upgrade dialog "MyExodus is now on version 1.1.84",
+VPN + enforcement + accessibility services up, crash buffer empty, the Partner hub main page
+rendered the new "Protection status — On — The phone's last report says protection is on."
+card beside "Their phone — Checking in", heartbeat `state=ACTIVE accepted=true` in the log,
+rotation guard `accelerometer_rotation=0 user_rotation=0`.
+
+**Honest limits.** DEGRADED notifies once per continuous episode, not repeatedly — after the
+one wake the card is the live view. The hub card refreshes at most every 60 s and only when
+no partner subpage is open; a failed read hides the card rather than showing a stale state.
+The DNS chain is bounded at ~6 s to SERVFAIL (6 sends, 1 s apart), and a dead network
+resolver still costs up to two attempts before the public fallbacks. `PartnerMessagingService`'s
+`ProtectionUpdate` glue branch has no unit test (same as the other wake rows — parser and
+notification builder are tested); a wake arriving on a partner's phone was proven only in the
+functions emulator, not on a second physical handset (single-device constraint — field-validate
+on update). The hub-card device proof covers rendering from a live accepted heartbeat; the
+STOPPED/DEGRADED display variants were covered by unit tests only.

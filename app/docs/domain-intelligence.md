@@ -93,6 +93,14 @@ Categories: Social media (1), Adult content (2), Betting (3), Video (4), News (5
   **local rule block → usage shaper → global category → forward**; the category stage only runs
   after local rules returned NO_MATCH, and runs on the bounded `domainintel-dns` executor
   (2 threads), never on the TUN pump thread. TCP DNS, DoT/853, DoH, QUIC and TLS are untouched.
+  DNS upstream chain (ADR #350, shipped v86/1.1.84): `DnsUpstreamPolicy.candidates` = primary → up to
+  `MAX_NETWORK_RESOLVERS` (2) network resolvers → public fallbacks (v4 1.1.1.1 / 9.9.9.9; v6
+  2606:4700:4700::1111 / 2620:fe::fe), family-matched, deduplicated, sinkhole-advertised
+  resolvers excluded; `maxAttempts(candidates) = candidates.size + 1` at
+  `RETRY_INTERVAL_MS` 1 s with `pick` clamped at the last candidate (longest chain: primary +
+  2 network + 2 fallbacks = 6 sends ≈ 6 s to SERVFAIL, the last candidate retried once).
+  `sendPending`/`dnsRetryLoop` use both; a single-resolver network now has real fallbacks
+  instead of retrying one dead address.
 - `vpn/DnsCategoryFilter.kt` — CNAME chain walk for answer sections: only the linked chain from
   the QNAME (≤ 8 links), cycles/malformed sections fail closed with SERVFAIL, over-depth valid
   chains pass through with a diagnostic, SVCB/HTTPS targets are never walked.
@@ -288,7 +296,37 @@ reported state within the 75-minute window, and otherwise `NO_RECENT_CHECK_IN` �
 never rendered as deliberate disabling. Revoking the consent deletes the status row in the
 same consent transaction. The partner card is `ui/partner/CategoryReportsView.kt`
 (`ProtectionCard`, strings `partner_protection_*`). Wire/logic contract:
-`functions/test/protection-heartbeat-logic.test.js` (10 cases) + `ProtectionHeartbeatWireTest`.
+`functions/test/protection-heartbeat-logic.test.js` (14 cases) + `ProtectionHeartbeatWireTest`.
+
+**Partner wake on protection state change and the hub card (ADR #350, 2026-12-22; shipped v86/1.1.84).**
+An accepted heartbeat now runs `decideProtectionNotification(previous, next, nowMs)`:
+STOPPED announces once on the transition from another reported state (a first report ever
+is baseline silent; repeated STOPPED stays silent), DEGRADED announces once per continuous
+episode only after 15 minutes (`DEGRADED_NOTIFY_AFTER_MS`; continuity breaks on another
+state or a gap past `NO_CHECK_IN_AFTER_MS` = 75 min); `degradedSinceMs`/`degradedNotified`
+persist on `protectionStatus/{uid}`. On a notify decision `submitProtectionHeartbeat`
+writes a `categoryNotifyOutbox/{randomUUID()}` row (`kind: 'protection'`, notificationId,
+state, PENDING) inside the same transaction for each active pair the consent makes
+protection visible to; the shared trigger/sweep dispatches it through
+`dispatchProtectionEntry`, which revalidates the active pairing (else CANCELLED
+`RELATION_REVOKED`) and `protectionVisibleForPair` (else CANCELLED `CONSENT_REVOKED`) before
+sending the wake `{v:'1', type:'PARTNER_PROTECTION_UPDATE', id, state, pairId?}` (state is
+the closed set `STOPPED`/`DEGRADED`; never names, counts or uid). Client:
+`PartnerPushParser` emits `PartnerPushWake.ProtectionUpdate` (malformed id/state → Ignored,
+never repaired; unusable pairId only costs routing) and `PartnerNotifications.
+notifyProtectionUpdate` posts notification 2011 on the accountability-events channel with
+the `partnerTag("protection-update", id)` replace tag, named unlocked text and the reports
+page routing. The partner hub main page (`PartnerScreen.kt`) now reads the selected pair's
+`protectionStatus` inside `reload()` (after a paired state lands, `reloadEpoch`-guarded),
+clears on pair switch, re-reads at most every 60 s (`PROTECTION_REFRESH_MS`), and renders
+nothing on a failed read; the same `ProtectionCard` (now `internal`) appears before the
+progress group. Tests: `protection-heartbeat-logic.test.js` 14/14 (`decideProtectionNotification`
+×4), `category-inbox-logic.test.js` 20/20, emulator `test:category-inbox` (STOPPED
+transition writes one wake and dispatches it; repeated STOPPED silent; DEGRADED notifies once
+after a continuous 15-minute episode; flapping DEGRADED/ACTIVE writes no wake), JVM
+`PartnerPushParserTest` (23; `protectionUpdateWake_*` ×2) and `PartnerNotificationsTest`
+(49). Deployed 2026-12-22 (`getCategoryInbox`, `categoryNotifyTrigger`, `categoryNotifySweep`,
+`submitProtectionHeartbeat` — zips byte-diffed identical to the repo).
 
 **Check-in context, added 2026-12-13 (owner incident: "arsenes phone checked in but clearly
 the protection status didnt get the memo").** The "phone has checked in again" notices ride
@@ -352,6 +390,9 @@ consent revoked); the status × engine matrix test pins it.
   Owner override 2026-12-12: the share-toggle notification may show that label on the lock
   screen ("Adult content sharing turned on"); the inbox callable remains the only place
   counts and detail are returned.
+  Protection-state wakes (ADR #350) carry only `{v, type, id, state, pairId?}` — `state` is
+  the closed set STOPPED/DEGRADED, `id` an opaque outbox-generated id; the client renders
+  the named copy from its local pairing label and public text stays generic.
 - Every partner-visible row is labelled device-reported — schema-v2 days count distinct
   blocked websites, legacy schema-1 days keep "blocked DNS requests", never intent.
 - Diagnostics are a closed vocabulary (`DiagnosticsRecorder`), sanitized, 30-day local ledger;

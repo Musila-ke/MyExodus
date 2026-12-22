@@ -48,6 +48,15 @@ internal sealed interface PartnerPushWake {
         val pairId: String? = null,
     ) : PartnerPushWake
 
+    /** ADR #350: the phone's protection turned off (STOPPED) or stayed limited past the
+     *  server's debounce (DEGRADED). Closed two-value state vocabulary, opaque
+     *  [notificationId], and [pairId] routing the tap to that pair's reports page. */
+    data class ProtectionUpdate(
+        val notificationId: String,
+        val state: String,
+        val pairId: String? = null,
+    ) : PartnerPushWake
+
     /** Not ours, an unknown schema version, or a malformed id. */
     object Ignored : PartnerPushWake
 }
@@ -94,6 +103,14 @@ internal object PartnerPushParser {
 
     /** The taxonomy is six ids; anything beyond a bounded list is not ours. */
     private const val MAX_SHARING_CATEGORY_IDS = 8
+
+    /** ADR #350: functions/category-inbox-logic.js buildProtectionWakeData —
+     *  `{v, type, id, state, pairId?}`; no device, installation or account data. */
+    const val TYPE_PARTNER_PROTECTION_UPDATE = "PARTNER_PROTECTION_UPDATE"
+    const val KEY_STATE = "state"
+    const val STATE_STOPPED = "STOPPED"
+    const val STATE_DEGRADED = "DEGRADED"
+    private val PROTECTION_STATES = setOf(STATE_STOPPED, STATE_DEGRADED)
 
     /** The notice types `functions/dms-processor.js` dispatches — the app picks the copy. */
     const val NOTICE_AVAILABILITY_6H = "AVAILABILITY_6H"
@@ -177,6 +194,17 @@ internal object PartnerPushParser {
                     }
                     PartnerPushWake.SharingUpdate(
                         id, active, scope, ids, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]),
+                    )
+                } else {
+                    PartnerPushWake.Ignored
+                }
+            }
+            TYPE_PARTNER_PROTECTION_UPDATE -> {
+                val id = data[KEY_ID]
+                val state = data[KEY_STATE]?.takeIf { it in PROTECTION_STATES }
+                if (id != null && MESSAGE_ID.matches(id) && state != null) {
+                    PartnerPushWake.ProtectionUpdate(
+                        id, state, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]),
                     )
                 } else {
                     PartnerPushWake.Ignored

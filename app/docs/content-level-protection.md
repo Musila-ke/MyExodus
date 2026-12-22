@@ -294,7 +294,11 @@ itel device where available") and a written GO / NARROWED GO / NO-GO exit gate w
 sign-off. No physical device is in hand for this work (owner: "testin emulators for now and
 ill bring back the physical device soon"), so **all 12 spikes are BLOCKED** and the decision
 is recorded now as **NO-GO**: visual classification stays disabled; no production capture,
-overlay, model or accountability path is implemented.
+overlay, model or accountability path is implemented. Re-checked 2026-12-22: the owner's
+single physical device (X6532) incidentally exercised parts of rows 10 and 11 during other
+device legs (noted in the table), but no spike has been formally run and the plan's three-
+device span (API 30–34+, one low-cost, one Tecno/Infinix/itel) is unmet — the gate stays
+NO-GO.
 
 | §8.1 spike | Status | Notes (repository evidence only, no device) |
 |---|---|---|
@@ -307,8 +311,8 @@ overlay, model or accountability path is implemented.
 | 7. Overlay touch consumption/z-order/detach, incl. TalkBack and API 34 `SurfaceControlViewHost` | BLOCKED — physical device | existing overlay proven touch-consuming without TalkBack only |
 | 8. HardwareBuffer-to-tensor conversion path, memory/release | BLOCKED — physical device | — |
 | 9. LiteRT CompiledModel bake-off on labelled evaluation set | BLOCKED — physical device + dataset | no ML runtime dependency in the app today |
-| 10. VPN + Private DNS modes with UDP/53 and TCP/53 | BLOCKED — physical device | TCP/53 is relayed byte-for-byte, no DNS parse (`DnsSinkholeVpnService.kt` L103) |
-| 11. Mapped-name SVCB/HTTPS type 64/65 behaviour in target browsers | BLOCKED — physical device + browsers | NODATA builder exists (`buildNoData` L259) |
+| 10. VPN + Private DNS modes with UDP/53 and TCP/53 | BLOCKED — physical device | TCP/53 is relayed byte-for-byte, no DNS parse (`DnsSinkholeVpnService.kt` L103); incidental single-device X6532 evidence 2026-12-22 (ADR #348 leg): under `private_dns_mode` hostname every lookup bypasses the tunnel, opportunistic and off keep the UDP/53 sinkhole mapping working — TCP/53 not measured |
+| 11. Mapped-name SVCB/HTTPS type 64/65 behaviour in target browsers | BLOCKED — physical device + browsers | NODATA builder exists (`buildNoData` L259); incidental single-device X6532 evidence 2026-12-18 (v75/v76): `*_nodata_udp53` (type 65) hits logged and Chrome/Bing/DuckDuckGo/YouTube/Yandex search worked — no formal type-64 test and no multi-browser matrix |
 | 12. Play AccessibilityService eligibility/disclosure path | BLOCKED — no Play distribution (ADR #15 makes this a dead path unless distribution changes) | — |
 
 Exit-gate requirements not met: working target-window isolation (none tested), mask touch
@@ -332,8 +336,9 @@ All 19 §16 open questions remain UNRESOLVED (owner/product/device evidence).
   It also shares the resolver's existing limits: TCP/53 unchecked, Private DNS strict
   detection via `Settings.Global`, API 26–27 unobservable.
 - Stage 0 physical-device spikes (plan §8.1) are not run: screenshot/overlay, secure-window,
-  HardwareBuffer conversion, model/localization, Private DNS/VPN and browser type-65
-  checks are BLOCKED pending the physical device.
+  HardwareBuffer conversion, model/localization and the multi-device matrix remain BLOCKED;
+  the X6532 alone incidentally touched rows 10–11 (Private DNS modes on UDP/53, type-65
+  NODATA) but those spikes still need the formal three-device run.
 - All 19 §16 open questions remain UNRESOLVED (owner/product/device evidence required).
 - Emulator-only rig: no device leg was needed for this step (pure JVM logic; see
   `DnsSafeSearchBuildersTest`).

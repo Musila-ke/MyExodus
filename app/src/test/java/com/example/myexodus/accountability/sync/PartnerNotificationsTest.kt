@@ -718,6 +718,63 @@ class PartnerNotificationsTest {
         }
     }
 
+    /** ADR #350: the phone's protection turned off (STOPPED) or stayed limited past the
+     *  server's debounce (DEGRADED). The unlocked copy names the partner from the local
+     *  pairing label, the tap opens that pair's reports page, the lockscreen public version
+     *  keeps the state line without the name, and a redelivery replaces instead of stacking. */
+    @Test
+    fun protectionUpdate_carriesTheState_namesThePartner_andRedeliveryReplaces() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifyProtectionUpdate(
+            context, NOTIFICATION_ID, PartnerPushParser.STATE_STOPPED, PAIR_ID, PARTNER_NAME,
+        )
+        val stopped = manager.activeNotifications.single()
+        val notification = stopped.notification
+        assertEquals(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS, notification.channelId)
+        assertEquals(PartnerNotifications.NOTIF_PROTECTION_UPDATE, stopped.id)
+        assertEquals(PartnerNotifications.partnerTag("protection-update", NOTIFICATION_ID), stopped.tag)
+        assertEquals(
+            context.getString(R.string.partner_protection_update_title),
+            notification.extras.getString(Notification.EXTRA_TITLE),
+        )
+        assertEquals(
+            context.getString(R.string.partner_protection_update_text_stopped_named, PARTNER_NAME),
+            notification.extras.getString(Notification.EXTRA_TEXT),
+        )
+        val tap = shadowOf(notification.contentIntent).savedIntent
+        assertEquals(MainActivity.TAB_PARTNER, tap.getStringExtra(MainActivity.EXTRA_START_TAB))
+        assertEquals(VIEW_REPORTS, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
+        assertEquals(PAIR_ID, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER))
+        assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+        assertEquals(
+            "the lockscreen copy keeps the state without the name",
+            context.getString(R.string.partner_protection_update_text_stopped),
+            notification.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        PartnerNotifications.notifyProtectionUpdate(
+            context, NOTIFICATION_ID, PartnerPushParser.STATE_STOPPED, PAIR_ID, PARTNER_NAME,
+        )
+        assertEquals("a redelivery replaces, never stacks", 1, manager.activeNotifications.size)
+
+        PartnerNotifications.notifyProtectionUpdate(
+            context, "second-event-id", PartnerPushParser.STATE_DEGRADED,
+        )
+        assertEquals("a different event keeps its own entry", 2, manager.activeNotifications.size)
+        val degraded = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("protection-update", "second-event-id")
+        }.notification
+        assertEquals(
+            context.getString(R.string.partner_protection_update_text_degraded),
+            degraded.extras.getString(Notification.EXTRA_TEXT),
+        )
+        assertEquals(
+            context.getString(R.string.partner_protection_update_text_degraded),
+            degraded.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+    }
+
     @Test
     fun syncStatusChannel_isLowImportance() {
         // Unit tests run the debug variant (BuildConfig.DEBUG = true), so the debug gate

@@ -329,13 +329,14 @@ private fun shareEventLabel(event: PartnerSharingEvent): String? {
 
 /** §4.12: the consented protection reading as the server computed it on read. The unknown
  *  sentence is fixed by the plan — silence must never read as deliberate disabling.
+ *  Owner ask 2026-12-22: the hub reuses this card (not only behind the Reports subpage).
  *
  *  Owner incident 2026-12-13: a check-in the partner was notified about ("phone checked in
  *  again") sat beside "no recent device check-in". The entry now carries the liveness
  *  check-in time, so the unknown branch says what is known — the phone is alive and/or when
  *  protection last reported — without ever inventing a protection state from liveness. */
 @Composable
-private fun ProtectionCard(status: PartnerProtectionStatus) {
+internal fun ProtectionCard(status: PartnerProtectionStatus) {
     val body = when (status.state) {
         "ACTIVE" -> stringResource(R.string.partner_protection_active)
         "DEGRADED" -> stringResource(R.string.partner_protection_degraded)
