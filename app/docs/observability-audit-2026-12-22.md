@@ -277,11 +277,17 @@ Six observability systems exist with distinct jobs; no duplicate sink:
   (`app/docs/device-evidence-2026-12-21-adr345-live-repro.md`); the PATH_A
   `measurement_gap` assessment is the ADR #339 amendment (RC-1 sleep-fabricated gap
   signature, not a defect); the remaining items are BLOCKED, not silent: partner-handset
-  FCM legs, kill-switch live-fire, pub/sub sweep, dataset ad-tech recompile (needs
+  FCM legs, kill-switch live-fire, dataset ad-tech recompile (needs
   `sources.json`), precision gate NOT_RUN, Samsung deeplink landing, and Alpha's 12-18
   installer abort cause (OS-initiated, not technically observable). **Owner decision
   2026-12-22:** no second device is available; these items stay accepted-BLOCKED and
   will be field-validated with real users as they take the update.
+- **pub/sub sweep CLOSED 2026-12-22 (read-only production check):** Cloud Scheduler job
+  `firebase-schedule-categoryNotifySweep-us-central1` is ENABLED, schedule "every 5
+  minutes", last attempt status success, lastAttemptTime advanced 14:50:10Z to
+  14:55:11Z UTC; function log line `categorynotifysweep` at 14:50:10.793Z; Firestore
+  `categoryNotifyOutbox` 0 PENDING (10 sampled docs all SENT on attempt 1; latest
+  lastSentAtMs 2026-12-18 09:42 UTC).
 - `TelemetryUploadWorker` branch glue unit test (no FirebaseFunctions fake in the suite);
   currently covered by device rows + pure-part tests.
 - T3 / display truth and FCM read receipts remain not technically observable (existing ruling).
