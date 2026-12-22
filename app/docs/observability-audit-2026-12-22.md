@@ -285,9 +285,11 @@ Six observability systems exist with distinct jobs; no duplicate sink:
 - **pub/sub sweep CLOSED 2026-12-22 (read-only production check):** Cloud Scheduler job
   `firebase-schedule-categoryNotifySweep-us-central1` is ENABLED, schedule "every 5
   minutes", last attempt status success, lastAttemptTime advanced 14:50:10Z to
-  14:55:11Z UTC; function log line `categorynotifysweep` at 14:50:10.793Z; Firestore
-  `categoryNotifyOutbox` 0 PENDING (10 sampled docs all SENT on attempt 1; latest
-  lastSentAtMs 2026-12-18 09:42 UTC).
+  14:55:11Z UTC; Cloud Run `run.googleapis.com/request_count` for service
+  `categorynotifysweep` over 24 h: 288 requests, 12 per hourly bucket in all 24 hours,
+  response_code 200 only; function log lines for 7 consecutive runs 14:25:05Z to
+  14:55:11Z; Firestore `categoryNotifyOutbox` 0 PENDING (10 sampled docs all SENT on
+  attempt 1; latest lastSentAtMs 2026-12-18 09:42 UTC).
 - `TelemetryUploadWorker` branch glue unit test (no FirebaseFunctions fake in the suite);
   currently covered by device rows + pure-part tests.
 - T3 / display truth and FCM read receipts remain not technically observable (existing ruling).
