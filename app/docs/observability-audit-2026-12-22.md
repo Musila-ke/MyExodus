@@ -279,7 +279,9 @@ Six observability systems exist with distinct jobs; no duplicate sink:
   signature, not a defect); the remaining items are BLOCKED, not silent: partner-handset
   FCM legs, kill-switch live-fire, pub/sub sweep, dataset ad-tech recompile (needs
   `sources.json`), precision gate NOT_RUN, Samsung deeplink landing, and Alpha's 12-18
-  installer abort cause (OS-initiated, not technically observable).
+  installer abort cause (OS-initiated, not technically observable). **Owner decision
+  2026-12-22:** no second device is available; these items stay accepted-BLOCKED and
+  will be field-validated with real users as they take the update.
 - `TelemetryUploadWorker` branch glue unit test (no FirebaseFunctions fake in the suite);
   currently covered by device rows + pure-part tests.
 - T3 / display truth and FCM read receipts remain not technically observable (existing ruling).
