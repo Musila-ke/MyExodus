@@ -11,7 +11,7 @@ package com.example.myexodus.vpn
  *    known-incomplete: policy failed to load (FAILED_POLICY_LOAD), a DNS receive loop died
  *    (DNS_LOOP_DOWN), every upstream candidate went unanswered for a query
  *    (DNS_UPSTREAM_UNREACHABLE — resolution is broken even though tunnel and loops are up),
- *    or Private DNS/DoT is active and its traffic bypasses the sinkhole
+ *    or a strict Private DNS hostname is active and its DoT traffic bypasses the sinkhole
  *    (PRIVATE_DNS_ACTIVE — the plan §6/§8.4 gap, disclosed rather than silently under-delivered).
  *  - ACTIVE — TUN up AND both DNS loops alive AND policy loaded AND an upstream answering AND
  *    no disclosed bypass.
@@ -23,6 +23,15 @@ object EngineHealth {
     const val DNS_LOOP_DOWN = "DNS_LOOP_DOWN"
     const val DNS_UPSTREAM_UNREACHABLE = "DNS_UPSTREAM_UNREACHABLE"
     const val PRIVATE_DNS_ACTIVE = "PRIVATE_DNS_ACTIVE"
+
+    /**
+     * Strict mode only (a configured hostname): ADR #348. Device-proven on X6532 2026-12-22:
+     * opportunistic ("Automatic") modes left the sinkhole mapping in force (fresh hostnames
+     * still mapped to their SafeSearch targets); only a hostname specifier bypassed it
+     * completely. Matches FR-04/D-34/§8.8, all of which treat opportunistic as non-strict.
+     * API < 28 reports "unsupported(<28)", not strict.
+     */
+    fun strictPrivateDns(mode: String?): Boolean = mode == "hostname"
 
     /** Higher priority first: a hard failure beats a disclosed gap beats all-good. */
     fun decide(

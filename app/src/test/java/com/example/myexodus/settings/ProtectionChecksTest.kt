@@ -3,10 +3,12 @@ package com.example.myexodus.settings
 import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import com.example.myexodus.blocking.BlockerAccessibilityService
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -91,6 +93,23 @@ class ProtectionChecksTest {
             "${context.packageName}/${BlockerAccessibilityService::class.java.name}",
         )
         assertTrue(isBlockerAccessibilityEnabled(context))
+    }
+
+    @Test
+    fun privateDnsSettingsIntents_chainFromOemComponentToNetworkToRoot() {
+        val intents = privateDnsSettingsIntents()
+        assertEquals(
+            ComponentName(
+                "com.android.settings",
+                "com.android.settings.network.PrivateDnsSettingsActivity",
+            ),
+            intents[0].component,
+        )
+        // AOSP 14 resolves both to NetworkDashboardActivity; XOS resolves AIRPLANE_MODE_SETTINGS
+        // to the More Connections screen that carries the Private DNS row (X6532, 2026-12-22).
+        assertEquals(Settings.ACTION_AIRPLANE_MODE_SETTINGS, intents[1].action)
+        assertEquals(Settings.ACTION_WIRELESS_SETTINGS, intents[2].action)
+        assertEquals(Settings.ACTION_SETTINGS, intents[3].action)
     }
 
     /** 2026-12-05 false partner gap alert: an unbound service whose platform grant is still

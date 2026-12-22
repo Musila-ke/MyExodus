@@ -39,10 +39,57 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-22):** `policy-000053` (sequence 53, OFFER 83/1.1.81, rollout 100,
-sequence-4 dataset metadata) is latest, `artifact-v83` is the matching APK; publisher state
-`{highestPolicySequence: 53, highestVersionCode: 83}`. Dated publication records appear inline
+**Current head (2026-12-22):** `policy-000054` (sequence 54, OFFER 84/1.1.82, rollout 100,
+sequence-4 dataset metadata) is latest, `artifact-v84` is the matching APK; publisher state
+`{highestPolicySequence: 54, highestVersionCode: 84}`. Dated publication records appear inline
 below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-22 (v84/1.1.82).** Carries ADR #348 (Private DNS strict
+predicate: only a configured hostname marks protection Limited — opportunistic ("Automatic")
+and API < 28's `unsupported(<28)` no longer do; the Category blocking card and the Rules
+engine banner explain the fix and carry an "Open settings" button that lands on the screen
+holding the Private DNS row; chain MIUI-family component → `ACTION_AIRPLANE_MODE_SETTINGS` →
+`ACTION_WIRELESS_SETTINGS` → `ACTION_SETTINGS`; device evidence in
+`app/docs/device-evidence-2026-12-22-private-dns-engine-and-deeplink.md`). Release notes
+"v84 (1.1.82): Private DNS set to Automatic no longer marks protection as Limited while
+category blocking is still working; only a Private DNS hostname bypasses it. When a hostname
+is set, the Category blocking card and the Rules banner now explain the fix and include an
+Open settings button that goes to the screen with the Private DNS setting." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 84 / versionName
+1.1.82, APK 53,465,701 bytes, SHA-256
+`e704161bf6d7cf07dfce38edc4ff85e991451f84cf777e4e943386278719db06`, `UPDATE_RELEASE_REPOSITORY`
+value `Musila-ke/MyExodus-Releases` present in the classes dex (classes4.dex), signed by the
+release identity (certificate SHA-256 `8f881880…854b`). Gates before publish: JVM suite 327
+suites / 3,145 tests / 0 failures / 0 errors / 0 skipped; no functions or rules changes
+since the 2026-12-19 deploy (nothing else to deploy); `:app:lintDebug` alone "No issues
+found."; Opengrep 2.2.0 0 findings (7 rules / 628 files / 32 partially analyzed); Gitleaks
+8.30.1 history 311 commits (23.37 MB) + worktree (20.23 MB) 0 leaks; Trivy 0.77.0 app
+lockfile 46 HIGH/CRITICAL (42H/4C, baseline-identical), functions 0; `UpdatePolicyTest` 27/27
+after signing. `artifact-v84` published as an immutable prerelease (`app-release.apk`,
+53,465,701 B); `policy-000054` published as latest with `update-manifest.json` (1,354 B,
+SHA-256 `1bf9eb05259cc1085936844836a4760cba14d84fb4630b04c72337a1a5c2d10d`, payload
+`policySequence` 54, cohort salt `bc398c5fabd299440c8c4b9a56bb27e4`, rollout 100) plus the
+four `dataset-*.json` assets re-attached from policy-000053 (sequence-4 envelopes:
+`dataset-root.json` 2,187 B `fd6ae602…`; `dataset-timestamp.json` 555 B `140a9601…`;
+`dataset-snapshot.json` 551 B `eea5fb88…`; `dataset-targets.json` 1,115 B `9fe81dde…`).
+Verified anonymously: `/releases/latest` redirects to `policy-000054`; the live manifest
+hashes to `1bf9eb05…d10d` and decodes to sequence 54, OFFER 84/1.1.82 at rollout 100 with
+the signed notes; the anonymous APK download is 53,465,701 bytes with SHA-256 `e704161b…db06`;
+all four dataset assets match byte-for-byte. **X6532 physical leg PASSED (2026-12-22,
+wireless adb `192.168.0.106:5555`):** `install -r` of the built release APK — `versionCode 84
+/ versionName 1.1.82`, `lastUpdateTime` 2026-12-22 14:36:47, `firstInstallTime` 2026-11-15
+17:13:06 preserved; installed `base.apk` SHA-256 `e704161b…db06` equals the published
+artifact byte-for-byte; process pid 24806 alive; crash buffer empty; with
+`private_dns_mode=hostname` (`one.one.one.one`) the Category blocking card showed the new fix
+copy and an "Open settings" button (content-desc "Open settings, Private DNS") and tapping
+it landed on `com.android.settings/.Settings$ConnectedDeviceDashboardActivity` ("More
+Connections") with the Private DNS row visible (value `one.one.one.one`; the row opens the
+"Select Private DNS Mode" dialog); switching to `opportunistic` logged `MARKER: vpn-state
+ACTIVE` 14:38:26.686, the card/row read "On for plain DNS only" with no fix copy or button,
+and mapping kept working (duckduckgo.com → safe.duckduckgo.com, www.yandex.com →
+familysearch.yandex.ru, www.google.com → forcesafesearch.google.com); restoring `off` kept
+ACTIVE and mapping; rotation guard `accelerometer_rotation=0 user_rotation=0`; phone left
+with `private_dns_mode=off`.
 
 **Publication record, 2026-12-22 (v83/1.1.81).** Carries ADR #346 (YouTube Strict switch,
 owner directive 2026-12-21: per-provider default-on toggle inside the Adult opt-in; off
@@ -1908,6 +1955,29 @@ v31, live channel, 2026-11-13):**
   (Install source) rather than the version. Watch item: CVE-2026-58836 (fixed 2026-11-01
   SPL) and the Android 15/16 Enhanced Confirmation Mode path — `PACKAGE_SOURCE_OTHER` stays.
   BLOCKED: no device-side re-proof on Arsene's/Alpha's handsets (not in hand).
+- **Alpha in-app installer abort trace (2026-12-22 — investigation concluded; no app-side
+  defect; the fast-abort cause is not determinable from the evidence held).** Sources: his
+  support reports (12-18, 12-19, 12-21), the ledger rows they contain, the app's installer
+  code, and stock AOSP `PackageManager` status producers. Evidence: (a) the app cannot abort
+  a session — `cancelAttempt()` is called only from the user Cancel tap, the abandon-in-finally
+  path runs only when `!committed` (`UpdateInstaller.kt`), and after `install_committed` the
+  app makes no network call; (b) stock AOSP cannot auto-abort in 0.27–0.35 s — status 3
+  (`STATUS_FAILURE_ABORTED`) producers are `INSTALL_FAILED_VERIFICATION_FAILURE` /
+  `VERIFICATION_TIMEOUT` / `ABORTED`, verification timeout defaults are ≥ 10 s and default
+  ALLOW, and the commit proves `canRequestPackageInstalls()` true; (c) the 12-14 and 12-18
+  attempts ended `inst=3` 0.22–0.35 s after commit, while 12-15 08:01 (33.4 s) was followed
+  by a success at 08:09:10 (40.2 s); (d) `EXTRA_STATUS_MESSAGE` capture shipped in
+  v74/1.1.72 (commit 4544d92) — the 12-18 23:54:48 `install_status (seq:48_ver:76_3)` row
+  carries no message, but the build that wrote it is unproven (the offer was v76, so the
+  writing build was < 76; pre-v74 builds have no capture), so absence of a message does not
+  prove the system sent none; (e) 12-18 23:55:14 `install_status (seq:48_ver:76_-1)` =
+  `STATUS_PENDING_USER_ACTION` — the system prompt appeared on that retry, no success row
+  followed; (f) 12-21 21:42:30 `install_committed (seq:52_ver:81)` → 21:43:23 `inst=0`
+  `INSTALL_SUCCEEDED: Session installed` (53 s, no prompt row, matching the X6532's own
+  in-app successes at 51 s / 58 s) — the same code path installs on this phone. The 12-19
+  09:51 report header read 1.1.74 (76) from an owner-sent file link (manual install), not
+  the in-app updater. Verdict: no app-side installer defect; the fast aborts remain
+  system-side, cause unknown with the evidence held — no root cause is claimed.
 
 **BLOCKED (owner-gated or hardware):**
 

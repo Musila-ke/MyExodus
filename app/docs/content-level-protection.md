@@ -118,7 +118,10 @@ manifest is wired for UDP/53 only (TCP/53 still relays byte-for-byte, no DNS
 parse → no `DNS_TCP53_UNSUPPORTED` ledger row yet); Private DNS strict detection reads
 `Settings.Global.private_dns_mode` in the existing health path, not the upstream-network
 `LinkProperties` predicate described in FR-04 (the state vocabulary exists in
-`ProtectionCapabilityState` only).
+`ProtectionCapabilityState` only). Strict means `private_dns_mode=hostname` only (ADR #348,
+v84+): `EngineHealth.strictPrivateDns` treats opportunistic ("Automatic") as non-strict —
+device-proven on the X6532 that opportunistic left the sinkhole mapping working — matching
+`ProtectionCapabilityState.privateDnsState()` (`OFF`/`AUTOMATIC`/`STRICT`).
 
 ## Attempt-count reporting contract (owner mandate 2026-12-18)
 

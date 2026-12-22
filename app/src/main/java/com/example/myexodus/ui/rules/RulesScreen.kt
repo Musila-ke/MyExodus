@@ -77,6 +77,7 @@ import com.example.myexodus.domainusage.DomainUsageEngine
 import com.example.myexodus.domainusage.EngineMode
 import com.example.myexodus.domainusage.EngineStatus
 import com.example.myexodus.domainusage.PublicSuffixList
+import com.example.myexodus.settings.openPrivateDnsSettings
 import com.example.myexodus.ui.APP_MARK_SIZE
 import com.example.myexodus.ui.AppMark
 import com.example.myexodus.ui.BackRow
@@ -275,6 +276,14 @@ fun RulesScreen(
             stringResource(R.string.domain_usage_banner_unavailable)
         }
     }
+    // The Private DNS banner is the one engine status the user can act on directly; the chain
+    // opens the closest system screen for it (ProtectionChecks tries OEM paths in order).
+    val engineBannerAction: (() -> Unit)? =
+        if ((engineStatus as? EngineStatus.Degraded)?.reason == EngineStatus.Reason.PRIVATE_DNS) {
+            { openPrivateDnsSettings(context) }
+        } else {
+            null
+        }
 
     // #26 (activation): does anything live need the tunnel, and is it up? The tunnel serves
     // every website rule — block-only ("Always on") as much as daily-limited.
@@ -466,6 +475,7 @@ fun RulesScreen(
                     domainUsageEngine = domainUsageEngine,
                     usageByPackage = usageByPackage,
                     engineBannerMessage = engineBannerMessage.takeIf { hasLimitedSite },
+                    engineBannerAction = engineBannerAction,
                     engineOffMessage = engineOffMessage,
                     onEnableEngine = enableWebsiteEngine,
                     errorMessage = errorMessage,
@@ -769,6 +779,8 @@ private fun RulesList(
     /** Today's accounted usage per package, stale anchors already dropped. */
     usageByPackage: Map<String, Long>,
     engineBannerMessage: String?,
+    /** Fix-it for the Private DNS banner (opens the system Private DNS screen). */
+    engineBannerAction: (() -> Unit)?,
     /** #26: non-null when live website rules exist but the tunnel can't serve them (consent
      *  missing, or the last establish failed) — the row that walks back to the system
      *  dialog / retry. */
@@ -837,7 +849,16 @@ private fun RulesList(
         engineBannerMessage?.let { message ->
             // S9.4: a live status claim, so it has no dismiss — it leaves when its cause does.
             item(key = "engine-status") {
-                ErrorBanner(message = message, onDismiss = null)
+                ErrorBanner(
+                    message = message,
+                    onDismiss = null,
+                    actionLabel = if (engineBannerAction != null) {
+                        stringResource(R.string.private_dns_open_settings)
+                    } else {
+                        null
+                    },
+                    onAction = engineBannerAction,
+                )
             }
         }
         engineOffMessage?.let { body ->

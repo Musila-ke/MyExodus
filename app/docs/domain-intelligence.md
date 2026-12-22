@@ -371,6 +371,28 @@ unregistered in `onDestroy`, re-runs `detectPrivateDns()` + `evaluateHealth()` +
 `domainIntel.requestRebuild()`. Proven live on the device in both directions with no app or
 tunnel restart.
 
+**Strict means a hostname only (ADR #348, 2026-12-22; v84+):** the engine-health
+`PRIVATE_DNS_ACTIVE` signal (`DnsSinkholeVpnService.evaluateHealth`, `EngineHealth.strictPrivateDns`)
+treats opportunistic ("Automatic") as non-strict, matching FR-04/D-34/§8.8 and the device
+probe on the X6532: opportunistic left the sinkhole mapping working, only a hostname specifier
+bypassed it. Before this, a user on Automatic was told "Limited" and the partner saw DEGRADED
+while category filtering was in fact active.
+
+**User-facing remedy (ADR #348, v84+):** when `DEGRADED_PRIVATE_DNS` is active the Category
+blocking status card shows written instructions (Private DNS is set to a hostname, where to
+find it, choose Off or Automatic) plus an "Open settings" button; the Rules engine banner
+shows the same wording with the same button. The button opens the closest system screen via
+`ProtectionChecks.privateDnsSettingsIntents()` — OEM-private-dns component, then
+`ACTION_AIRPLANE_MODE_SETTINGS`, then `ACTION_WIRELESS_SETTINGS`, then `ACTION_SETTINGS` —
+because Android exposes no public Private DNS settings action and the screen's location
+varies per OEM. Stock AOSP 14 resolves both actions to Settings$NetworkDashboardActivity
+(Network & internet, which holds Private DNS); on the X6532 (XOS) there is no Private DNS
+activity at all — the mode dialog opens inside More Connections
+(Settings$ConnectedDeviceDashboardActivity), which `ACTION_AIRPLANE_MODE_SETTINGS` resolves
+to, while `ACTION_WIRELESS_SETTINGS` lands on a NetworkDashboardActivity with no Private DNS
+row. The instruction copy names Network & internet, Connections, or More Connections (plus
+Settings search). The app never writes the setting.
+
 ## Performance (plan §11 budgets) — measured on the reference physical device
 
 Budget: warm P95 ≤ 10 ms, P99 ≤ 50 ms, cold first query < 200 ms (lowest-memory physical

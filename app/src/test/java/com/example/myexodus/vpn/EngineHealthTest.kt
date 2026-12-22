@@ -1,6 +1,8 @@
 package com.example.myexodus.vpn
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineHealthTest {
@@ -64,5 +66,17 @@ class EngineHealthTest {
         val (state, reason) = EngineHealth.decide(tunUp = true, dnsLoopsAlive = true, policyLoaded = false, upstreamHealthy = true, privateDnsActive = true)
         assertEquals(VpnEngineState.DEGRADED, state)
         assertEquals(EngineHealth.FAILED_POLICY_LOAD, reason)
+    }
+
+    @Test
+    fun strictPrivateDns_onlyHostnameModeIsStrict() {
+        // ADR #348, device-proven X6532 2026-12-22: opportunistic ("Automatic") falls back to
+        // plain UDP/53 through the tunnel and keeps filtering; only a hostname bypasses.
+        assertTrue(EngineHealth.strictPrivateDns("hostname"))
+        assertFalse(EngineHealth.strictPrivateDns("opportunistic"))
+        assertFalse(EngineHealth.strictPrivateDns("off"))
+        assertFalse(EngineHealth.strictPrivateDns("unknown"))
+        assertFalse(EngineHealth.strictPrivateDns("unsupported(<28)"))
+        assertFalse(EngineHealth.strictPrivateDns(null))
     }
 }

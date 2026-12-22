@@ -193,6 +193,31 @@ fun notificationSettingsIntent(context: Context): Intent =
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
 
 /**
+ * Private DNS has no public Settings action and sits on a different screen per OEM (checked
+ * 2026-12-22: compileSdk 37 stubs, AOSP 14 Settings manifest, X6532 device). On stock AOSP
+ * both AIRPLANE_MODE_SETTINGS and WIRELESS_SETTINGS resolve to Settings$NetworkDashboardActivity
+ * (Network & internet, where Private DNS lives). On XOS (X6532) AIRPLANE_MODE_SETTINGS resolves
+ * to Settings$ConnectedDeviceDashboardActivity (More Connections — holds the Private DNS row),
+ * while WIRELESS_SETTINGS resolves to a NetworkDashboardActivity with no Private DNS row.
+ * Chain: MIUI-family explicit component, then those two actions, then the Settings root.
+ * Never writes the setting — §8.8 makes that the user's choice.
+ */
+fun privateDnsSettingsIntents(): List<Intent> = listOf(
+    Intent().setComponent(
+        ComponentName("com.android.settings", "com.android.settings.network.PrivateDnsSettingsActivity"),
+    ),
+    Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS),
+    Intent(Settings.ACTION_WIRELESS_SETTINGS),
+    Intent(Settings.ACTION_SETTINGS),
+)
+
+fun openPrivateDnsSettings(context: Context) {
+    for (intent in privateDnsSettingsIntents()) {
+        if (runCatching { context.startExpectedExternal(intent, "settings") }.isSuccess) return
+    }
+}
+
+/**
  * Plan §5.20: a device with no BIOMETRIC_STRONG-class authenticator cannot approve or unpair —
  * the one honest fix is enrolling one, so the explicit message routes here. API 30+ has the
  * dedicated enroll screen; below it, and on OEM builds that skip the enroll screen, the

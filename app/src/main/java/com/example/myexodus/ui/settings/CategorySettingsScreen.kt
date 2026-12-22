@@ -2,9 +2,11 @@ package com.example.myexodus.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.myexodus.R
 import com.example.myexodus.domainintel.CategoryTaxonomy
 import com.example.myexodus.domainintel.DomainIntelStatus
+import com.example.myexodus.settings.openPrivateDnsSettings
 import com.example.myexodus.ui.BackRow
 
 /**
@@ -51,6 +55,7 @@ internal fun CategorySettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var confirmEnable by remember { mutableStateOf<DomainIntelViewModel.CategoryUi?>(null) }
     var confirmShare by remember { mutableStateOf<DomainIntelViewModel.CategoryUi?>(null) }
 
@@ -88,6 +93,22 @@ internal fun CategorySettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (status == DomainIntelStatus.DEGRADED_PRIVATE_DNS) {
+                        Text(
+                            stringResource(R.string.categories_private_dns_fix),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = { openPrivateDnsSettings(context) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = "Open settings, Private DNS" },
+                            contentPadding = PaddingValues(horizontal = 0.dp),
+                        ) {
+                            Text(stringResource(R.string.private_dns_open_settings))
+                        }
+                    }
                 }
             }
 

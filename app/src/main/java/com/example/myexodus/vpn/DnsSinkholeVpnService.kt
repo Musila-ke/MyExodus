@@ -412,7 +412,7 @@ class DnsSinkholeVpnService : VpnService() {
     /** Plan §8.4: never conflate "TUN up" with "filtering functioning". */
     private fun evaluateHealth() {
         if (!running) return
-        val privateDnsActive = privateDnsMode.isNotEmpty() && privateDnsMode != "off" && privateDnsMode != "unknown"
+        val privateDnsActive = EngineHealth.strictPrivateDns(privateDnsMode)
         // A dead v4 upstream is always a real outage; a dead v6 upstream only when the
         // underlying network actually has a v6 path (v4-only networks never expect v6 DNS).
         val upstreamHealthy = !upstreamDown4 && !(upstreamDown6 && networkDns().v6Available)

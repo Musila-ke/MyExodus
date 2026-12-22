@@ -609,6 +609,7 @@
     </plurals>
     <string name="settings_action_fix">Fix</string>
     <string name="settings_action_open">Open</string>
+    <string name="private_dns_open_settings">Open settings</string>
     <string name="settings_accessibility_title">Accessibility service</string>
     <string name="settings_accessibility_ok">On: MyExodus sees when a blocked app opens</string>
     <string name="settings_accessibility_off">Off: blocked apps open normally</string>
@@ -2230,6 +2231,7 @@
     <string name="categories_status_error">Not working right now</string>
     <string name="categories_coverage">Checks only plain DNS lookups (UDP port 53). Sites reached through Private DNS or a browser\'s own secure DNS can bypass it. TCP DNS is not changed.</string>
     <string name="categories_dataset_line">Site list version %1$d</string>
+    <string name="categories_private_dns_fix">Private DNS is set to a hostname, so lookups go to that resolver and category blocks are skipped. In system settings open Private DNS (usually under Network &amp; internet, Connections, or More Connections; or search Settings) and choose Off or Automatic.</string>
     <string name="categories_dataset_missing">No site list installed yet</string>
     <string name="categories_suggested_by">Suggested by your blocks: %1$s</string>
     <plurals name="categories_suggested_more">
