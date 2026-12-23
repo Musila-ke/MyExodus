@@ -6938,8 +6938,13 @@ resolver still costs up to two attempts before the public fallbacks. `PartnerMes
 `ProtectionUpdate` glue branch has no unit test (same as the other wake rows — parser and
 notification builder are tested); a wake arriving on a partner's phone was proven only in the
 functions emulator, not on a second physical handset (single-device constraint — field-validate
-on update). The hub-card device proof covers rendering from a live accepted heartbeat; the
-STOPPED/DEGRADED display variants were covered by unit tests only.
+on update). **Revised 2026-12-23 (field-validated):** the first live DEGRADED wake in real use
+reached Arsene's handset — `categoryNotifyOutbox/c97b1e47-03b9-4825-8990-fd92542760dc`, kind
+protection, state DEGRADED, subject Arsene (`aE9Ai…`), partner the owner (`WRtLq…`), status
+SENT, attempts 1, createdAtMs 1798018478649 = 2026-12-23 09:34:38.649Z; owner-reported
+notification on the phone (FCM read receipts are not observable). The hub-card device proof
+covers rendering from a live accepted heartbeat; the STOPPED/DEGRADED display variants were
+covered by unit tests only.
 
 ## #351 — Dataset Tenant-Root Guard: Drop Bare Shared-Platform Roots, Keep Tenant Rows (nextmeeting.org false positive, 2026-12-23)
 
