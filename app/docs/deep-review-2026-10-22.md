@@ -2,6 +2,8 @@
 
 > **Closeout note 2026-11-05:** test-only tooling named in this ledger (`PairingTestActivity`, `PairingTestEntryPoint`, `PairingHarnessIsolationTest`, the Partner test-alert control, `DomainUsageDebugSection`, zxing) was removed in the final cleanup pass. Rows below describe the audited state at their own dates; see the ADR closeout note for the current state.
 
+> **Reconciliation note 2026-12-23:** the two-device runbook legs were reconciled against recorded live evidence on the owner's request — `app/docs/blocked-two-device-runbook.md` ("Reconciliation 2026-12-23") is the dated record. Legs 1, 2, 3 and 5 are CHECKED (real ceremonies, real FCM delivery, live SOS, bilateral unpair); legs 4 (adversarial pairing on real devices) and 6 (two-device stress) stay WAITING on a second physical phone. The BLOCKED rows below stand as the 2026-10-22 state.
+
 Owner mandate (2026-10-22): a deep, deep, deep and thorough code review and trainer, with
 memory and docs brought fully up to date, followed by a double check — and stress testing is
 part of it. Work is tracked as tasks #37–#47. This file is the persistent ledger the audit

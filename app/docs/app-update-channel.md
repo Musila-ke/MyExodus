@@ -39,10 +39,73 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-22):** `policy-000056` (sequence 56, OFFER 86/1.1.84, rollout 100,
-sequence-4 dataset metadata) is latest, `artifact-v86` is the matching APK; publisher state
-`{highestPolicySequence: 56, highestVersionCode: 86}`. Dated publication records appear inline
-below and in `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+**Current head (2026-12-23):** `policy-000059` (sequence 59, OFFER 87/1.1.85, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v87` is the matching APK; publisher state
+`{highestPolicySequence: 59, highestVersionCode: 87}`. `policy-000058` is burned (wrong
+asset name, see the v87 record). Dated publication records appear inline below and in
+`app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-23 (v87/1.1.85).** Carries ADR #352 (rule-change rows carry
+the sender's ms instant inside the wire minute — Rules & blocks ordering) and ADR #353
+(persistent walls stay over non-displacing protected surfaces — the notification shade no
+longer dismisses the card; `wall_kept_protected` ledger row). No server deploy needed
+(partner-ingest already copies `deviceOccurredAtMs`). Release notes "v87 (1.1.85): The block
+card now stays up when you pull down the notification shade — a blocked app or site can no
+longer be dismissed that way; it still yields to calls and the lock screen. In Rules &
+blocks, rule changes from your partner now appear in the order they actually happened, even
+when several arrive together. No action needed." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 87 / versionName
+1.1.85, APK 53,500,909 bytes, SHA-256
+`2103009b2371b291bdb5ca3c9fad6c7756940352d6a09be167277bce55519128`, signed by the release
+identity (certificate SHA-256 `8f881880…854b`). Gates before publish: full JVM suite
+BUILD SUCCESSFUL (17m 31s, exit 0, 0 failures); `:app:lintDebug` alone "No issues found.";
+Opengrep 7 rules / 636 files / 0 findings (32 partially analyzed); Gitleaks 0 leaks (tree
+20.58 MB, history 23.63 MB); Trivy app lockfile 46 HIGH/CRITICAL (42H/4C, baseline-identical),
+functions 0; `UpdatePolicyTest` 27/27 after signing. `artifact-v87` published as an immutable
+prerelease (`app-release.apk`, 53,500,909 B); `policy-000059` published as latest with
+`update-manifest.json` (1,350 B, SHA-256
+`0321243a58e6ab4c7149a0a6b676f2b41c02ca0b006ac35a265e845a5abfe96d`, payload `policySequence`
+59, cohort salt `cbdf9d2110bed9c136fb6b091ad13cfd`, rollout 100) plus the four
+`dataset-*.json` assets re-attached from policy-000057 (sequence-5 envelopes:
+`dataset-root.json` 2,187 B `fd6ae602…`; `dataset-timestamp.json` 555 B `aead84ca…`;
+`dataset-snapshot.json` 551 B `abe622c0…`; `dataset-targets.json` 1,115 B `c7253a3b…`).
+**Burned policy-000058:** its manifest asset uploaded as `update-manifest-v87.json` (gh
+uses the local file basename) — the client reads only `update-manifest.json`; the release
+is immutable, so it was superseded by policy-000059 (same text, same class as
+policy-000023). Verified anonymously: `/releases/latest` redirects to `policy-000059`; the
+live manifest hashes to `0321243a…e96d` and decodes to sequence 59, OFFER 87/1.1.85 at
+rollout 100 with the signed notes; `sign-metadata.mjs check` on the live downloads reports
+sequence 5, versions {root 1, timestamp 5, snapshot 5, targets 5}; the anonymous
+`artifact-v87` download is 53,500,909 bytes with SHA-256 `2103009b…9128`. **X6532 physical
+leg PASSED (2026-12-23, wireless adb `192.168.0.106:5555`):** `install -r` of the built
+release APK (versionCode 87 / versionName 1.1.85; upgrade dialog "MyExodus is now on version
+1.1.85"), card raised on `4hu31v.com` in Chrome, `cmd statusbar expand-notifications` (focus
+NotificationShade) kept the wall, ledger `blocking: wall_kept_protected` at 15:14:37, shade
+collapse left the card standing, Home→return re-raised it, Back exited Chrome to the
+launcher; `scripts/rotation-guard.sh` clean. See
+`device-evidence-2026-12-23-block-card-shade-fix.md`.
+
+**Publication record, 2026-12-23 (dataset sequence 5, policy-000057).** Release `dataset-v5`
+published as an immutable prerelease with `domain_dataset_5.db.gz` (14,154,844 bytes,
+SHA-256 `afa74f160cbe23256d12939dbaa6ead9e1746eab4470d4a9badead1bb23f2b61`; uncompressed DB
+35,999,744 bytes, SHA-256 `df62be5c9bb7700068bf0b1d01efd807e99d5fd22cbb58da07978c866a579abf`,
+673,690 rows, minimumAppVersionCode 61, expiresAtUtc 1800614200942 = 2027-01-22; kill switch
+clear; `validationGate` NOT_RUN). Same input as sequence 4 (`sources.json`, generated
+2026-12-21) recompiled with the tenant-root guard (ADR #351): 5 bare shared-platform roots
+dropped — `com.ahcdn`, `com.xnxx-cdn`, `net.b-cdn`, `org.zproxy`, `us.adtech` — tenant rows
+kept; fixes the false-positive block of sites CNAMEd into BunnyCDN (`*.b-cdn.net`, e.g.
+`motivating-amazing.nextmeeting.org`). `policy-000057` published as latest re-offering
+`artifact-v86` at rollout 100 (no new app build; payload `policySequence` 57, cohort salt
+`33b3e122ab049b51b96d1da605e21401`; `update-manifest.json` 1,462 B SHA-256
+`f303741e56617a7e33db3248a80d4bd351e2e61fed5ea587f8b6ac7a7c0b4418`) with the sequence-5
+metadata assets (`dataset-root.json` 2,187 B `fd6ae602…` unchanged; `dataset-timestamp.json`
+555 B `aead84ca…`; `dataset-snapshot.json` 551 B `abe622c0…`; `dataset-targets.json` 1,115 B
+`c7253a3b…`). Verified anonymously after publication: `/releases/latest` redirects to
+`policy-000057`; the live manifest decodes to sequence 57, OFFER 86/1.1.84 at rollout 100;
+`sign-metadata.mjs check` on the live downloads reports sequence 5, versions {root 1,
+timestamp 5, snapshot 5, targets 5}; the `dataset-v5` asset size and SHA-256 match targets.
+X6532 device activation of sequence 5 is pending the next 24 h check slot (device carried
+sequence 4 at publication).
 
 **Publication record, 2026-12-22 (v86/1.1.84).** Carries ADR #350 (Arsene investigation:
 protection-state partner wake on STOPPED transition and a debounced one-shot DEGRADED after a

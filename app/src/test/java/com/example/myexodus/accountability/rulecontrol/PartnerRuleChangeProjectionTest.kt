@@ -105,6 +105,29 @@ class PartnerRuleChangeProjectionTest {
         )
     }
 
+    /** Owner report 2026-12-23: the sender's ms instant rides the mailbox document and is
+     *  stored so Rules & blocks can order a rule row against a same-minute attempt; a sender
+     *  that stamped another minute (the pre-fix staging pass) is dropped, not trusted. */
+    @Test
+    fun deliveredDocument_storesTheSendersMsInstant_inTheWireMinuteOnly() = runBlocking {
+        db.enrollmentDao().upsert(enrollment())
+        val instant = MINUTE * 60_000L + 12_345L
+        projection().onDelivered(
+            document(eventId = UUID.randomUUID().toString()).copy(deviceOccurredAtMs = instant),
+            payload(RuleChange.ENABLED),
+        )
+        assertEquals(instant, rows("pair-1").single().occurredAtMs)
+
+        projection().onDelivered(
+            document(eventId = UUID.randomUUID().toString())
+                .copy(deviceOccurredAtMs = (MINUTE + 2) * 60_000L),
+            payload(RuleChange.DISABLED),
+        )
+        assertNull(
+            rows("pair-1").first { it.ruleChange == RuleChange.DISABLED.wire }.occurredAtMs,
+        )
+    }
+
     /** OPD #48: an enriched body keeps its schedule snapshots on the feed row, so the
      *  partner surfaces can describe the rule and its before→after. */
     @Test

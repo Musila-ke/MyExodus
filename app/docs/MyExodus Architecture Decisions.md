@@ -6940,3 +6940,150 @@ notification builder are tested); a wake arriving on a partner's phone was prove
 functions emulator, not on a second physical handset (single-device constraint — field-validate
 on update). The hub-card device proof covers rendering from a live accepted heartbeat; the
 STOPPED/DEGRADED display variants were covered by unit tests only.
+
+## #351 — Dataset Tenant-Root Guard: Drop Bare Shared-Platform Roots, Keep Tenant Rows (nextmeeting.org false positive, 2026-12-23)
+
+**Status.** PUBLISHED 2026-12-23 as dataset sequence 5 (`dataset-v5` prerelease,
+`domain_dataset_5.db.gz`, 14,154,844 B; `policy-000057` latest, sequence 57, re-offering
+`artifact-v86`). Live metadata verified anonymously (`sign-metadata.mjs check` ok, versions
+{root 1, timestamp 5, snapshot 5, targets 5}). X6532 activation pending the 24 h check slot.
+
+**Context.** The owner visited `motivating-amazing.nextmeeting.org` (Next Meeting SA — a
+recovery-meetings site) and the category wall blocked it as adult content. Root cause
+(evidence, not inference): the dataset (sequences 2–4) listed Bon-Appetit's bare root
+`b-cdn.net` as adult; the host CNAMEs into BunnyCDN (`excellent-marvelous.b-cdn.net`), and
+`DnsCategoryFilter.inspect` follows the CNAME chain and classifies every chain target by
+reversed-suffix candidates — `net.b-cdn` matched → every site on BunnyCDN was blocked as
+adult. This is the same class as the earlier Jumia ad-tech case: a feed lists a shared
+platform's registrable root. `b-cdn.net` was absent from the shared-hosting and
+third-party lists and from the PSL.
+
+**Decision.** A tenant-root guard in `tools/domain-dataset/compile.mjs`: after per-source
+filtering and de-duplication, drop ONLY the bare registrable-root row (reversed 2-label key)
+whose compiled set enumerates ≥50 host rows under it, OR ≥10 host rows spanning ≥2
+categories. Tenant host rows stay blocked. Report gains `tenantRootExcluded` and
+`tenantRoots`. Self-check `tools/domain-dataset/verify-tenant-root-guard.mjs` (synthetic
+compile: 50-host root dropped, 10-host 2-category root dropped, 10-host single-category and
+28-sub brand roots kept, tenant hosts present, `PASS: tenant-root guard`).
+Sequence 5 = sequence 4 input (`sources.json` generated 2026-12-21) recompiled with the
+guard: 5 rows dropped — `com.ahcdn`, `com.xnxx-cdn`, `net.b-cdn`, `org.zproxy`,
+`us.adtech`; 673,690 rows (was 673,695), adult 508,204, all other counts unchanged.
+Compiled DB verified: `net.b-cdn` absent, its 177 tenant rows present, all nextmeeting.org
+domain candidates absent (the CNAME chain now yields no category).
+
+**Rejected.** (a) Adding `b-cdn.net` to `shared_hosting_roots.txt` — a name list; the guard
+is evidence-based and covers the next shared platform automatically (it caught ahcdn,
+zproxy, xnxx-cdn, adtech in the same pass); (b) dropping tenant rows under shared roots —
+explicitly listed tenant hosts remain blocked; the bare root was the lie; (c) a per-domain
+allowlist for nextmeeting.org — the site is simply absent from the feeds; no list entry
+needed; (d) a manual audit of the feed — infeasible at 673k rows and the §8.4 held-out
+corpus still does not exist (`validationGate` NOT_RUN).
+
+**Verified.** Self-checks `verify-tenant-root-guard.mjs` PASS and `verify-vectors.mjs` PASS
+(38 golden vectors + candidate order); seq-5 DB queried (net.b-cdn root 0 / tenants 177;
+com.ahcdn 0 / 1086; org.zproxy 0 / 237; nextmeeting 0 rows; row count 673,690);
+`sign-metadata.mjs publish` + live `check` ok; live `/releases/latest` → `policy-000057`,
+manifest seq 57 OFFER 86/1.1.84 rollout 100, metadata versions 5; `dataset-v5` asset
+matches targets.
+
+**Honest limits.** The guard reads only what the compiled feeds enumerate: a shared platform
+listed solely as a bare root with no tenant rows still passes (the shared-hosting list stays
+the first line for known platforms), and a tenant row that is itself a wrongly-listed
+platform host is not addressed. The next-meeting device leg (site loads unblocked on the
+X6532 after sequence 5 activates) is pending the 24 h dataset check slot.
+
+## #352 — Rule-Change Rows Carry the Sender's Millisecond Instant Inside the Wire Minute (Rules & blocks ordering, owner report 2026-12-23)
+
+**Status.** PUBLISHED v87/1.1.85 (policy-000059, seq 59). X6532 installed, DB migrated
+v37→v38 over the live install. Live partner-event ordering device leg not run (needs a
+partner rule-change event); covered by JVM tests.
+
+**Context.** Owner report ("order of items in rules and blocks page rule turned on rule
+turned off rule blocked??"): rule-change rows and attempts on the Rules & blocks page
+sometimes rendered in the wrong order. Rule-change wire payloads carry only a minute
+(`occurredAtMinute`); attempts and activity rows carry ms instants. A same-minute rule
+change vs attempt therefore compared `minute * 60_000` against a ms instant (an attempt at
+15:00:59.900 sorted over a rule change at 15:00:10.000), and same-minute rule changes tied
+(the 2026-12-09 fix broke ties by arrival order only).
+
+**Decision.** The producer passes the journal row's write instant as the event's
+`occurredAtMs` (`PartnerEventProducer` → `PartnerEventRecorder.record(occurredAtMs =
+row.createdAtMs)`); the wire's existing `deviceOccurredAtMs` carries it (partner-ingest
+already copies it into the mailbox document — no server change). `PartnerRuleChangeProjection`
+stores it as `PartnerRuleChange.occurredAtMs` ONLY when
+`floorDiv(deviceOccurredAtMs, 60_000) == occurredAtMinute`: a pre-fix sender stamped the
+staging pass (not the change) and lands outside the wire minute, so the value is dropped,
+not trusted. Readers (`PartnerDashboardSource` sort + `lastAlertMs`,
+`PartnerPresentation.ruleChangeAlert`) use `occurredAtMs ?: occurredAtMinute * 60_000`;
+arrival order still breaks ties. Schema v37→38: nullable `occurred_at_ms INTEGER`;
+`MIGRATION_37_38` is ADD COLUMN, reverse `MIGRATION_38_37` recreates the table (API 26
+SQLite has no DROP COLUMN).
+
+**Rejected.** (a) Trusting `deviceOccurredAtMs` unconditionally — a pre-fix or skewed
+sender could reorder arbitrarily; the wire-minute containment check costs one line and
+demotes old senders to the minute fallback; (b) sorting by `receivedAtMs` — arrival is a
+batch property (uploads come in bursts), not event time — the original defect; (c) adding a
+server-side ms field — `deviceOccurredAtMs` was already on the wire and in the mailbox
+document.
+
+**Verified.**
+`PartnerEventProducerTest.ruleRow_transportsTheJournalCreatedAtMs_asDeviceOccurredAt`;
+`PartnerRuleChangeProjectionTest.deliveredDocument_storesTheSendersMsInstant_inTheWireMinuteOnly`;
+`AppRulesStoreMigrationTest.migration37to38AndBack_addsRuleOccurredMs_andKeepsEveryRow`;
+`PartnerDashboardSourceTest.ruleChangeAndAttempt_inTheSameMinute_orderByTheStoredMsInstant`;
+`PartnerPresentationTest.ruleChange_rowsUseTheStoredOccurredMs_whenPresent`; full JVM suite
+BUILD SUCCESSFUL (17m 31s, 0 failures); `:app:lintDebug` alone "No issues found."; v87
+release installed on the X6532 (`install -r`, app opened, the v86 database migrated in place,
+support report entries written after the upgrade).
+
+**Honest limits.** Existing mailbox rows and pre-fix senders keep minute precision (fallback
+path, by design); a sender clock within the wire minute is trusted for ordering.
+
+## #353 — Persistent Walls Stay Over Non-Displacing Protected Surfaces; Only Real Emergency Surfaces Displace Them (block-card shade bypass, owner report 2026-12-23)
+
+**Status.** PUBLISHED v87/1.1.85 (policy-000059). X6532 device leg PASSED 2026-12-23
+(screenshots + ledger row, see `device-evidence-2026-12-23-block-card-shade-fix.md`).
+
+**Context.** Owner report: "All I had to do was bring down my notification tray… Then the
+rule page just disappeared." Root cause (device-caught): the blocker's protected-surface
+branch called `overlay.hide` for ANY `isProtected` window. XOS reports the notification
+shade as a `TYPE_SYSTEM` window of `com.android.systemui` — protected, but not an
+emergency. Pulling the shade hid the persistent wall; after collapse the blocked page sat
+uncovered and the card never returned without a fresh DNS query. `TYPE_SYSTEM` had been
+treated as displacing since the emergency-exclusion fail-open design.
+
+**Decision.** Split "protected" from "displacing": `EmergencyExclusionManager.displacesOverlay`
+is true only for live dialer/role-holder packages (fallback dialer list when live sets are
+empty), `TYPE_ACCESSIBILITY_OVERLAY`, or a non-APPLICATION window (API ≥30) whose title
+carries the call-UI markers or "keyguard" — a bare `TYPE_SYSTEM` window (shade, status bar)
+is protected but NOT displacing. `isProtectedWindowType = type == TYPE_SYSTEM ||
+displacesOverlayWindowType` (protection unchanged; `isProtected` stays fail-open).
+`BlockerAccessibilityService` gates both protected-surface `overlay.hide` calls behind
+`mayHideOverProtectedSurface`: a displacing surface always hides; a non-displacing protected
+surface hides only when no persistent wall stands (`OverlayContent.isPersistentWall` =
+DailyLimitBlocked / AppBlocked / CategoryBlocked) — and records `BLOCKING
+wall_kept_protected` in the ledger once per wall. `OverlayController.dismissWall` /
+`debugClickDismiss` reuse the same predicate. Screen-off still hides via the screen-off
+receiver; Back/Home leaving the page/app behave as before (page-scoped card re-raises on
+return).
+
+**Rejected.** (a) Excluding `com.android.systemui` by package name — OEM-specific; other
+OEMs report shade/status differently; the displacing classification is type/title based;
+(b) keeping `TYPE_SYSTEM` displacing and special-casing only the shade title — the same
+false-hide class returns for any other system overlay; (c) not hiding on any protected
+surface — would leave a wall over the dialer/call UI/keyguard (fail-open is non-negotiable).
+
+**Verified.** `EmergencyExclusionManagerTest.notificationShade_doesNotDisplaceOverlays`,
+`emergencySurfaces_displaceOverlays`, `displacesOverlay_fallbackDialersOnlyWhenLiveSourcesEmpty`;
+`BlockerAccessibilityServiceConstructionTest.protectedSurfaceHidesOverlay_keepsEveryPersistentWallForANonDisplacingSurface`;
+full JVM suite BUILD SUCCESSFUL (17m 31s, 0 failures); lint alone "No issues found."; X6532
+device leg: Chrome → `4hu31v.com` raised `CategoryBlocked` (`category card show host=4hu31v.com
+… cats=2`, `shown display=0 gen=3 content=CategoryBlocked`); `cmd statusbar
+expand-notifications` (focus NotificationShade) → no `hidden … content=CategoryBlocked`,
+ledger `blocking: wall_kept_protected` at 15:14:37; shade collapse → card standing;
+Home → return to Chrome → card re-shows; Back → Chrome exits to the launcher (no back
+stack), returning re-raises.
+
+**Honest limits.** The emergency fail-open is unchanged: a call/dialer/keyguard still covers
+a standing wall (deliberate). The diagnostics ledger row uploads through telemetry on the
+regular 6 h batch; the device proof is the on-device support report + screenshots.

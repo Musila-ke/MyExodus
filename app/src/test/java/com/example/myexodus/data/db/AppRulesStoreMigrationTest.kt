@@ -1586,6 +1586,81 @@ class AppRulesStoreMigrationTest {
         context.deleteDatabase("category-site-ledger-test.db")
     }
 
+    /** Owner report 2026-12-23: v38 adds the rule row's sender-ms instant (nullable; older
+     *  and legacy-chain rows fall back to the minute). Additive in both directions. */
+    @Test
+    fun migration37to38AndBack_addsRuleOccurredMs_andKeepsEveryRow() {
+        val scratchPath = context.getDatabasePath("rule-occurred-ms-test.db").absolutePath
+        AndroidSQLiteDriver().open(scratchPath).use { conn ->
+            conn.prepare("CREATE TABLE sentinel_table (id INTEGER NOT NULL, PRIMARY KEY(id))").use { it.step() }
+            conn.prepare("INSERT INTO sentinel_table (id) VALUES (1)").use { it.step() }
+            conn.prepare(
+                "CREATE TABLE partner_rule_change (pair_id TEXT NOT NULL, event_id TEXT NOT NULL, " +
+                    "rule_id TEXT NOT NULL, rule_change TEXT NOT NULL, rule_label TEXT, " +
+                    "rule_target_type TEXT, rule_item_count INTEGER, rule_batch_label TEXT, " +
+                    "rule_schedule TEXT, rule_previous_schedule TEXT, " +
+                    "occurred_at_minute INTEGER NOT NULL, received_at_ms INTEGER NOT NULL, " +
+                    "expires_at_ms INTEGER NOT NULL, PRIMARY KEY(pair_id, event_id))",
+            ).use { it.step() }
+            conn.prepare(
+                "CREATE INDEX index_partner_rule_change_occurred_at_minute " +
+                    "ON partner_rule_change (occurred_at_minute)",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT INTO partner_rule_change (pair_id, event_id, rule_id, rule_change, " +
+                    "occurred_at_minute, received_at_ms, expires_at_ms) " +
+                    "VALUES ('pair-1', 'evt-1', 'rule-1', 'DISABLED', 42, 10, 99)",
+            ).use { it.step() }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_37_38.migrate(conn) }
+
+            assertTrue(
+                "the rule row gains the ms instant",
+                "occurred_at_ms" in columnNames(conn, "partner_rule_change"),
+            )
+            conn.prepare(
+                "SELECT occurred_at_minute, (occurred_at_ms IS NULL) FROM partner_rule_change",
+            ).use { stmt ->
+                assertTrue("the pre-existing row survives", stmt.step())
+                assertEquals(42L, stmt.getLong(0))
+                assertEquals("old row keeps the minute fallback", 1L, stmt.getLong(1))
+                assertFalse(stmt.step())
+            }
+            conn.prepare("UPDATE partner_rule_change SET occurred_at_ms = 2521234").use { it.step() }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_38_37.migrate(conn) }
+
+            assertFalse(
+                "the rollback drops the ms instant",
+                "occurred_at_ms" in columnNames(conn, "partner_rule_change"),
+            )
+            conn.prepare(
+                "SELECT pair_id, event_id, rule_change, occurred_at_minute, received_at_ms " +
+                    "FROM partner_rule_change",
+            ).use { stmt ->
+                assertTrue("rollback keeps the rule row", stmt.step())
+                assertEquals("pair-1", stmt.getText(0))
+                assertEquals("evt-1", stmt.getText(1))
+                assertEquals("DISABLED", stmt.getText(2))
+                assertEquals(42L, stmt.getLong(3))
+                assertEquals(10L, stmt.getLong(4))
+                assertFalse(stmt.step())
+            }
+            conn.prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' " +
+                    "AND name = 'index_partner_rule_change_occurred_at_minute'",
+            ).use { stmt ->
+                assertTrue("the minute index is recreated on rollback", stmt.step())
+            }
+            conn.prepare("SELECT id FROM sentinel_table").use { stmt ->
+                assertTrue("nothing else is touched on either direction", stmt.step())
+                assertEquals(1L, stmt.getLong(0))
+                assertFalse(stmt.step())
+            }
+        }
+        context.deleteDatabase("rule-occurred-ms-test.db")
+    }
+
     private fun columnNames(conn: androidx.sqlite.SQLiteConnection, table: String): List<String> {
         val names = mutableListOf<String>()
         conn.prepare("PRAGMA table_info($table)").use { stmt ->

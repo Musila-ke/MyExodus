@@ -105,6 +105,11 @@ class PartnerEventProducer(
                 sensitivePayload = payload,
                 recipientPairId = row.routePairId,
                 requestedEventId = row.eventId,
+                // Owner report 2026-12-23: the payload carries only the minute; the journal
+                // row's write instant is the change's own ms time, which the recipient needs
+                // to order rule rows against ms-precise attempts (null would stamp the
+                // staging pass instead).
+                occurredAtMs = row.createdAtMs,
             )
         ) {
             is PartnerEventRecorder.RecordResult.Recorded -> PartnerEventTransport.SIGNED

@@ -2534,6 +2534,53 @@ class AppRulesStoreFactory(
             }
         }
 
+        /**
+         * Owner report 2026-12-23: a rule change and a block attempt in the same minute
+         * misordered on Rules & blocks (the rule row's wire minute vs the attempt's ms
+         * instant). Additive nullable column: pre-existing and legacy-chain rows stay NULL
+         * and fall back to the minute.
+         */
+        val MIGRATION_37_38 = object : Migration(37, 38) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "ALTER TABLE `partner_rule_change` ADD COLUMN `occurred_at_ms` INTEGER",
+                ).use { it.step() }
+            }
+        }
+
+        /** Reverse of 37→38; table recreate because API 26 SQLite has no DROP COLUMN. */
+        val MIGRATION_38_37 = object : Migration(38, 37) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `partner_rule_change_new` (" +
+                        "`pair_id` TEXT NOT NULL, `event_id` TEXT NOT NULL, `rule_id` TEXT NOT NULL, " +
+                        "`rule_change` TEXT NOT NULL, `rule_label` TEXT, `rule_target_type` TEXT, " +
+                        "`rule_item_count` INTEGER, `rule_batch_label` TEXT, `rule_schedule` TEXT, " +
+                        "`rule_previous_schedule` TEXT, `occurred_at_minute` INTEGER NOT NULL, " +
+                        "`received_at_ms` INTEGER NOT NULL, `expires_at_ms` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`pair_id`, `event_id`))",
+                ).use { it.step() }
+                connection.prepare(
+                    "INSERT INTO `partner_rule_change_new` " +
+                        "(`pair_id`, `event_id`, `rule_id`, `rule_change`, `rule_label`, " +
+                        "`rule_target_type`, `rule_item_count`, `rule_batch_label`, `rule_schedule`, " +
+                        "`rule_previous_schedule`, `occurred_at_minute`, `received_at_ms`, " +
+                        "`expires_at_ms`) SELECT `pair_id`, `event_id`, `rule_id`, `rule_change`, " +
+                        "`rule_label`, `rule_target_type`, `rule_item_count`, `rule_batch_label`, " +
+                        "`rule_schedule`, `rule_previous_schedule`, `occurred_at_minute`, " +
+                        "`received_at_ms`, `expires_at_ms` FROM `partner_rule_change`",
+                ).use { it.step() }
+                connection.prepare("DROP TABLE `partner_rule_change`").use { it.step() }
+                connection.prepare(
+                    "ALTER TABLE `partner_rule_change_new` RENAME TO `partner_rule_change`",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE INDEX IF NOT EXISTS `index_partner_rule_change_occurred_at_minute` " +
+                        "ON `partner_rule_change` (`occurred_at_minute`)",
+                ).use { it.step() }
+            }
+        }
+
         /** D-33 rollback path: drops only this feature's tables; everything else survives. */
         val MIGRATION_35_34 = object : Migration(35, 34) {
             override suspend fun migrate(connection: SQLiteConnection) {
@@ -2579,6 +2626,7 @@ class AppRulesStoreFactory(
             MIGRATION_34_35, MIGRATION_35_34,
             MIGRATION_35_36, MIGRATION_36_35,
             MIGRATION_36_37, MIGRATION_37_36,
+            MIGRATION_37_38, MIGRATION_38_37,
         )
     }
 }

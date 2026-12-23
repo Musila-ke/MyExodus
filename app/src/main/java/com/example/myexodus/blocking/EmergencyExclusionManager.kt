@@ -79,11 +79,7 @@ class EmergencyExclusionManager(
             true
         } else if (window != null && isProtectedWindowType(window.type, window.title?.toString())) {
             true
-        } else if (pkg in liveDialerPackages || pkg in liveRoleHolders) {
-            true
-        } else if (liveDialerPackages.isEmpty() && liveRoleHolders.isEmpty() &&
-            pkg in FALLBACK_DIALER_PACKAGES
-        ) {
+        } else if (isEmergencyPackage(pkg)) {
             true
         } else {
             false
@@ -95,14 +91,45 @@ class EmergencyExclusionManager(
     }
 
     /**
+     * Whether an already-[isProtected] surface must take the screen away from a standing
+     * overlay — a call/in-call screen, the dialer, the keyguard. TYPE_SYSTEM alone is NOT
+     * displacing: the notification shade and status bar are TYPE_SYSTEM windows of
+     * com.android.systemui, and hiding on their expand dismissed the category wall for good
+     * (device-caught 2026-12-23, X6532 — `hidden display=0 content=CategoryBlocked` on shade
+     * expand, the browser's NXDOMAIN page left uncovered after collapse).
+     */
+    fun displacesOverlay(packageName: String?, window: AccessibilityWindowInfo?): Boolean = try {
+        val pkg = packageName?.trim()
+        (!pkg.isNullOrEmpty() && isEmergencyPackage(pkg)) ||
+            (window != null && displacesOverlayWindowType(window.type, window.title?.toString()))
+    } catch (e: Throwable) {
+        // Ambiguity resolves to displacing (fail-open — never obstruct an emergency surface).
+        Log.w(TAG, "Displaces-overlay check failed; treating as displacing", e)
+        true
+    }
+
+    private fun isEmergencyPackage(pkg: String): Boolean =
+        pkg in liveDialerPackages || pkg in liveRoleHolders ||
+            (liveDialerPackages.isEmpty() && liveRoleHolders.isEmpty() &&
+                pkg in FALLBACK_DIALER_PACKAGES)
+
+    /**
      * Pure window classification, kept separate for direct testing. Title markers are only
      * trusted on non-application windows: an app fully controls its own window title, so a
      * hostile app could spoof "Incoming call" to exempt itself (2026-08-28 review finding,
      * fixed in this pass). App-hosted call UI (incallui packages) is instead covered by the
      * live dialer query + fallback package list, so nothing legitimate loses protection.
      */
-    fun isProtectedWindowType(type: Int, title: String?): Boolean {
-        if (type == AccessibilityWindowInfo.TYPE_SYSTEM || type == TYPE_ACCESSIBILITY_OVERLAY) {
+    fun isProtectedWindowType(type: Int, title: String?): Boolean =
+        type == AccessibilityWindowInfo.TYPE_SYSTEM || displacesOverlayWindowType(type, title)
+
+    /**
+     * The displacing subset of [isProtectedWindowType], pure for direct testing: everything
+     * except a bare TYPE_SYSTEM (the notification shade and status bar), plus the spoof
+     * guard from [isProtectedWindowType] — an app window's title never counts.
+     */
+    fun displacesOverlayWindowType(type: Int, title: String?): Boolean {
+        if (type == TYPE_ACCESSIBILITY_OVERLAY) {
             return true
         }
         if (type != AccessibilityWindowInfo.TYPE_APPLICATION &&

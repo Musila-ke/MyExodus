@@ -5,6 +5,23 @@ only when a **second physical Android phone** (with hardware TEE attestation and
 present) is available alongside the X6532. Until then these legs stay recorded as blocked —
 never simulated, never inferred from JVM tests, never reported as live-backend proof.
 
+## Reconciliation 2026-12-23 (owner request) — what has since been proven live
+
+Owner: "if we already proved it and achieved it in maybe my device and other people's
+devices, Arsene or Alpha, then you can just mark it as checked. If not, you can just keep
+waiting." Each leg checked against recorded evidence; no leg upgraded by association.
+
+| Leg | Status | Evidence |
+|---|---|---|
+| 1. Production pairing ceremony + SAS | **CHECKED** | Live production ceremonies completed with real partners on their own handsets: Arsene (uid `aE9Ai…`, pair epoch 9, 2026-12-10) and Alpha (pair epoch 4, 2026-12-10) — `project_partner_pipeline_alpha_2026_12_10`; also the 2026-11-18 fresh X6532C field-test pairing (`device-evidence-2026-11-18-partner-pairing.md`). Pairs active in production. |
+| 2. Partner activity over real FCM | **CHECKED** | 2026-11-18 field test on a physical second phone: owner event accepted → outbox `SENT_TO_FCM` → notification posted on the partner phone (`device-evidence-2026-11-18-partner-pairing.md`). Standing real-partner pair healed 2026-12-13 (Arsene, registration rev 2); owner-observed two-way events on the real handset. |
+| 3. SOS nudge, two physical phones | **CHECKED** | 2026-10-04 live two-device delivery on physical X6532 ↔ X6532C, both directions, `sent` with `sentDeviceCount=1`, heads-up banner captured on both receipt paths (`partner-sos-mapping.md` §5.2, D13/D14); named nudge card device-verified on X6532C 2026-11-01 (D16). Earlier residual was only the re-run after the 10-18 single-device session. |
+| 4. Adversarial pairing on real devices | WAITING — not run on two physical phones | All five negative cases (wrong code, expired code, SAS refusal, re-join with consumed code, well-formed nonexistent token) PASSED on the local two-AVD rig 2026-10-22 (vault progress note, #61); the real-device negative legs have never been run. Missing precondition: second physical phone + owner present. |
+| 5. Bilateral unpair | **CHECKED** | AC10 PASSED 2026-11-13 on both X6532s: teardown from .106 reached .107 (`pair_terminated` system event), both phones erased, re-pair ceremony succeeded (`partner-delivery-phase-log.md` AC10); repeated live 2026-11-18 (v43 incident re-run: re-pair, rule delivery, "End partnership" with receipt — vault progress note, `device-evidence-2026-11-18-partner-pairing.md`). |
+| 6. Two-device stress/resilience (Tier C) | WAITING — not run | Single-device kill/force-stop/airplane/Doze legs are covered; the multi-device residuals (two apps syncing, one phone offline while the other sends) have not been run on two physical phones. |
+
+Legs 4 and 6 remain blocked on the second phone; nothing else in this runbook is.
+
 The local two-AVD rig (`ATTESTATION_STUB=1`, Firebase emulators, `PartnerTestKeys`) is the
 sanctioned rehearsal and already covers most behavioral legs; its evidence is labelled
 **LOCAL-RIG** everywhere. This runbook is for the **LIVE** and **PHYSICAL** legs it cannot prove.

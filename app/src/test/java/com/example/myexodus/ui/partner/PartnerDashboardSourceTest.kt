@@ -305,6 +305,39 @@ class PartnerDashboardSourceTest {
         )
     }
 
+    /** Owner report 2026-12-23: a blocked attempt and the rule changes around it landed in
+     *  one minute; the ms-precise attempt sorted above the rule-off that followed it because
+     *  the rule row only carried the minute. Stored ms instants order the three. */
+    @Test
+    fun ruleChangeAndAttempt_inTheSameMinute_orderByTheStoredMsInstant() = runTest {
+        val minuteStart = ((now - 3 * 60_000L) / 60_000L) * 60_000L
+        val on = PartnerRuleChange(
+            pairId = "pair-1", eventId = "evt-on", ruleId = "uuid",
+            ruleChange = "ENABLED", occurredAtMinute = minuteStart / 60_000L,
+            occurredAtMs = minuteStart + 5_000L,
+            receivedAtMs = now - 10_000L, expiresAtMs = now + 1,
+        )
+        val off = on.copy(
+            eventId = "evt-off", ruleChange = "DISABLED",
+            occurredAtMs = minuteStart + 40_000L, receivedAtMs = now - 9_000L,
+        )
+        val blocked = PartnerAttemptAlert(
+            pairId = "pair-1", eventId = "evt-blocked", text = "blocked:com.x",
+            appLabel = null, occurredAtMs = minuteStart + 15_000L, expiresAtMs = now + 1,
+        )
+        val paired = source(ruleChangeRows = listOf(off, on), attemptRows = listOf(blocked))
+            .source.load(now) as PartnerDashboardUi.Paired
+
+        assertEquals(
+            listOf(
+                PartnerAlert.RuleChanged(RuleChange.DISABLED, minuteStart + 40_000L),
+                PartnerAlert.AppActivity("com.x", false, minuteStart + 15_000L),
+                PartnerAlert.RuleChanged(RuleChange.ENABLED, minuteStart + 5_000L),
+            ),
+            paired.ruleHistory,
+        )
+    }
+
     /** Owner directive 2026-11-10: a stored permission loss feeds both the week preview and
      *  the Rules & blocks history, exactly like a lifecycle row. */
     @Test

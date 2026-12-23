@@ -32,6 +32,9 @@ data class PartnerRuleChange(
     /** UPDATED rows: the schedule before the edit, so the feed can show before→after. */
     @ColumnInfo(name = "rule_previous_schedule") val rulePreviousSchedule: String? = null,
     @ColumnInfo(name = "occurred_at_minute") val occurredAtMinute: Long,
+    /** The sender's ms instant inside [occurredAtMinute]; null on legacy-chain rows and rows
+     *  stored before v38 — readers fall back to the minute. */
+    @ColumnInfo(name = "occurred_at_ms") val occurredAtMs: Long? = null,
     @ColumnInfo(name = "received_at_ms") val receivedAtMs: Long,
     @ColumnInfo(name = "expires_at_ms") val expiresAtMs: Long,
 ) {

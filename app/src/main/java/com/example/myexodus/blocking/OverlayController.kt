@@ -264,10 +264,7 @@ class OverlayController(
      *  the wall to close (owner-directed 2026-12-11). */
     private fun dismissWall(displayId: Int) {
         val content = contents[displayId]
-        if (shown[displayId] == true &&
-            (content is OverlayContent.DailyLimitBlocked || content is OverlayContent.AppBlocked ||
-                content is OverlayContent.CategoryBlocked)
-        ) {
+        if (shown[displayId] == true && content?.isPersistentWall == true) {
             // Evict before revealing (ADR #93 decision 2). Hiding alone handed the app back —
             // device-caught 2026-11-19: the FGS's launch in flight suppressed the automatic
             // eviction, the durable wall never surfaced, and this Close uncovered live
@@ -287,9 +284,7 @@ class OverlayController(
     internal fun debugClickDismiss(displayId: Int): Boolean {
         val content = contents[displayId]
         if (shown[displayId] != true) return false
-        if (content !is OverlayContent.DailyLimitBlocked && content !is OverlayContent.AppBlocked &&
-            content !is OverlayContent.CategoryBlocked
-        ) return false
+        if (content?.isPersistentWall != true) return false
         // The wall lives in `views` only on the addView host; stock Android's accessibility
         // host uses the Dialog path and keeps it in `dialogViews`. Reading `views` alone made
         // every dismissal on that host a false "no standing wall" (AVD, 2026-10-22), and the

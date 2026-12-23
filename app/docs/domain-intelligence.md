@@ -4,21 +4,29 @@
 production source adapters/ETL, the compiled dataset, and the signed TUF-style dataset updater
 with the remote kill switch are implemented; the backend is deployed (us-central1) and
 device-verified; v67/1.1.65 published (artifact-v67, policy-000039, 2026-12-13: the partner
-protection card echoes device check-ins). Dataset sequence 4 is live on the signed OTA channel
-(2026-12-21): release `dataset-v4` (prerelease, `domain_dataset_4.db.gz`, 14,154,864 bytes,
-SHA-256 `87bbe600…cf6ce`) and `policy-000052` (latest) carrying the sequence-4 metadata —
-673,695 rows, DB SHA-256 `58d177c5…b63`, minimumAppVersionCode 61, expires 2027-01-20.
-Sequence 4 was compiled from freshly fetched IPFire lists (2026-12-20/21) and Bon-Appetit
-pinned commit `a2a9695d`; 831,475 rows before compile, 144,295 duplicates collapsed, 161
-entries rejected as `third_party_infrastructure`, 13,261 as `shared_hosting_root`; accepted
-per category social 817, adult 508,209, betting 131,782, video 2,785, shopping 30,102. It
+protection card echoes device check-ins). Dataset sequence 5 is live on the signed OTA channel
+(2026-12-23): release `dataset-v5` (prerelease, `domain_dataset_5.db.gz`, 14,154,844 bytes,
+SHA-256 `afa74f16…2b61`) and `policy-000057` (latest) carrying the sequence-5 metadata —
+673,690 rows, DB SHA-256 `df62be5c…9abf`, minimumAppVersionCode 61, expires 2027-01-22.
+Sequence 5 is sequence 4's input recompiled with the tenant-root guard (ADR #351): a bare
+registrable root is dropped when the compiled set enumerates ≥50 hosts under it or ≥10 hosts
+spanning ≥2 categories, while every tenant host row stays blocked. Five bare roots were
+dropped — `com.ahcdn`, `com.xnxx-cdn`, `net.b-cdn`, `org.zproxy`, `us.adtech` — fixing the
+owner-reported false positive where sites CNAMEd into BunnyCDN (`*.b-cdn.net`, e.g.
+`motivating-amazing.nextmeeting.org`) were blocked as adult through Bon-Appetit's bare
+`b-cdn.net` row. Rejected counts are unchanged (third_party_infrastructure 161,
+shared_hosting_root 13,261, invalid_hostname 6, public_suffix 14; allowlistExcluded 43;
+144,295 duplicates); accepted per category social 817, adult 508,204, betting 131,782,
+video 2,785, shopping 30,102. Sequence 4 (release `dataset-v4`, 2026-12-21, 673,695 rows,
+`policy-000052`) was compiled from freshly fetched IPFire lists (2026-12-20/21) and
+Bon-Appetit pinned commit `a2a9695d`; 831,475 rows before compile, adult 508,209. It
 replaces sequence 3 (release `dataset-v3`, 2026-12-14, 645,617 rows, `policy-000040`). The
 bundled APK asset is still `domain_dataset_2.db` (sequence 2, 645,773 rows, CC-BY-SA-4.0);
-sequences 3 and 4 ship OTA only. Sequence 3 subtracts third-party infrastructure roots
+sequences 3–5 ship OTA only. Sequence 3 subtracts third-party infrastructure roots
 (ad/analytics/tracking/CDN/tag infrastructure, `tools/domain-dataset/third_party_infrastructure.txt`,
 106 roots; the sequence-3 compile report rejected 161 feed entries as
 `third_party_infrastructure`, a 3-rejection/1-accept self-check confirmed the subtraction in
-isolation); sequence 4 applies the same subtraction. The §8.4
+isolation); sequences 4 and 5 apply the same subtraction. The §8.4
 validation gate is NOT_RUN — it
 requires an independently reviewed held-out corpus (99% precision) and none exists; the
 compile report records that explicitly (`validationGate`). v68/1.1.66 (published 2026-12-14,

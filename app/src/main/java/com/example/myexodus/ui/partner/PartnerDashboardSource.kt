@@ -150,15 +150,15 @@ class PartnerDashboardSource(
         } + activityRows.mapNotNull(::receivedActivityAlert)
             // Same week window the legacy chain query applies to these kinds (receivedSince).
             .filter { it.atEpochMillis >= nowMillis - WEEK_MILLIS }
-        // Owner report 2026-12-09: rule changes carry minute precision on the wire
-        // (`occurredAtMinute`), so an off-then-on in the same minute ties on the feed's
-        // sort key. The downstream sorts are stable and would keep the DAO's tie order
-        // (earlier row first), rendering "Disabled" above the newer "Enabled". Arrival
-        // order is the only finer local signal; ordering the rows by it here lets every
-        // stable sort above (week preview, Rules & blocks) put the newer change on top.
+        // Owner report 2026-12-09: rule changes carry only a wire minute, so an off-then-on
+        // in the same minute ties on the feed's sort key; the downstream sorts are stable and
+        // would keep the DAO's tie order (earlier row first), rendering "Disabled" above the
+        // newer "Enabled". Owner report 2026-12-23: the tie also hit rule-vs-attempt (an
+        // attempt in the same minute sorted over a later rule change) — the sender's ms
+        // instant fixes that when carried; arrival order breaks the remaining ties.
         val ruleAlerts = ruleRows
             .sortedWith(
-                compareByDescending<PartnerRuleChange> { it.occurredAtMinute }
+                compareByDescending<PartnerRuleChange> { it.occurredAtMs ?: it.occurredAtMinute * 60_000L }
                     .thenByDescending { it.receivedAtMs },
             )
             .mapNotNull(::ruleChangeAlert) +
@@ -179,7 +179,7 @@ class PartnerDashboardSource(
                 alerts.maxOfOrNull { it.atEpochMillis },
                 sharingRows.maxOfOrNull { it.occurredAtMs },
                 activityRows.maxOfOrNull { it.occurredAtMs },
-                ruleRows.maxOfOrNull { it.occurredAtMinute * 60_000L },
+                ruleRows.maxOfOrNull { it.occurredAtMs ?: it.occurredAtMinute * 60_000L },
                 gapRows.maxOfOrNull { it.occurredAtMs },
                 attemptRows.maxOfOrNull { it.occurredAtMs },
                 // The staged transport's activity projection: a delivered message or check-in

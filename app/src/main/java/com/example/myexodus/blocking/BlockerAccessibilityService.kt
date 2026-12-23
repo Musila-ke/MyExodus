@@ -91,6 +91,10 @@ class BlockerAccessibilityService : AccessibilityService() {
     private var usageTickJob: Job? = null
     private var pendingForeignCloseRecheck: Runnable? = null
 
+    /** The wall last reported as kept over a non-displacing protected surface (one ledger
+     *  row per wall, not per shade event). Main-thread only, like the overlay state. */
+    private var lastKeptWall: OverlayContent? = null
+
     private val normalizer = AccessibilityEventNormalizer()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -243,7 +247,9 @@ class BlockerAccessibilityService : AccessibilityService() {
         // (the dialer's stale null-window WSCs) must not tear down the overlay over a
         // still-restricted app (caught on-device 2026-08-28 — mid-tapjacking hide).
         if (emergency.isProtected(packageName, window) && isActiveForeground(packageName, window)) {
-            overlay.hide(stateMachine.currentGeneration, displayId)
+            if (mayHideOverProtectedSurface(packageName, window, displayId)) {
+                overlay.hide(stateMachine.currentGeneration, displayId)
+            }
             // A protected package (dialer) is untracked: the session for the app it replaced
             // closes with its final tick (enforcement plan v2 §6 step 4). Same foreign-close
             // confirmation as Path A's decisions (ADR #107): XOS reports the notification
@@ -434,6 +440,30 @@ class BlockerAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /**
+     * Whether a protected surface (already [EmergencyExclusionManager.isProtected]) may tear
+     * down the standing overlay. Only real emergency surfaces (call UI, dialer, keyguard) do:
+     * the notification shade is a protected TYPE_SYSTEM window of com.android.systemui, and
+     * hiding on its expand dismissed the category wall for good (device-caught 2026-12-23,
+     * X6532 — after the shade collapsed the browser's NXDOMAIN error page sat uncovered and
+     * the card never returned without a fresh DNS query). A persistent wall stays over any
+     * non-displacing surface; the keep is recorded once per wall.
+     */
+    private fun mayHideOverProtectedSurface(
+        packageName: String?,
+        window: AccessibilityWindowInfo?,
+        displayId: Int,
+    ): Boolean {
+        val displaces = emergency.displacesOverlay(packageName, window)
+        val current = if (displaces) null else overlay.currentContent(displayId)
+        if (protectedSurfaceHidesOverlay(displaces, current)) return true
+        if (lastKeptWall !== current) {
+            lastKeptWall = current
+            diagnostics.record(DiagnosticArea.BLOCKING, "wall_kept_protected")
+        }
+        return false
+    }
+
     private fun decideApp(
         packageName: String,
         generation: Long,
@@ -446,7 +476,10 @@ class BlockerAccessibilityService : AccessibilityService() {
         // evict the package — device-caught 2026-11-01: a Phone block rule force-closed the
         // default dialer despite the live dialer package being loaded and protected.
         if (emergency.isProtected(packageName, window)) {
-            overlay.hide(stateMachine.currentGeneration, window.displayIdOrDefault())
+            val displayId = window.displayIdOrDefault()
+            if (mayHideOverProtectedSurface(packageName, window, displayId)) {
+                overlay.hide(stateMachine.currentGeneration, displayId)
+            }
             closeUsageSession()
             return
         }
@@ -1463,6 +1496,12 @@ class BlockerAccessibilityService : AccessibilityService() {
             val page = DomainNormalizer.normalize(pageHost) ?: return false
             return blocked == page || blocked.endsWith(".$page") || page.endsWith(".$blocked")
         }
+
+        /** Whether a protected surface may hide the current overlay (pure for direct
+         *  testing): a displacing emergency surface always may; any other protected surface
+         *  may not tear a standing persistent wall down. */
+        internal fun protectedSurfaceHidesOverlay(displaces: Boolean, current: OverlayContent?): Boolean =
+            displaces || current?.isPersistentWall != true
 
         /** How long a sinkhole-blocked host may wait for the browser's address bar to commit
          *  to it, and the cap on hosts kept pending across ad bursts. */

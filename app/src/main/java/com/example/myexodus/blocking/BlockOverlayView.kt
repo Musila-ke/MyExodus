@@ -115,6 +115,14 @@ sealed interface OverlayContent {
     ) : OverlayContent
 }
 
+/** The persistent walls (owner rulings 2026-09-27, 2026-10-03, 2026-12-11): only their own
+ *  Close action (or our own UI taking over) lifts them — never a foreign foreground or a
+ *  system surface passing over them. */
+val OverlayContent.isPersistentWall: Boolean
+    get() = this is OverlayContent.DailyLimitBlocked ||
+        this is OverlayContent.AppBlocked ||
+        this is OverlayContent.CategoryBlocked
+
 /**
  * The block/pause surface drawn over a restricted window (V1 Req: Interception Escape Hatch
  * embedded in the active blocking overlay, ≤1 tap to recovery resources). Touch-consuming so

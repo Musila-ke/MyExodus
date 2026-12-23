@@ -154,4 +154,36 @@ class BlockerAccessibilityServiceConstructionTest {
             BlockerAccessibilityService.wallLaunchInFlight(launchedAt + 800, null, 0L, photos),
         )
     }
+
+    @Test
+    fun protectedSurfaceHidesOverlay_keepsEveryPersistentWallForANonDisplacingSurface() {
+        // X6532, 2026-12-23: pulling the notification shade (a protected TYPE_SYSTEM surface
+        // that does not displace) hid the standing category card for good.
+        val category = OverlayContent.CategoryBlocked("4hu31v.com", "Adult content", "com.android.chrome")
+        assertFalse(BlockerAccessibilityService.protectedSurfaceHidesOverlay(false, category))
+        assertFalse(
+            BlockerAccessibilityService.protectedSurfaceHidesOverlay(
+                false, OverlayContent.AppBlocked("Instagram", "r1", "com.instagram.android"),
+            ),
+        )
+        assertFalse(
+            BlockerAccessibilityService.protectedSurfaceHidesOverlay(
+                false, OverlayContent.DailyLimitBlocked("com.instagram.android", "r1"),
+            ),
+        )
+        // Non-wall surfaces and no surface behave as before; a displacing emergency surface
+        // (call UI, dialer, keyguard) still hides anything, wall included.
+        assertTrue(BlockerAccessibilityService.protectedSurfaceHidesOverlay(false, null))
+        assertTrue(
+            BlockerAccessibilityService.protectedSurfaceHidesOverlay(
+                false, OverlayContent.Warning("com.android.chrome", 1, 5_000L),
+            ),
+        )
+        assertTrue(
+            BlockerAccessibilityService.protectedSurfaceHidesOverlay(
+                false, OverlayContent.UrlBlocked("pornhub.com", "r1", "com.android.chrome"),
+            ),
+        )
+        assertTrue(BlockerAccessibilityService.protectedSurfaceHidesOverlay(true, category))
+    }
 }

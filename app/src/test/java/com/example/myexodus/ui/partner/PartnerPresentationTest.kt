@@ -325,6 +325,22 @@ class PartnerPresentationTest {
         )
     }
 
+    /** Owner report 2026-12-23: a stored sender ms instant wins over the wire minute, so a
+     *  rule change orders correctly against ms-precise attempts in the same minute. */
+    @Test
+    fun ruleChange_rowsUseTheStoredOccurredMs_whenPresent() {
+        val instant = 28_333_333 * 60_000L + 42_000L
+        val row = PartnerRuleChange(
+            pairId = "pair", eventId = "evt", ruleId = "uuid", ruleChange = "DISABLED",
+            occurredAtMinute = 28_333_333, occurredAtMs = instant,
+            receivedAtMs = now, expiresAtMs = now,
+        )
+        assertEquals(
+            PartnerAlert.RuleChanged(RuleChange.DISABLED, instant),
+            ruleChangeAlert(row),
+        )
+    }
+
     /** OPD #48: a receiver row's stored schedules reach the feed mapping unchanged, so the
      *  Rules & Blocks card and the activity feed can render them. */
     @Test

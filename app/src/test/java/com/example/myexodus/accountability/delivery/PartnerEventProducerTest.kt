@@ -260,18 +260,30 @@ class PartnerEventProducerTest {
         storeFactory = factory,
     )
 
+    /** Owner report 2026-12-23: the staged rule event stamps the journal row's own write
+     *  instant (the change's ms time), not the reconcile pass's wall clock. */
+    @Test
+    fun ruleRow_transportsTheJournalCreatedAtMs_asDeviceOccurredAt() = runBlocking {
+        val row = ruleRow(change = RuleChange.ENABLED, createdAtMs = 777L)
+
+        assertEquals(PartnerEventTransport.SIGNED, producer(listOf(pairOne)).transport(row))
+
+        assertEquals(777L, checkNotNull(outbox.event(row.eventId)).deviceOccurredAtMs)
+    }
+
     private fun ruleRow(
         ruleId: UUID = UUID.randomUUID(),
         change: RuleChange = RuleChange.ASSIGNED,
         schedule: RuleSchedule? = null,
         previousSchedule: RuleSchedule? = null,
+        createdAtMs: Long = 1_000,
     ) = PartnerEventJournal.forRuleChange(
         eventId = UUID.randomUUID().toString(),
         ruleId = ruleId,
         change = change,
         routePairId = pairOne.pairId,
         occurredAtMinute = MINUTE,
-        createdAtMs = 1_000,
+        createdAtMs = createdAtMs,
         identity = RuleIdentity("Instagram", RuleTargetType.APP),
         schedule = schedule,
         previousSchedule = previousSchedule,

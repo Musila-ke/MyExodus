@@ -225,7 +225,7 @@ fun ruleChangeAlert(row: PartnerRuleChange): PartnerAlert? =
     RuleChange.fromWire(row.ruleChange)?.let {
         PartnerAlert.RuleChanged(
             it,
-            row.occurredAtMinute * 60_000L,
+            row.occurredAtMs ?: row.occurredAtMinute * 60_000L,
             row.ruleIdentityOrNull(),
             row.ruleScheduleOrNull(),
             row.rulePreviousScheduleOrNull(),

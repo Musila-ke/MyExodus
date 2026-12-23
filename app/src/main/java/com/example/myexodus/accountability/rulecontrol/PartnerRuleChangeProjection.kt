@@ -73,6 +73,12 @@ class PartnerRuleChangeProjection(
         // The gap rows share this retention cadence and are written off the rule path, so the
         // same sweep keeps them bounded.
         store.partnerProtectionGapDao().deleteExpired(nowMs)
+        // Owner report 2026-12-23: Rules & blocks sorts rule rows against ms-precise attempts,
+        // so the sender's ms instant disambiguates a same-minute rule-vs-attempt order. A
+        // pre-fix sender stamped the staging pass instead of the change — outside the wire
+        // minute — and that is dropped rather than trusted.
+        val occurredAtMs = document.deviceOccurredAtMs
+            ?.takeIf { Math.floorDiv(it, 60_000L) == decoded.occurredAtMinute }
         val inserted = dao.insert(
             PartnerRuleChange(
                 pairId = pairId,
@@ -86,6 +92,7 @@ class PartnerRuleChangeProjection(
                 ruleSchedule = decoded.schedule?.encode(),
                 rulePreviousSchedule = decoded.previousSchedule?.encode(),
                 occurredAtMinute = decoded.occurredAtMinute,
+                occurredAtMs = occurredAtMs,
                 receivedAtMs = nowMs,
                 expiresAtMs = nowMs + PartnerEventJournal.RETENTION_MILLIS,
             ),

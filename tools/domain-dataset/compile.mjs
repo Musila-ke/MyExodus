@@ -169,6 +169,8 @@ const report = {
   acceptedPerCategory: {},
   rejected: {},
   allowlistExcluded: 0,
+  tenantRootExcluded: 0,
+  tenantRoots: [],
   sources: [],
 };
 
@@ -211,6 +213,46 @@ for (const source of sources) {
   }
   sourceStats.push({ source, accepted, rejected });
 }
+
+// Tenant-root guard (owner report 2026-12-23): a feed can list a shared platform's bare
+// registrable root as a blocked site while enumerating its tenants as separate hosts
+// (b-cdn.net, a public CDN, was listed as adult — every site CNAMEd into it, e.g.
+// nextmeeting.org, was blocked as adult). Evidence the root is a shared platform: many
+// enumerated host rows under it, or hosts under it spanning more than one category. One
+// tenant cannot speak for the whole root: drop the bare-root row only — every tenant host
+// stays blocked.
+const TENANT_ROOT_MIN_HOSTS = 50;
+const TENANT_ROOT_MIXED_MIN_HOSTS = 10;
+
+const subHostCount = new Map();
+const subHostCategories = new Map();
+for (const [key] of pending) {
+  const [rev, cat] = key.split('\u0000');
+  const parts = rev.split('.');
+  if (parts.length < 3) continue;
+  const root = `${parts[0]}.${parts[1]}`;
+  subHostCount.set(root, (subHostCount.get(root) ?? 0) + 1);
+  if (!subHostCategories.has(root)) subHostCategories.set(root, new Set());
+  subHostCategories.get(root).add(cat);
+}
+const categoryKeyById = Object.fromEntries(
+  Object.entries(CATEGORY_IDS).map(([key, id]) => [String(id), key]),
+);
+for (const key of [...pending.keys()]) {
+  const [rev, cat] = key.split('\u0000');
+  if (rev.split('.').length !== 2) continue;
+  const hosts = subHostCount.get(rev) ?? 0;
+  const breadth = subHostCategories.get(rev)?.size ?? 0;
+  const shared =
+    hosts >= TENANT_ROOT_MIN_HOSTS ||
+    (hosts >= TENANT_ROOT_MIXED_MIN_HOSTS && breadth >= 2);
+  if (!shared) continue;
+  pending.delete(key);
+  report.tenantRootExcluded++;
+  report.tenantRoots.push(rev);
+  report.acceptedPerCategory[categoryKeyById[cat]]--;
+}
+report.tenantRoots.sort();
 
 if (pending.size > MAX_ROWS) reject(`${pending.size} rows exceeds the ${MAX_ROWS} limit`);
 
