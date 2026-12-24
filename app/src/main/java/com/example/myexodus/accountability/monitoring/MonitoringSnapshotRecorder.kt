@@ -68,6 +68,8 @@ class MonitoringSnapshotRecorder(
     private val accessibilityCause: () -> AccessibilityGapCause?,
     /** Global category blocking is on — the tunnel has work even with no website rule. */
     private val categoriesEnabled: () -> Boolean = { false },
+    /** The update-swap grace kept ACCESSIBILITY claimed (package just replaced, grant unread). */
+    private val updateSwapWaived: () -> Boolean = { false },
     private val diagnostics: DiagnosticsRecorder,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -78,6 +80,9 @@ class MonitoringSnapshotRecorder(
 
     /** Last reading was a failed capability probe; the ledger records the flip, not ticks. */
     private var lastProbeFailed = false
+
+    /** The update-swap waiver is recorded once per process — the ledger records the event, not ticks. */
+    private var updateSwapLogged = false
 
     /** True when a journal row was written. */
     suspend fun record(force: Boolean = false): Boolean = mutex.withLock {
@@ -116,6 +121,15 @@ class MonitoringSnapshotRecorder(
             lastProbeFailed = confirmed
         } else {
             lastProbeFailed = false
+        }
+        // The update-swap grace is otherwise invisible to the ledger: an a11y loss that was
+        // waived still reads as ACCESSIBILITY held, so the one row naming the waiver is what
+        // separates it from a steady run in remote support.
+        if (caps != null && MonitoringCapability.ACCESSIBILITY in caps &&
+            !updateSwapLogged && updateSwapWaived()
+        ) {
+            updateSwapLogged = true
+            diagnostics.record(DiagnosticArea.PERMISSIONS, "a11y_update_swap_waived")
         }
         val state = protectionState(reading, caps, store, nowMs)
         val changed = previous?.lastState != state.wire

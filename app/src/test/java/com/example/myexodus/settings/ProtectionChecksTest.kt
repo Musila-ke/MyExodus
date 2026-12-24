@@ -139,6 +139,52 @@ class ProtectionChecksTest {
         assertFalse(accessibilityRebindActive(true, 999L, 1_000L))
     }
 
+    /** 2026-12-24 Arsene false gap alert: the fresh post-update process read the grant off
+     *  during the package swap; the update stamp waives the grant inside the same window. */
+    @Test
+    fun rebindWindow_updateSwapCoversAnAbsentGrantInsideTheWindow() {
+        val start = 1_000_000L
+        assertTrue(accessibilityRebindActive(false, start + 1, start, justUpdated = true))
+        assertTrue(
+            accessibilityRebindActive(
+                false,
+                start + ACCESSIBILITY_REBIND_WINDOW_MS - 1,
+                start,
+                justUpdated = true,
+            ),
+        )
+        assertFalse(
+            accessibilityRebindActive(
+                false,
+                start + ACCESSIBILITY_REBIND_WINDOW_MS,
+                start,
+                justUpdated = true,
+            ),
+        )
+        assertFalse(
+            "no waiver before the window starts either",
+            accessibilityRebindActive(false, start - 1, start, justUpdated = true),
+        )
+    }
+
+    @Test
+    fun packageJustUpdated_readsTheInstallStampAgainstTheWindow() {
+        shadowOf(context.packageManager)
+            .getInternalMutablePackageInfo(context.packageName)
+            .lastUpdateTime = 5_000_000L
+
+        assertTrue(packageJustUpdated(context, 5_000_000L))
+        assertTrue(packageJustUpdated(context, 5_000_000L + ACCESSIBILITY_REBIND_WINDOW_MS - 1))
+        assertFalse(
+            "the waiver ends with the window",
+            packageJustUpdated(context, 5_000_000L + ACCESSIBILITY_REBIND_WINDOW_MS),
+        )
+        assertFalse(
+            "a stamp in the future is not a window",
+            packageJustUpdated(context, 4_999_999L),
+        )
+    }
+
     @Test
     fun isBlockerAccessibilityEnabled_masterSwitchOffWinsOverAListedService() {
         Settings.Secure.putString(

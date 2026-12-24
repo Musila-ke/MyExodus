@@ -24,6 +24,7 @@ import com.example.myexodus.data.db.entity.PairProfileSharing
 import com.example.myexodus.data.db.entity.RestrictionRule
 import com.example.myexodus.data.db.entity.UserProfile
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -279,6 +280,47 @@ class MonitoringSnapshotRecorderTest {
         val lost = journalRows().maxBy { it.createdAtMs }
         assertEquals(3, lost.schemaVersion)
         assertNull(lost.accessibilityCauseOrNull())
+    }
+
+    /** 2026-12-24 Arsene false gap alert: the update-swap grace hides an a11y read-off as
+     *  ACCESSIBILITY held, so the ledger gets one row per process naming the waiver — and
+     *  none when the snapshot does not claim ACCESSIBILITY anyway. */
+    @Test
+    fun updateSwapWaiver_isRecordedOncePerProcessWhenAccessibilityIsClaimed() = runTest {
+        consent()
+        val diagnosed = DiagnosticsRecorder(context, CrashReporting(context))
+        fun waivedRows() = diagnosed.entries().count {
+            it.area == DiagnosticArea.PERMISSIONS.wire && it.code == "a11y_update_swap_waived"
+        }
+        val waived = MonitoringSnapshotRecorder(
+            storeFactory = factory,
+            outbox = db,
+            liveness = { liveness },
+            capabilities = { capabilities },
+            accessibilityCause = { accessibilityCause },
+            updateSwapWaived = { true },
+            diagnostics = diagnosed,
+            now = { nowMs },
+        )
+        waived.record(force = true)
+        nowMs += 1_000
+        waived.record(force = true)
+        assertEquals("the flip guard keeps it to one row per process", 1, waivedRows())
+
+        capabilities = MonitoringCapability.entries.toSet() - MonitoringCapability.ACCESSIBILITY
+        val missing = MonitoringSnapshotRecorder(
+            storeFactory = factory,
+            outbox = db,
+            liveness = { liveness },
+            capabilities = { capabilities },
+            accessibilityCause = { accessibilityCause },
+            updateSwapWaived = { true },
+            diagnostics = diagnosed,
+            now = { nowMs },
+        )
+        nowMs += 1_000
+        missing.record(force = true)
+        assertEquals("an unclaimed accessibility is never a waiver", 1, waivedRows())
     }
 
     /** An unverifiable reading states no grants at all — the journal must not assert an

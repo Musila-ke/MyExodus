@@ -7092,3 +7092,65 @@ stack), returning re-raises.
 **Honest limits.** The emergency fail-open is unchanged: a call/dialer/keyguard still covers
 a standing wall (deliberate). The diagnostics ledger row uploads through telemetry on the
 regular 6 h batch; the device proof is the on-device support report + screenshots.
+
+## #354 — An In-Place Update's Package Swap Is a Rebind Window: the Post-Update Grant Read-Off Is Waived Inside the Same 60 s Grace (Arsene false gap alert, 2026-12-24)
+
+**Status.** PUBLISHED v88/1.1.86 (`artifact-v88`, `policy-000060` sequence 60, 2026-12-24).
+X6532 device leg PASSED 2026-12-24 (`device-evidence-2026-12-24-update-swap-a11y-waiver.md`):
+`adb install -r` over v87 → versionCode 88 / 1.1.86, services/a11y/tun0 up, crash buffer
+empty, ledger `a11y_connected` 13:56:34 with no gap row (the waiver row itself did not
+fire on this leg — the probe read enabled after a ~1 s re-bind; covered by JVM tests).
+
+**Context.** Owner report: Arsene's protection card went Limited with an "accessibility isn't
+running" alert at ~10:04 EAT and returned to Active seconds later — he had not toggled a
+thing. Timeline (telemetry + outbox + liveness, uid aE9Ai9…): `update install_committed`
+07:02:58Z ver 87 → process restarted on MY_PACKAGE_REPLACED (`vpn start` 07:03:41Z, `vpn
+active` 07:03:45Z) → `install_status` INSTALL_SUCCEEDED 07:03:48Z → the fresh process's
+forced first monitoring snapshot called `isBlockerAccessibilityAvailable` and
+`isBlockerAccessibilityEnabled` (Settings.Secure probe) read FALSE during the package swap →
+the ADR #323 60 s rebind grace requires `platformEnabled` = true, so the grace was skipped →
+the snapshot claimed ACCESSIBILITY lost (cause null: ADR #324 states a cause only on an
+in-process transition) → owner `permissions gap_raised_a11y` 07:04:06Z → `a11y_connected`
+07:03:57Z and the 30 s permission tick's `restored_a11y` 07:04:13Z returned the card to
+Active. No `a11y_destroyed`/`lost_a11y`/GRANT_OFF cause rows exist anywhere; the service
+re-bound itself with no user action. `partnerDeviceLiveness` stayed HEALTHY throughout; the
+device-liveness ENFORCEMENT_* outbox rows were all SUPPRESSED `MONITORING_PAUSED` (that
+channel's feature flag is off), and the RECOVERY notice sent at 07:03:49Z belongs to the
+separate legacy six-hour availability path (an AVAILABILITY_6H row went out ~03:35Z after
+overnight silence) — not caused by the update.
+
+**Decision.** The update swap is a third transient source beside the cold-start and
+mid-process-drop rebind: `accessibilityRebindActive` takes `justUpdated: Boolean = false`
+and accepts `(platformEnabled || justUpdated)` inside the same monotonic window, still
+bounded by max(process start, service drop) — a wall-clock install stamp never opens the
+window, it only waives the grant read inside an already-open one. `packageJustUpdated(
+context, nowMs)` reads `PackageManager.getPackageInfo(...).lastUpdateTime` inside
+`0 until ACCESSIBILITY_REBIND_WINDOW_MS`. `isBlockerAccessibilityAvailable` passes it,
+fixing both consumers at the source: the monitoring snapshot capabilities
+(`AccountabilityModule`) and the partner device-contact health snapshot
+(`PartnerDeliveryModule`). Observability (ADR #349): `accessibilityUpdateSwapWaived(context)`
+is true only when unbound, grant read off, package just updated, and the window still open —
+`MonitoringSnapshotRecorder` records `permissions: a11y_update_swap_waived` once per process
+through a new `updateSwapWaived` lambda, so the waiver is distinguishable from a steady run
+in remote support.
+
+**Rejected.** (a) Recorder-only: skip a missing ACCESSIBILITY in the first snapshot of a
+fresh process (`lastCapabilities == null`) — would hide a genuine cold-start loss until the
+next transition, and leaves the device-contact health snapshot reporting off; (b)
+unconditional fresh-process grace regardless of cause — would delay the ADR #324 immediate
+GRANT_OFF show for a real toggle-off inside the first 60 s; (c) touching the Home-side
+Limited explainer — no device evidence of a user-side flash, out of scope.
+
+**Verified.** `ProtectionChecksTest.rebindWindow_updateSwapCoversAnAbsentGrantInsideTheWindow`
+(window end and before-window boundaries included),
+`packageJustUpdated_readsTheInstallStampAgainstTheWindow` (true at 0 and W−1 ms, false at
+W ms and for a future stamp); `MonitoringSnapshotRecorderTest.updateSwapWaiver_isRecordedOncePerProcessWhenAccessibilityIsClaimed`
+(exactly one row across two forced records; none when the snapshot does not claim
+ACCESSIBILITY); targeted JVM run 2026-12-24: ProtectionChecksTest 12/12,
+MonitoringSnapshotRecorderTest 18/18, 0 failures / 0 errors / 0 skipped. Device leg and full
+suite at wrap.
+
+**Honest limits.** Which platform bit flipped during the swap (master switch vs enabled
+list) is not recorded remotely — Settings.Secure is not in telemetry. The read-off must fall
+inside the 60 s window, which the process-start bound still caps (the same bound ADR #323
+accepted). The waiver only covers an unbound service; a bound one was always available.

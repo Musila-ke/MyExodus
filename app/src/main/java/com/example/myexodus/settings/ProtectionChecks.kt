@@ -114,34 +114,76 @@ fun isBlockerAccessibilityEnabled(context: Context): Boolean = runCatching {
  *  transient rebind is never reported as a lost grant (2026-12-05 false gap alert). */
 const val ACCESSIBILITY_REBIND_WINDOW_MS = 60_000L
 
+internal fun accessibilityRebindWindowOpen(
+    nowElapsedMs: Long,
+    windowStartElapsedMs: Long,
+): Boolean = nowElapsedMs - windowStartElapsedMs in 0 until ACCESSIBILITY_REBIND_WINDOW_MS
+
 /**
  * Pure rebind-window decision for an unbound service: true while the platform grant is still
- * present and the window that began at [windowStartElapsedMs] has not elapsed. A negative
- * delta (stamp in the future) is not a window.
+ * present — or, during an in-place package update, [justUpdated] — and the window that began
+ * at [windowStartElapsedMs] has not elapsed. A negative delta (stamp in the future) is not a
+ * window.
  */
 internal fun accessibilityRebindActive(
     platformEnabled: Boolean,
     nowElapsedMs: Long,
     windowStartElapsedMs: Long,
-): Boolean = platformEnabled &&
-    nowElapsedMs - windowStartElapsedMs in 0 until ACCESSIBILITY_REBIND_WINDOW_MS
+    justUpdated: Boolean = false,
+): Boolean = (platformEnabled || justUpdated) &&
+    accessibilityRebindWindowOpen(nowElapsedMs, windowStartElapsedMs)
+
+/**
+ * True while this package was replaced by an in-place update: the platform briefly fails the
+ * grant reads during the swap — Arsene's v87 self-update read the accessibility grant off for
+ * ~15 s (2026-12-24 false gap alert). Reads the install stamp the PackageManager records.
+ */
+internal fun packageJustUpdated(
+    context: Context,
+    nowMs: Long = System.currentTimeMillis(),
+): Boolean = runCatching {
+    val lastUpdateTime = context.packageManager
+        .getPackageInfo(context.packageName, 0)
+        .lastUpdateTime
+    nowMs - lastUpdateTime in 0 until ACCESSIBILITY_REBIND_WINDOW_MS
+}.getOrDefault(false)
+
+private fun rebindWindowStartElapsedMs(): Long = maxOf(
+    android.os.Process.getStartElapsedRealtime(),
+    BlockerAccessibilityService.disconnectedAtElapsedRealtime.get(),
+)
 
 /**
  * Operational availability for reports that must not flap: the bound service, or an unbound
  * one the platform still grants inside the rebind window ([accessibilityRebindActive]). The
  * window starts at the later of process start and the service's last drop, so an OEM restart
- * mid-process settles the same way a cold-start rebind does. Distinct from
- * [isBlockerAccessibilityEnabled], which is the platform grant itself.
+ * mid-process settles the same way a cold-start rebind does. The update swap is the one case
+ * where an unreadable grant is also transient: the fresh post-update process starts before
+ * the platform re-binds and the secure-settings read can see the grant gone ([packageJustUpdated]).
+ * Distinct from [isBlockerAccessibilityEnabled], which is the platform grant itself.
  */
 fun isBlockerAccessibilityAvailable(context: Context): Boolean = runCatching {
     BlockerAccessibilityService.connected.get() || accessibilityRebindActive(
         platformEnabled = isBlockerAccessibilityEnabled(context),
         nowElapsedMs = SystemClock.elapsedRealtime(),
-        windowStartElapsedMs = maxOf(
-            android.os.Process.getStartElapsedRealtime(),
-            BlockerAccessibilityService.disconnectedAtElapsedRealtime.get(),
-        ),
+        windowStartElapsedMs = rebindWindowStartElapsedMs(),
+        justUpdated = packageJustUpdated(context),
     )
+}.getOrDefault(false)
+
+/**
+ * True when an unavailable accessibility reading is being waived by the update-swap grace —
+ * unbound, platform grant read off, yet the package was just replaced inside the window.
+ * The diagnostics ledger records it as `a11y_update_swap_waived` so the waiver stays visible.
+ */
+internal fun accessibilityUpdateSwapWaived(context: Context): Boolean = runCatching {
+    !BlockerAccessibilityService.connected.get() &&
+        !isBlockerAccessibilityEnabled(context) &&
+        packageJustUpdated(context) &&
+        accessibilityRebindWindowOpen(
+            SystemClock.elapsedRealtime(),
+            rebindWindowStartElapsedMs(),
+        )
 }.getOrDefault(false)
 
 /**

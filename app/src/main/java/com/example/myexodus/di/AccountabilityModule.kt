@@ -68,6 +68,7 @@ import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.AccountabilityEventKind
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.applock.AppLockCoordinator
+import com.example.myexodus.settings.accessibilityUpdateSwapWaived
 import com.example.myexodus.settings.isBlockerAccessibilityAvailable
 import com.example.myexodus.settings.isBlockerAccessibilityEnabled
 import com.example.myexodus.blocking.EnforcementForegroundService
@@ -1097,6 +1098,7 @@ object AccountabilityModule {
         // throws states nothing, so the body degrades to the neutral copy instead of a guess.
         diagnostics = diagnostics,
         categoriesEnabled = { DomainIntelGate.hasEnabledCategories(context) },
+        updateSwapWaived = { accessibilityUpdateSwapWaived(context) },
         accessibilityCause = {
             runCatching {
                 if (isBlockerAccessibilityEnabled(context)) {

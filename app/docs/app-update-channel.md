@@ -39,11 +39,50 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-23):** `policy-000059` (sequence 59, OFFER 87/1.1.85, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v87` is the matching APK; publisher state
-`{highestPolicySequence: 59, highestVersionCode: 87}`. `policy-000058` is burned (wrong
+**Current head (2026-12-24):** `policy-000060` (sequence 60, OFFER 88/1.1.86, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v88` is the matching APK; publisher state
+`{highestPolicySequence: 60, highestVersionCode: 88}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-24 (v88/1.1.86).** Carries ADR #354 (the in-place update's
+package swap is a rebind window: the post-update accessibility grant read-off is waived
+inside the 60 s grace; `permissions: a11y_update_swap_waived` ledger row once per process).
+No server deploy. Release notes "v88 (1.1.86): Fixed a false alert right after an in-app
+update that said the accessibility service was revoked. The update itself makes the system
+briefly re-bind the service; the app now treats that moment as the expected rebind window,
+so the partner is no longer told protection was limited when it never was. No action
+needed." Built with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode
+88 / versionName 1.1.86, APK 53,500,909 bytes, SHA-256
+`c899b38cd4b5a9269903ab7fb95be308fb87969d00bea7f68a654ef0279cbb66`, signed by the release
+identity (certificate SHA-256 `8f881880…854b`). Gates before publish: full JVM suite
+BUILD SUCCESSFUL (4m 28s, exit 0 — 329 suites / 3,186 tests / 0 failures / 0 errors / 0
+skipped); `:app:lintDebug` alone "No issues found."; Opengrep 7 rules / 636 files / 0
+findings (32 partially analyzed); Gitleaks 0 leaks (tree 20.61 MB, history 319 commits /
+23.78 MB); Trivy app lockfile 47 HIGH/CRITICAL (43H/4C = prior 46 baseline + 1 HIGH from
+CVE-DB drift, guava CVE-2026-102554), functions 0; `UpdatePolicyTest` 27/27 after signing.
+`artifact-v88` published as an immutable prerelease (`app-release.apk`, 53,500,909 B);
+`policy-000060` published as latest with `update-manifest.json` (1,334 B, SHA-256
+`e56865a186c76152e8a6d54da75a24d8638f095c755fd3c0ef3775d2c78d4819`, payload
+`policySequence` 60, cohort salt `13ac13de20d7d63eb2e31d6bbc528af9`, rollout 100) plus the
+four `dataset-*.json` assets re-attached from policy-000059 (sequence-5 envelopes:
+`dataset-root.json` 2,187 B; `dataset-timestamp.json` 555 B; `dataset-snapshot.json` 551 B;
+`dataset-targets.json` 1,115 B). Verified anonymously: `/releases/latest` redirects to
+`policy-000060`; the live manifest hashes to `e56865a1…d4819`, its signature verifies
+against the update key, and it decodes to sequence 60, OFFER 88/1.1.86 at rollout 100;
+`sign-metadata.mjs check` reports sequence 5, versions {root 1, timestamp 5, snapshot 5,
+targets 5}; the anonymous `artifact-v88` download is 53,500,909 bytes with SHA-256
+`c899b38c…cbb66`. **X6532 physical leg PASSED (2026-12-24, USB adb `12637704AA018447`):**
+`install -r` of the built release APK over v87 (versionCode 88 / versionName 1.1.86,
+`lastUpdateTime` 2026-12-24 13:56:13; upgrade dialog "MyExodus is now on version 1.1.86";
+Settings → About 1.1.86; Protection "Everything we can check is on"); post-upgrade restart
+healthy (EnforcementForegroundService foreground, DnsSinkholeVpnService running, tun0 UP,
+a11y enabled + bound, crash buffer empty); ledger `vpn: start` 13:56:33 → `blocking:
+a11y_connected` 13:56:34 → `vpn: active` 13:56:36 → `vpn: safesearch_on (udp53_only)`
+13:56:38, no `gap_raised_a11y` row (the waiver row itself did not fire — the probe read
+enabled after a ~1 s re-bind; covered by JVM tests); `scripts/rotation-guard.sh` clean
+(accelerometer_rotation=0, user_rotation=0). See
+`device-evidence-2026-12-24-update-swap-a11y-waiver.md`.
 
 **Publication record, 2026-12-23 (v87/1.1.85).** Carries ADR #352 (rule-change rows carry
 the sender's ms instant inside the wire minute — Rules & blocks ordering) and ADR #353
