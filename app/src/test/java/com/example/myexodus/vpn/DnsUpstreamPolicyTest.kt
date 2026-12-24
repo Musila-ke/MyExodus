@@ -115,4 +115,26 @@ class DnsUpstreamPolicyTest {
         assertFalse(DnsUpstreamPolicy.hasGlobalV6Path(emptyList()))
         assertTrue(DnsUpstreamPolicy.hasGlobalV6Path(listOf(linkLocal, v6Primary)))
     }
+
+    @Test
+    fun acceptsAnswer_acceptsEveryEndpointTheQueryWasSentTo() {
+        // ADR #356: an answer landing after the 1 s retry moved on comes from an earlier
+        // candidate — still the real answer to our own query, so it must be accepted; an
+        // endpoint never sent to stays rejected (spoof guard).
+        val sent = setOf(v4Primary, netV4a)
+        assertTrue(DnsUpstreamPolicy.acceptsAnswer(sent, v4Primary))
+        assertTrue(DnsUpstreamPolicy.acceptsAnswer(sent, netV4a))
+        assertFalse(DnsUpstreamPolicy.acceptsAnswer(sent, cloudflareV4))
+        assertTrue(DnsUpstreamPolicy.acceptsAnswer(emptySet(), cloudflareV4))
+    }
+
+    @Test
+    fun transportV6For_ridesV4WhenTheNetworkHasNoGlobalV6Path() {
+        // ADR #356: a v6-addressed client query on a v4-only network has no v6 transport —
+        // asserting v6 here made every such query exhaust after 4 attempts + SERVFAIL.
+        assertTrue(DnsUpstreamPolicy.transportV6For(clientIsV6 = true, v6Available = true))
+        assertFalse(DnsUpstreamPolicy.transportV6For(clientIsV6 = true, v6Available = false))
+        assertFalse(DnsUpstreamPolicy.transportV6For(clientIsV6 = false, v6Available = true))
+        assertFalse(DnsUpstreamPolicy.transportV6For(clientIsV6 = false, v6Available = false))
+    }
 }

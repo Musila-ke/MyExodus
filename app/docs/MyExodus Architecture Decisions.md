@@ -7253,3 +7253,124 @@ between two causes between beats reports only the latest. A phone whose heartbea
 while DEGRADED never sends RECOVERED until the heartbeat resumes (the hub's stale-status
 view still ages). Clients from v86–v88 render the generic DEGRADED copy (no cause) and
 ignore RECOVERED as an unknown state; pre-v86 clients ignore the wake type entirely.
+
+## #356 — Permanent DNS Engine Fixes: Accept Late Answers From Any Attempted Candidate, Path-Aware Transport Family, and Retransmission Reuse (Arsene chronic DNS_UPSTREAM_UNREACHABLE, 2026-12-24)
+
+**Status.** PUBLISHED 2026-12-24 — v90/1.1.88 (`artifact-v90`, `policy-000062` sequence 62,
+rollout 100); X6532 device leg PASSED. See `app/docs/app-update-channel.md` for the full
+publication record.
+
+**Context.** The owner asked to resolve Arsene's chronic DNS failure permanently rather than
+improve its notifications ("sure dns might be failing but i hope we can identify why and
+resolve it permanently not just half half fixes"). Arsene's phone (install
+`fvfM30SSRciOn9n0lMqggf`, Samsung SM-A135F, Android 34; control X6532
+`elH36jDzTQSEEYDqBzaug0`, Android 34) has produced 185 DEGRADED episodes in 6 days (2026-12-18
+to 2026-12-24), with `dns_counters` windows showing 73–85 % of queries exhausted
+(e.g. `q98150_ok3205_rt99999_ex75556_avg1247`, `q99999_ok2725_rt99999_ex84951_avg1170`,
+while healthy X6532 windows read `q3234_ok3081_rt662_ex126_avg140`), and 10,000–19,000
+queries per window accounted neither as answered nor as exhausted (`q − ok − ex`). Storm
+cadence flips ACTIVE→exhausted→DEGRADED every 30–70 s (half-working upstream, 30 s clean
+hold clears, next jittered query re-exhausts). Retry arithmetic on the 12-24 04:30 window
+(`q10866_ok3004_rt23982_ex6341_avg256`) shows ex split across v4 (≈4,669) and v6 (≈1,672)
+with ~290 attempt-1 answers; v6 exhaustion edges occur once per process run (9 edges / 10
+starts on Arsene; 13 / 17 on X6532) because the v6 down flag latches until a v6 answer
+arms the hold — v6-arrived client queries are routine on both phones.
+
+**Root cause (code-proven).** Three defects in the DNS forwarding path, not the
+notification layer — plus a fourth, a protection-state startup race, surfaced on the v90
+device leg:
+1. *Single-slot answer acceptance.* `dnsReceiveLoop` rejected any response whose source was
+   not the most recent `pending.sentTo` (`if (pending.sentTo != null && dp.address !=
+   pending.sentTo) continue`). The 1 s retry overwrites `sentTo` with the next candidate,
+   so a valid answer arriving from the previous candidate after the tick was dropped — the
+   storm-window average latency sitting at 1,170–1,247 ms is exactly that boundary. The
+   query then runs the whole chain to SERVFAIL, the resolver retransmits, and defect 3
+   turns the retransmission into a fresh chain from attempt 1.
+2. *Transport family bound to the client's family.* A client query addressed to the v6
+   sinkhole (`fd00:14:14::53`) was forwarded only through the v6 socket to v6 candidates
+   regardless of whether the network routes v6. On a v4-only network every such query was
+   a guaranteed 4-attempt exhaustion + SERVFAIL (health did not flip because
+   `evaluateHealth` already gates v6 degradation on `v6Available`).
+3. *Same-key overwrite.* `pendingDns[key] = pending` replaced a live entry on a client
+   retransmission with the same transaction id: the first chain was orphaned (never
+   answered, never exhausted, never counted — the `q − ok − ex` mass) and the new chain
+   restarted at attempt 1, doubling the outage window.
+4. *Startup health race (found on the v90 X6532 leg, 2026-12-24 16:42:44).* `evaluateHealth`
+   is called unsynchronized from the vpn-start thread, both dns loop threads, the policy
+   coroutine and the settings observer. The v90 ledger showed `vpn active` at ...764848 and
+   `vpn degraded DNS_LOOP_DOWN` 1 ms later (...764849), with the 16:43:01 heartbeat reading
+   ACTIVE. Interleaving: a thread that read `dnsLoop6Alive=false` before the loop came up
+   passed the `newState == state && code == healthCode` guard alongside the ACTIVE thread,
+   `setState(ACTIVE)` landed first, then the stale thread wrote `healthCode=DNS_LOOP_DOWN`
+   and its phantom DEGRADED row after it (final memory: state ACTIVE, code stale). The
+   reverse order leaves the engine **stuck DEGRADED(DNS_LOOP_DOWN)** — with no further
+   `evaluateHealth` call until a policy emission, recovery-hold clear or loop death — and
+   sends a false partner DEGRADED wake. Pre-existing (untouched by defects 1–3).
+
+**Decision.**
+- `PendingDns.sentTo` is the set of every endpoint the query was sent to (`sentTo =
+  sentTo + upstream`, `lastSentTo` tracks the latest). Acceptance:
+  `DnsUpstreamPolicy.acceptsAnswer(sentTo, from)` = `sentTo.isEmpty() || from in sentTo` —
+  the whole sent set, no longer the latest endpoint only; anti-spoof (§4.7) preserved: an
+  endpoint never sent to is still rejected, and the question match is unchanged. Accepted
+  answers whose source is
+  not `lastSentTo` count in a new `dnsLate` counter, emitted as `_lt<n>` at the end of the
+  `dns_counters` detail (63 chars ≤ 64 cap).
+- Transport family: `DnsUpstreamPolicy.transportV6For(clientIsV6, v6Available)` =
+  `clientIsV6 && v6Available`; `PendingDns.transportV6` (was `isV6`) drives socket choice,
+  candidate family, retry/exhaustion flags, log family and the pending-map key
+  (`"${if (transportV6) 6 else 4}:$id"` — the receive loops key on socket family). The
+  client reply family is unchanged: `VpnPacket.buildUdpPacket` picks the family from the
+  saved client address bytes, not the transport.
+- Retransmission reuse: in `startPending`, if the key holds a non-chase pending with the
+  same question (qname/qtype/qclass), re-send the live entry (`sendPending`) instead of
+  replacing it — same attempts, same chain, `lastSentAtMs` refreshed. A different question
+  under the same key still replaces (cannot be matched on one socket+id).
+- `evaluateHealth()` is `@Synchronized` on the service instance (no other instance-level
+  locks in the file, no lock ordering risk): the read-decide-commit becomes atomic, so the
+  last call always commits the latest flag view — a correct DEGRADED→ACTIVE order may
+  still be recorded, but a stale decision can never overwrite a newer one.
+- The 1 s cadence (ADR #318/#339), candidate order (ADR #318/#350), 30 s recovery hold
+  (ADR #339) and health rules are untouched.
+
+**Rejected.** (a) Lengthening `RETRY_INTERVAL_MS` to hide the acceptance boundary — ADR
+#339 explicitly kept the 1 s cadence and the boundary was a bug in acceptance, not the
+cadence; (b) debouncing DEGRADED on a single exhaustion — masks real outages and leaves
+the failing queries failing (the owner asked for the cause fixed, not the alert muted);
+(c) parsing TCP/53 DNS in the sinkhole — the incident evidence is all on the UDP retry
+path; TCP to the advertised sinkhole still rides the transparent relay to a TEST-NET/ULA
+destination and is recorded under honest limits; (d) harvesting network resolvers from the
+protected socket's underlay only — no field evidence of wrong-network resolvers; existing
+`allNetworks` harvest unchanged.
+
+**Honest limits.** The three forwarding defects are proven in code and match the counter
+evidence (unaccounted mass, boundary latency, per-run v6 edge, storm cadence), and the
+health race was observed live; there is no
+per-query trace from Arsene's phone (Decision 12/INV-7). Post-rollout proof is the `_lt`
+counter and the ok/q ratio on his next `dns_counters` windows. TCP/53 DNS to the advertised
+sinkhole (`192.0.2.53` / `fd00:14:14::53`) is not answered (transparent relay forwards to
+an unroutable destination) — pre-existing, not evidenced in this incident. No MTU guard for
+>1472-byte UDP answers; EDNS0 answers above MTU stay a pre-existing limit.
+
+**Verified.** Targeted JVM: `DnsUpstreamPolicyTest` 12/12 (new:
+`acceptsAnswer_acceptsEveryEndpointTheQueryWasSentTo`,
+`transportV6For_ridesV4WhenTheNetworkHasNoGlobalV6Path`), `EngineHealthTest` 9/9 PASSED.
+Full suite: 329 suites / 3,192 tests / 0 failures / 0 errors / 0 skipped (pre-sync 4m37s;
+post-`@Synchronized` 7m09s). Lint alone: "No issues found." Gates at final wrap: Opengrep
+7 rules / 636 files / 0 findings (32 partially analyzed); Gitleaks tree 20.66 MB + history
+321 commits / 23.84 MB, 0 leaks; Trivy app lockfile 47 (43H/4C, v89-baseline identical),
+functions 0. APK 53,506,489 B, SHA-256
+`d021b37c1defd3b5cf240c41b06e5e88ff14fc13c6924973e583a2251b049871`; `UpdatePolicyTest`
+27/27 after signing. Published: `artifact-v90` (prerelease, `app-release.apk`) and
+`policy-000062` (latest, manifest 1,450 B SHA-256
+`84d3db0e33cfd7ec0125300b1b98aa57747340c3ad93ef203fc03b8eda453119`, sequence 62, OFFER
+90/1.1.88, rollout 100, salt `584c000faf2c302272887f7a174698c1`; dataset assets re-attached
+byte-identical from policy-000061); anonymous manifest + APK download verified.
+X6532 physical leg (2026-12-24, wireless adb): `install -r` over v89 (firstInstallTime
+preserved), launch, ledger `vpn start` → `vpn degraded DNS_LOOP_DOWN` → `vpn active`
+(serialized, last row active), `vpn safesearch_on udp53_only`, heartbeat `state=ACTIVE
+cause=null accepted=true` 17:11:17, DNS resolution working. The pre-fix v90 launch on the
+same device reproduced the startup race live (phantom `vpn degraded DNS_LOOP_DOWN` row
+1 ms after `vpn active`, heartbeat still ACTIVE) — fixed in the published build. Rotation
+guard clean. Not yet observed: Arsene's post-update `dns_counters` windows (`_lt` and ok/q
+ratio) — the rollout will show whether his exhaustion rate drops.

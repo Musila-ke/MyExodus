@@ -39,11 +39,48 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-24):** `policy-000061` (sequence 61, OFFER 89/1.1.87, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v89` is the matching APK; publisher state
-`{highestPolicySequence: 61, highestVersionCode: 89}`. `policy-000058` is burned (wrong
+**Current head (2026-12-24):** `policy-000062` (sequence 62, OFFER 90/1.1.88, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v90` is the matching APK; publisher state
+`{highestPolicySequence: 62, highestVersionCode: 90}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-24 (v90/1.1.88).** Carries ADR #356 (permanent DNS engine
+fixes: accept a valid answer from any candidate the query was sent to, path-aware transport
+family for v6-addressed client queries, retransmission reuse instead of same-key overwrite,
+and `@Synchronized` on `evaluateHealth()` for the observed startup ACTIVE→DEGRADED race).
+Release notes "v90 (1.1.88): Fixed the repeated \"protection is limited — DNS is failing\"
+alerts. The DNS forwarding engine could discard a valid answer that arrived just after it
+retried another server, sent IPv6 queries over an IPv6 path the network didn't have, and
+restarted a query's retry chain when the phone already retried it. Each of these could end
+in a failed lookup and a false \"limited\" report. No action needed." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 90 / versionName
+1.1.88, APK 53,506,489 bytes, SHA-256
+`d021b37c1defd3b5cf240c41b06e5e88ff14fc13c6924973e583a2251b049871`. Gates before publish:
+full JVM suite BUILD SUCCESSFUL (329 suites, 3,192 tests / 0 failures / 0 errors / 0
+skipped; 4m37s pre-sync + 7m09s post-sync runs); `:app:lintDebug` alone "No issues found.";
+Opengrep 7 rules / 636 files / 0 findings (32 partially analyzed); Gitleaks 0 leaks (tree
+20.66 MB, history 321 commits / 23.84 MB); Trivy app lockfile 47 (43H/4C, v89-baseline
+identical), functions 0; `UpdatePolicyTest` 27/27 after signing. `artifact-v90` published as
+an immutable prerelease (`app-release.apk`, 53,506,489 B); `policy-000062` published as
+latest with `update-manifest.json` (1,450 B, SHA-256
+`84d3db0e33cfd7ec0125300b1b98aa57747340c3ad93ef203fc03b8eda453119`, payload `policySequence`
+62, cohort salt `584c000faf2c302272887f7a174698c1`, rollout 100) plus the four
+`dataset-*.json` assets re-attached from policy-000061 (sequence-5 envelopes). Verified
+anonymously: the live `/releases/latest/download/update-manifest.json` is byte-identical to
+the local envelope and decodes to sequence 62, OFFER 90/1.1.88 at rollout 100; the anonymous
+`artifact-v90` download is 53,506,489 bytes with SHA-256 `d021b37c…9871`. **X6532 physical
+leg PASSED (2026-12-24, wireless adb `192.168.0.106:5555`):** `install -r` of the built
+release APK over the pre-sync v90 build (versionCode 90 / versionName 1.1.88,
+firstInstallTime 2026-11-15 17:13:06 preserved); first v90 launch showed the pre-existing
+`evaluateHealth` race (ledger `vpn active` ...764848 then phantom `vpn degraded
+DNS_LOOP_DOWN` ...764849 while heartbeat read ACTIVE) → fixed with `@Synchronized` and
+rebuilt; relaunch ledger read `vpn start` → `vpn degraded DNS_LOOP_DOWN` → `vpn active`
+(80 ms apart, correct serialized order), `vpn safesearch_on udp53_only`, heartbeat
+`state=ACTIVE cause=null accepted=true` 17:11:17, DNS resolving (`ping example.com` →
+172.66.147.243). `scripts/rotation-guard.sh` clean (accelerometer_rotation=0). See ADR #356.
+
+**Publication record, 2026-12-24 (v89/1.1.87).** Carries ADR #355 (cause-aware protection
 
 **Publication record, 2026-12-24 (v89/1.1.87).** Carries ADR #355 (cause-aware protection
 wake: closed DEGRADED cause vocabulary, RECOVERED close-out). Functions deployed

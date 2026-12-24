@@ -77,4 +77,21 @@ object DnsUpstreamPolicy {
     fun hasGlobalV6Path(addresses: List<InetAddress>): Boolean = addresses.any {
         it is Inet6Address && !it.isLinkLocalAddress && !it.isSiteLocalAddress
     }
+
+    /**
+     * ADR #356 §4.7: the accepted answer sources are every endpoint the query was sent to,
+     * not just the latest one — an answer that lands after the 1 s retry moved to the next
+     * candidate is still the answer to our own query. Empty means no send was recorded yet
+     * (send/record race); the question match alone guards the entry then.
+     */
+    fun acceptsAnswer(sentTo: Set<InetAddress>, from: InetAddress): Boolean =
+        sentTo.isEmpty() || from in sentTo
+
+    /**
+     * ADR #356: the upstream transport family. A v6 client query only has a v6 transport when
+     * the network routes v6 ([hasGlobalV6Path]); on a v4-only network it rides the v4 socket.
+     * The reply family is decided by the saved client addresses, not the transport.
+     */
+    fun transportV6For(clientIsV6: Boolean, v6Available: Boolean): Boolean =
+        clientIsV6 && v6Available
 }

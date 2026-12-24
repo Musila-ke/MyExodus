@@ -217,6 +217,8 @@ class DnsSinkholeVpnService : VpnService() {
     private val dnsLatencySumMs = AtomicLong()
     private val dnsNetCacheHits = AtomicLong()
     private val dnsNetCacheMisses = AtomicLong()
+    /** ADR #356: answers accepted from an earlier candidate after the retry moved on. */
+    private val dnsLate = AtomicLong()
     @Volatile private var dnsCountersSinceMs = SystemClock.elapsedRealtime()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -431,6 +433,11 @@ class DnsSinkholeVpnService : VpnService() {
     }
 
     /** Plan §8.4: never conflate "TUN up" with "filtering functioning". */
+    // ADR #356: callers span the dns4/dns6/retry threads, the policy coroutine and the settings
+    // observer. Unsynchronized, two calls both passed the change guard on a stale STARTING and
+    // the slower one overwrote the newer state/healthCode — a phantom DEGRADED row on X6532
+    // (16:42:44, ACTIVE then DNS_LOOP_DOWN 1 ms apart) or a stuck DEGRADED (false partner wake).
+    @Synchronized
     private fun evaluateHealth() {
         if (!running) return
         val privateDnsActive = EngineHealth.strictPrivateDns(privateDnsMode)
@@ -695,21 +702,36 @@ class DnsSinkholeVpnService : VpnService() {
         query: DnsMessages.Query,
     ) {
         val payload = packet.copyOfRange(udp.payloadOffset, udp.payloadOffset + udp.payloadLength)
+        // ADR #356: v6 client queries ride the v4 transport unless the network routes v6; the
+        // key family is the transport family the receive loops match on.
+        val transportV6 = DnsUpstreamPolicy.transportV6For(ip.isV6, networkDns().v6Available)
+        val key = "${if (transportV6) 6 else 4}:${query.id}"
+        dnsQueries.incrementAndGet()
+        // ADR #356: a client retransmission (same transport key and question) re-sends the
+        // live entry instead of replacing it — replacing orphaned the in-flight chain and
+        // restarted attempts at 1, leaving both attempts unanswered.
+        val existing = pendingDns[key]
+        if (existing != null && existing.chase == null &&
+            existing.query.qname == query.qname &&
+            existing.query.qtype == query.qtype &&
+            existing.query.qclass == query.qclass
+        ) {
+            sendPending(existing, key)
+            return
+        }
         // Hold the query bytes + a prebuilt SERVFAIL so the retry and exhaustion paths need
         // nothing from this packet afterwards.
-        val key = "${ip.version}:${query.id}"
         val pending = PendingDns(
             deviceIp = ip.src,
             devicePort = udp.srcPort,
             dnsIp = ip.dst,
-            isV6 = ip.isV6,
+            transportV6 = transportV6,
             queryBytes = payload,
             // Offset-0 copy: the receive path rebuilds responses from queryBytes alone.
             query = query.copy(questionEnd = query.questionEnd - udp.payloadOffset),
             servFailBytes = DnsMessages.buildServFail(query, packet, udp.payloadOffset),
         )
         pendingDns[key] = pending
-        dnsQueries.incrementAndGet()
         sendPending(pending, key)
     }
 
@@ -725,12 +747,13 @@ class DnsSinkholeVpnService : VpnService() {
         query: DnsMessages.Query,
         target: String,
     ) {
+        val transportV6 = DnsUpstreamPolicy.transportV6For(ip.isV6, networkDns().v6Available)
         var chaseId: Int
         var key: String
         var tries = 0
         do {
             chaseId = java.util.concurrent.ThreadLocalRandom.current().nextInt(0x10000)
-            key = "${ip.version}:$chaseId"
+            key = "${if (transportV6) 6 else 4}:$chaseId"
         } while (pendingDns.containsKey(key) && ++tries < 64)
         if (pendingDns.containsKey(key)) return // client retries
         val chaseBytes = DnsMessages.buildQuery(target, chaseId, query.qtype)
@@ -739,7 +762,7 @@ class DnsSinkholeVpnService : VpnService() {
             deviceIp = ip.src,
             devicePort = udp.srcPort,
             dnsIp = ip.dst,
-            isV6 = ip.isV6,
+            transportV6 = transportV6,
             queryBytes = chaseBytes,
             query = chaseQuery,
             servFailBytes = DnsMessages.buildServFail(query, packet, udp.payloadOffset),
@@ -757,19 +780,22 @@ class DnsSinkholeVpnService : VpnService() {
      * IOException — left the device to time out, which is the public-Wi-Fi defect (ADR #318).
      */
     private fun sendPending(pending: PendingDns, key: String) {
-        val socket = (if (pending.isV6) dnsSocket6 else dnsSocket4) ?: return
-        val candidates = candidatesFor(pending.isV6)
+        val socket = (if (pending.transportV6) dnsSocket6 else dnsSocket4) ?: return
+        val candidates = candidatesFor(pending.transportV6)
         val upstream = DnsUpstreamPolicy.pick(candidates, pending.attempts - 1) ?: return
         try {
             socket.send(DatagramPacket(pending.queryBytes, pending.queryBytes.size, upstream, 53))
-            pending.sentTo = upstream // §4.7 step 8: only this endpoint can answer this attempt
+            // §4.7 step 8: only endpoints this query was sent to can answer it (ADR #356: the
+            // whole sent set, not just the latest attempt's endpoint).
+            pending.sentTo = pending.sentTo + upstream
+            pending.lastSentTo = upstream
         } catch (e: IOException) {
             // Next attempt tries the next candidate; exhaustion answers SERVFAIL.
         }
         // INV-7: family and attempt counts only — the retry trail is the field evidence that a
         // network is blocking its primary upstream (ADR #318).
         if (pending.attempts > 1) {
-            Log.i(TAG, "dns upstream retry v${if (pending.isV6) 6 else 4} attempt=${pending.attempts}/${DnsUpstreamPolicy.maxAttempts(candidates)}")
+            Log.i(TAG, "dns upstream retry v${if (pending.transportV6) 6 else 4} attempt=${pending.attempts}/${DnsUpstreamPolicy.maxAttempts(candidates)}")
         }
         pending.lastSentAtMs = SystemClock.elapsedRealtime()
     }
@@ -824,7 +850,7 @@ class DnsSinkholeVpnService : VpnService() {
             val now = SystemClock.elapsedRealtime()
             for ((key, pending) in pendingDns) {
                 if (now - pending.lastSentAtMs < DnsUpstreamPolicy.RETRY_INTERVAL_MS) continue
-                if (pending.attempts >= DnsUpstreamPolicy.maxAttempts(candidatesFor(pending.isV6))) {
+                if (pending.attempts >= DnsUpstreamPolicy.maxAttempts(candidatesFor(pending.transportV6))) {
                     dnsExhausted(pending, key)
                     continue
                 }
@@ -855,12 +881,13 @@ class DnsSinkholeVpnService : VpnService() {
         val latN = dnsLatencyCount.getAndSet(0)
         val hit = dnsNetCacheHits.getAndSet(0)
         val miss = dnsNetCacheMisses.getAndSet(0)
+        val late = dnsLate.getAndSet(0)
         if (q == 0L && rt == 0L && ex == 0L) return
         val avg = if (latN > 0) latSum / latN else 0L
         fun c(v: Long) = v.coerceIn(0, 99999)
         diagnostics?.record(
             DiagnosticArea.VPN, "dns_counters",
-            "q${c(q)}_ok${c(ok)}_rt${c(rt)}_ex${c(ex)}_avg${c(avg)}_ch${c(hit)}_cm${c(miss)}",
+            "q${c(q)}_ok${c(ok)}_rt${c(rt)}_ex${c(ex)}_avg${c(avg)}_ch${c(hit)}_cm${c(miss)}_lt${c(late)}",
         )
     }
 
@@ -872,9 +899,9 @@ class DnsSinkholeVpnService : VpnService() {
         val reply = VpnPacket.buildUdpPacket(pending.dnsIp, pending.deviceIp, 53, pending.devicePort, pending.servFailBytes)
         val written = writeTun(reply)
         // INV-7: family and attempt counts only — no addresses or names.
-        Log.w(TAG, "dns upstream exhausted v${if (pending.isV6) 6 else 4} attempts=${pending.attempts} servfail-written=$written")
-        val wasDown = if (pending.isV6) upstreamDown6 else upstreamDown4
-        if (pending.isV6) {
+        Log.w(TAG, "dns upstream exhausted v${if (pending.transportV6) 6 else 4} attempts=${pending.attempts} servfail-written=$written")
+        val wasDown = if (pending.transportV6) upstreamDown6 else upstreamDown4
+        if (pending.transportV6) {
             upstreamDown6 = true
             recoveryHold6.onExhaustion()
         } else {
@@ -886,7 +913,7 @@ class DnsSinkholeVpnService : VpnService() {
         // 30-day timeline the report promises. One row per family per outage; the family flag
         // clears only after a clean window with no exhaustion (ADR #339).
         if (!wasDown) {
-            diagnostics?.record(DiagnosticArea.VPN, "dns_upstream_exhausted", "v${if (pending.isV6) 6 else 4}")
+            diagnostics?.record(DiagnosticArea.VPN, "dns_upstream_exhausted", "v${if (pending.transportV6) 6 else 4}")
             evaluateHealth()
         }
     }
@@ -905,16 +932,18 @@ class DnsSinkholeVpnService : VpnService() {
                 val id = VpnPacket.readShort(buf, 0) and 0xFFFF
                 val key = "${if (isV6) 6 else 4}:$id"
                 val pending = pendingDns[key] ?: continue
-                // §4.7 step 8: a response is accepted only when it comes from the endpoint this
-                // attempt was sent to AND answers exactly the held question. Anything else is
-                // ignored without consuming the pending entry — the real answer (or the SERVFAIL
-                // deadline) still has its chance; no cache or diagnostic observes it.
-                if (pending.sentTo != null && dp.address != pending.sentTo) continue
+                // §4.7 step 8: a response is accepted only when it comes from an endpoint this
+                // query was sent to AND answers exactly the held question. ADR #356: the whole
+                // sent set, not just the latest attempt's endpoint — a late answer that lands
+                // after the 1 s retry moved on is still the answer to our own query. Anything
+                // else is ignored without consuming the pending entry.
+                if (!DnsUpstreamPolicy.acceptsAnswer(pending.sentTo, dp.address)) continue
                 val payload = buf.copyOf(dp.length)
                 val query = pending.query
                 if (!DnsMessages.matchesResponse(payload, query.qname, query.qtype, query.qclass)) continue
                 if (!pendingDns.remove(key, pending)) continue
                 dnsAnswered.incrementAndGet()
+                if (dp.address != pending.lastSentTo) dnsLate.incrementAndGet()
                 dnsLatencyCount.incrementAndGet()
                 dnsLatencySumMs.addAndGet(SystemClock.elapsedRealtime() - pending.startedAtMs)
                 // An answer arms this family's recovery window (ADR #339): the flag clears in
@@ -1566,7 +1595,8 @@ class DnsSinkholeVpnService : VpnService() {
         val deviceIp: ByteArray,
         val devicePort: Int,
         val dnsIp: ByteArray,
-        val isV6: Boolean,
+        /** Upstream transport family (ADR #356); the reply family comes from the saved client addresses. */
+        val transportV6: Boolean,
         val queryBytes: ByteArray,
         /** Parsed question, offsets relative to [queryBytes] (message at 0). */
         val query: DnsMessages.Query,
@@ -1581,7 +1611,10 @@ class DnsSinkholeVpnService : VpnService() {
         /** First-send stamp for the 6 h latency average (observability directive 2026-12-22). */
         val startedAtMs = SystemClock.elapsedRealtime()
 
-        /** Endpoint of the latest successful send; only it may answer this attempt (§4.7). */
-        @Volatile var sentTo: InetAddress? = null
+        /** Every endpoint this query was sent to (§4.7, ADR #356); only they may answer it. */
+        @Volatile var sentTo: Set<InetAddress> = emptySet()
+
+        /** Endpoint of the latest successful send; anything else accepted is a late answer. */
+        @Volatile var lastSentTo: InetAddress? = null
     }
 }
