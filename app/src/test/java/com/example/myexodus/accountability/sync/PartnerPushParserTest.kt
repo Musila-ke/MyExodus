@@ -382,6 +382,65 @@ class PartnerPushParserTest {
     }
 
     @Test
+    fun protectionUpdateWake_carriesTheClosedCauseOnlyForDegraded() {
+        // ADR #355: DEGRADED carries a closed cause token; an unknown cause or a cause on a
+        // non-DEGRADED state is dropped to null (generic copy) without losing the event.
+        val degraded = PartnerPushParser.parse(
+            mapOf(
+                "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE", "id" to MESSAGE_ID,
+                "state" to "DEGRADED", "cause" to "DNS_UPSTREAM_UNREACHABLE",
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.ProtectionUpdate(
+                MESSAGE_ID, PartnerPushParser.STATE_DEGRADED, null,
+                PartnerPushParser.CAUSE_DNS_UPSTREAM_UNREACHABLE,
+            ),
+            degraded,
+        )
+        assertEquals(
+            PartnerPushWake.ProtectionUpdate(MESSAGE_ID, PartnerPushParser.STATE_DEGRADED),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE", "id" to MESSAGE_ID,
+                    "state" to "DEGRADED", "cause" to "FREE TEXT",
+                ),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.ProtectionUpdate(MESSAGE_ID, PartnerPushParser.STATE_STOPPED),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE", "id" to MESSAGE_ID,
+                    "state" to "STOPPED", "cause" to "DNS_UPSTREAM_UNREACHABLE",
+                ),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.ProtectionUpdate(MESSAGE_ID, PartnerPushParser.STATE_RECOVERED),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE", "id" to MESSAGE_ID,
+                    "state" to "RECOVERED",
+                ),
+            ),
+        )
+        for (cause in listOf(
+            "DNS_UPSTREAM_UNREACHABLE", "PRIVATE_DNS_ACTIVE", "DNS_LOOP_DOWN", "FILTER_DATA",
+        )) {
+            assertEquals(
+                cause,
+                (PartnerPushParser.parse(
+                    mapOf(
+                        "v" to "1", "type" to "PARTNER_PROTECTION_UPDATE", "id" to MESSAGE_ID,
+                        "state" to "DEGRADED", "cause" to cause,
+                    ),
+                ) as PartnerPushWake.ProtectionUpdate).cause,
+            )
+        }
+    }
+
+    @Test
     fun protectionUpdateWake_withAnUnknownStateOrBadId_isIgnored() {
         for (state in listOf("ACTIVE", "DISABLED", "stopped", "", "ON")) {
             assertEquals(

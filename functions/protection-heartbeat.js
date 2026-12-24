@@ -101,6 +101,7 @@ function createSubmitProtectionHeartbeatHandler({ db, now = () => Date.now() }) 
           uid: auth.uid,
           installationId: heartbeat.installationId,
           state: heartbeat.state,
+          cause: heartbeat.cause,
           freshness: heartbeat.freshness,
           datasetSequence: heartbeat.datasetSequence,
           policyGeneration: heartbeat.policyGeneration,
@@ -128,6 +129,8 @@ function createSubmitProtectionHeartbeatHandler({ db, now = () => Date.now() }) 
               pairId: pair.pairId,
               notificationId: id,
               state: notify.notifyState,
+              // ADR #355: the notifying beat's cause rides the wake (null unless DEGRADED).
+              cause: heartbeat.cause,
               status: 'PENDING',
               attempts: 0,
               createdAtMs: nowMs,

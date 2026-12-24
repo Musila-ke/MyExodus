@@ -43,7 +43,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   2026-12-11): the wake is the event — an opaque id plus the routing pair id; the copy
  *   renders locally and the tap opens that pair's reports page.
  * - `PARTNER_PROTECTION_UPDATE` (ADR #350): the phone's protection turned off (STOPPED) or
- *   stayed limited past the server's debounce (DEGRADED); closed state vocabulary.
+ *   stayed limited past the server's debounce (DEGRADED); the announced episode ended is
+ *   RECOVERED and DEGRADED carries a closed cause token (ADR #355).
  *
  * All other callbacks enqueue the same one-time partner-sync work rather than doing work
  * inline: the service's execution window is short. The work is EXPEDITED (owner ruling
@@ -152,9 +153,10 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.pairId,
                 )
             }
-            // ADR #350: the phone's protection turned off or stayed limited past the
-            // server's debounce — the event itself must reach this phone now. Closed state
-            // vocabulary; the copy renders locally, the tap opens the pair's reports page.
+            // ADR #350: the phone's protection turned off, stayed limited past the server's
+            // debounce, or the announced episode ended (RECOVERED, ADR #355) — the event
+            // itself must reach this phone now. Closed state and cause vocabulary; the copy
+            // renders locally, the tap opens the pair's reports page.
             is PartnerPushWake.ProtectionUpdate -> {
                 Log.i(TAG, "protection update wake")
                 diagnostics?.record(DiagnosticArea.PARTNER, "protection_push", wake.state)
@@ -164,6 +166,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.state,
                     wake.pairId,
                     partnerNameFor(wake.pairId),
+                    wake.cause,
                 )
             }
             PartnerPushWake.Ignored -> {

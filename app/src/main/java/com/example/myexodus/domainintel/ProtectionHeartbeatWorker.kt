@@ -71,12 +71,17 @@ class ProtectionHeartbeatWorker @AssistedInject constructor(
         if (dao.protectionSharing()?.enabled != true) return Result.success()
 
         val override = inputData.getString(ProtectionHeartbeat.KEY_STATE_OVERRIDE)
+        val status = runtime.status.value
+        val engine = DnsSinkholeVpnService.state
         val state = override
-            ?: ProtectionHeartbeatWire.stateOf(
-                runtime.status.value,
-                DnsSinkholeVpnService.state,
-            )
+            ?: ProtectionHeartbeatWire.stateOf(status, engine)
             ?: return Result.success()
+        // ADR #355: the closed cause rides a DEGRADED beat so the partner wake can say why.
+        val cause = if (state == "DEGRADED") {
+            ProtectionHeartbeatWire.causeOf(status, engine, DnsSinkholeVpnService.healthCode)
+        } else {
+            null
+        }
 
         if (!registrar.register()) return Result.retry()
         val fid = PushInstallationRegistrar.installationIdOf() ?: return Result.retry()
@@ -92,9 +97,10 @@ class ProtectionHeartbeatWorker @AssistedInject constructor(
                 appVersion = BuildConfig.VERSION_NAME,
                 pairingVersion = pairingVersion,
                 challenge = challenge,
+                cause = cause,
             )
         }
-        Log.i(TAG, "heartbeat state=$state accepted=$accepted")
+        Log.i(TAG, "heartbeat state=$state cause=$cause accepted=$accepted")
         return Result.success()
     }
 

@@ -335,12 +335,14 @@ function buildSharingWakeData(notificationId, active, scope, categoryIds, pairId
 }
 
 /**
- * ADR #350: protection-state wake. STOPPED (protection turned off on the device) or DEGRADED
- * (an episode sustained past the debounce) — a closed two-value vocabulary, plus the opaque
- * notification id and the routing pair id. No device, installation or account data.
+ * ADR #350 / ADR #355: protection-state wake. STOPPED (protection turned off on the device),
+ * DEGRADED (an episode sustained past the debounce) or RECOVERED (that episode ended) — a
+ * closed vocabulary, plus the opaque notification id, the routing pair id, and for DEGRADED
+ * the closed cause token (why protection is limited). No device, installation or account data.
  */
-function buildProtectionWakeData(notificationId, state, pairId) {
+function buildProtectionWakeData(notificationId, state, pairId, cause) {
   const data = { v: '1', type: 'PARTNER_PROTECTION_UPDATE', id: notificationId, state };
+  if (typeof cause === 'string' && cause.length > 0) data.cause = cause;
   if (typeof pairId === 'string' && pairId.length > 0) data.pairId = pairId;
   return data;
 }

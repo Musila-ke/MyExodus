@@ -30,6 +30,16 @@ const MIN_ACCEPT_INTERVAL_MS = 5 * 1000;
 
 const PROTECTION_STATES = Object.freeze(['ACTIVE', 'DEGRADED', 'STOPPED', 'DISABLED']);
 const FRESHNESS_STATES = Object.freeze(['FRESH', 'STALE', 'INVALID', 'MISSING', 'NONE']);
+// ADR #355: closed DEGRADED-cause vocabulary — why protection is limited (DNS upstream
+// failing, strict Private DNS bypassing, DNS filter loop down, filter data not loaded). Only
+// meaningful when state is DEGRADED; absent/unknown is dropped to null so the partner copy
+// falls back to the generic "limited" line. Never free text (Decision 12).
+const PROTECTION_CAUSES = Object.freeze([
+  'DNS_UPSTREAM_UNREACHABLE',
+  'PRIVATE_DNS_ACTIVE',
+  'DNS_LOOP_DOWN',
+  'FILTER_DATA',
+]);
 // Partner-visible state computed on read; never stored as a report from the device (§4.12
 // "This means status is unknown; it does not prove that the user deliberately disabled
 // protection").
@@ -48,6 +58,10 @@ function isProtectionState(value) {
 
 function isFreshnessState(value) {
   return typeof value === 'string' && FRESHNESS_STATES.includes(value);
+}
+
+function isProtectionCause(value) {
+  return typeof value === 'string' && PROTECTION_CAUSES.includes(value);
 }
 
 function isChallenge(value) {
@@ -84,6 +98,7 @@ function validateHeartbeatInput(data) {
     heartbeat: {
       installationId: data.installationId,
       state: data.state,
+      cause: data.state === 'DEGRADED' && isProtectionCause(data.cause) ? data.cause : null,
       freshness: data.freshness,
       datasetSequence: data.datasetSequence,
       policyGeneration: data.policyGeneration,
@@ -190,8 +205,11 @@ function visibleProtectionStatus(consentData, statusData, nowMs, lastCheckInAtMs
  *   [DEGRADED_NOTIFY_AFTER_MS]. Continuity breaks when the previous beat was another state or
  *   arrived more than the unknown window ago (the device was silent — what happened in
  *   between is unknown, so the episode restarts).
+ * - RECOVERED (ADR #355): the announced DEGRADED episode ended — the next beat reports
+ *   ACTIVE. Only when the partner was actually told (degradedNotified), so a flap that never
+ *   announced gets no "back to normal" notice either.
  *
- * @returns {{ notifyState: 'STOPPED'|'DEGRADED'|null, degradedSinceMs: number|null,
+ * @returns {{ notifyState: 'STOPPED'|'DEGRADED'|'RECOVERED'|null, degradedSinceMs: number|null,
  *            degradedNotified: boolean }} bookkeeping is stored on the status row.
  */
 function decideProtectionNotification(previous, next, nowMs) {
@@ -217,6 +235,9 @@ function decideProtectionNotification(previous, next, nowMs) {
       degradedNotified: false,
     };
   }
+  if (next.state === 'ACTIVE' && previous && previous.degradedNotified === true) {
+    return { notifyState: 'RECOVERED', degradedSinceMs: null, degradedNotified: false };
+  }
   return { notifyState: null, degradedSinceMs: null, degradedNotified: false };
 }
 
@@ -228,9 +249,11 @@ module.exports = {
   DEGRADED_NOTIFY_AFTER_MS,
   PROTECTION_STATES,
   FRESHNESS_STATES,
+  PROTECTION_CAUSES,
   NO_RECENT_CHECK_IN,
   isProtectionState,
   isFreshnessState,
+  isProtectionCause,
   isChallenge,
   validateHeartbeatInput,
   decideHeartbeat,

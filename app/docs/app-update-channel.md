@@ -39,11 +39,49 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-24):** `policy-000060` (sequence 60, OFFER 88/1.1.86, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v88` is the matching APK; publisher state
-`{highestPolicySequence: 60, highestVersionCode: 88}`. `policy-000058` is burned (wrong
+**Current head (2026-12-24):** `policy-000061` (sequence 61, OFFER 89/1.1.87, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v89` is the matching APK; publisher state
+`{highestPolicySequence: 61, highestVersionCode: 89}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-24 (v89/1.1.87).** Carries ADR #355 (cause-aware protection
+wake: closed DEGRADED cause vocabulary, RECOVERED close-out). Functions deployed
+2026-12-24T12:39Z: `submitProtectionHeartbeat`, `getCategoryInbox`,
+`categoryNotifyTrigger`, `categoryNotifySweep` (deployed source zips byte-diffed identical
+to repo). Release notes "v89 (1.1.87): The partner \"protection is limited\" notification
+now says why: whether the phone's DNS is failing (usually clears by itself), Private DNS
+is bypassing the filter (setting Private DNS to Off or Automatic fixes that), the DNS
+filter stopped running, or the filter data isn't ready yet. When a limited episode you
+were told about ends, a new notification says protection is back to normal. No action
+needed." Built with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode
+89 / versionName 1.1.87, APK 53,506,489 bytes, SHA-256
+`31e439d1bbe60807cdfd8dec0a2ff82e9397f52050b99bc4a25ac743f62ac009`, signed by the release
+identity (certificate SHA-256 `8f881880…854b`). Gates before publish: full JVM suite
+BUILD SUCCESSFUL (3,190 tests / 0 failures / 0 errors / 0 skipped); `:app:lintDebug` alone
+"No issues found."; Opengrep 7 rules / 636 files / 0 findings (32 partially analyzed);
+Gitleaks 0 leaks (tree 20.65 MB, history 320 commits / 23.80 MB); Trivy app lockfile 47
+HIGH/CRITICAL (43H/4C, v88-baseline identical), functions 0; `UpdatePolicyTest` 27/27
+after signing. `artifact-v89` published as an immutable prerelease (`app-release.apk`,
+53,506,489 B); `policy-000061` published as latest with `update-manifest.json` (1,454 B,
+SHA-256 `77580a4605a35e7481cb6165298057696799a1e98db1d130a6a8301718eb986d`, payload
+`policySequence` 61, cohort salt `753dc57dace23bd6e8b17d9b29f1485d`, rollout 100) plus the
+four `dataset-*.json` assets re-attached from policy-000060 (sequence-5 envelopes).
+Verified anonymously: the live `/releases/latest/download/update-manifest.json` is
+byte-identical to the local envelope and decodes to sequence 61, OFFER 89/1.1.87 at
+rollout 100; the anonymous `artifact-v89` download is 53,506,489 bytes with SHA-256
+`31e439d1…c009`. **X6532 physical leg PASSED (2026-12-24, wireless adb
+`192.168.0.106:5555`):** `install -r` of the built release APK over v88 (versionCode 89 /
+versionName 1.1.87, firstInstallTime 2026-11-15 17:13:06 preserved); heartbeat accepted
+(appVersion 1.1.87, ACTIVE, cause null); `settings put global private_dns_mode hostname` →
+logcat `MARKER: vpn-state DEGRADED PRIVATE_DNS_ACTIVE` 15:44:23 and `heartbeat
+state=DEGRADED cause=PRIVATE_DNS_ACTIVE accepted=true` 15:44:27; restore off → `MARKER:
+vpn-state ACTIVE` 15:44:34 and `heartbeat state=ACTIVE cause=null accepted=true`
+15:44:38; server doc after: ACTIVE, cause null, degradedNotified false, degradedSinceMs
+null, no new outbox row (debounce held); FCM render proofs on X6532 for DEGRADED
+DNS_UPSTREAM_UNREACHABLE, DEGRADED PRIVATE_DNS_ACTIVE and RECOVERED (named + public
+copy each); test notifications dismissed; `scripts/rotation-guard.sh` clean
+(accelerometer_rotation=0, user_rotation=0). See ADR #355.
 
 **Publication record, 2026-12-24 (v88/1.1.86).** Carries ADR #354 (the in-place update's
 package swap is a rebind window: the post-update accessibility grant read-off is waived

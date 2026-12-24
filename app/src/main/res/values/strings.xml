@@ -1023,12 +1023,23 @@
     <string name="partner_sharing_update_protection_on">Protection status sharing turned on. Tap to review.</string>
     <string name="partner_sharing_update_protection_off">Protection status sharing turned off. Tap to review.</string>
     <!-- ADR #350: the protection-state wake (STOPPED / debounced DEGRADED). Closed state
-         vocabulary; copy mirrors the protection card wording. -->
+         vocabulary; copy mirrors the protection card wording. ADR #355 adds the cause-specific
+         DEGRADED copies (closed cause vocabulary) and the RECOVERED notice. -->
     <string name="partner_protection_update_title">Protection update</string>
     <string name="partner_protection_update_text_stopped">The phone’s last report says protection is off. Tap to review.</string>
     <string name="partner_protection_update_text_degraded">The phone’s last report says protection is limited. Tap to review.</string>
     <string name="partner_protection_update_text_stopped_named">%1$s’s phone last reported protection is off. Tap to review.</string>
     <string name="partner_protection_update_text_degraded_named">%1$s’s phone last reported protection is limited. Tap to review.</string>
+    <string name="partner_protection_update_text_recovered">The phone’s last report says protection is back to normal. Tap to review.</string>
+    <string name="partner_protection_update_text_recovered_named">%1$s’s phone last reported protection is back to normal. Tap to review.</string>
+    <string name="partner_protection_update_text_degraded_dns">The phone’s last report says protection is limited because its DNS is failing. Some blocks may not run; this usually clears by itself. Tap to review.</string>
+    <string name="partner_protection_update_text_degraded_dns_named">%1$s’s phone last reported protection is limited because its DNS is failing. Some blocks may not run; this usually clears by itself. Tap to review.</string>
+    <string name="partner_protection_update_text_degraded_private_dns">The phone’s last report says protection is limited because Private DNS is bypassing it. Setting Private DNS to Off or Automatic fixes it. Tap to review.</string>
+    <string name="partner_protection_update_text_degraded_private_dns_named">%1$s’s phone last reported protection is limited because Private DNS is bypassing it. Setting Private DNS to Off or Automatic fixes it. Tap to review.</string>
+    <string name="partner_protection_update_text_degraded_loop">The phone’s last report says protection is limited because its DNS filter stopped running. Some blocks may not run. Tap to review.</string>
+    <string name="partner_protection_update_text_degraded_loop_named">%1$s’s phone last reported protection is limited because its DNS filter stopped running. Some blocks may not run. Tap to review.</string>
+    <string name="partner_protection_update_text_degraded_filter_data">The phone’s last report says protection is limited because its website filter data isn’t ready. Some blocks may not run. Tap to review.</string>
+    <string name="partner_protection_update_text_degraded_filter_data_named">%1$s’s phone last reported protection is limited because its website filter data isn’t ready. Some blocks may not run. Tap to review.</string>
     <string name="partner_reports_sharing_title">What is shared with you</string>
     <string name="partner_reports_sharing_categories_none">No category reports are shared with you right now.</string>
     <string name="partner_reports_protection_sharing_row">Protection status</string>

@@ -135,12 +135,13 @@ const upload = (events, { uid = ALICE, installationId = ALICE_INSTALL } = {}) =>
 const inbox = (uid = BOB, data = {}) =>
   createGetCategoryInboxHandler({ db })({ auth: { uid }, data });
 
-const beat = (state, { uid = ALICE, installationId = ALICE_INSTALL, challenge } = {}) =>
+const beat = (state, { uid = ALICE, installationId = ALICE_INSTALL, challenge, cause } = {}) =>
   createSubmitProtectionHeartbeatHandler({ db, now: () => clockMs })({
     auth: { uid },
     data: {
       installationId,
       state,
+      ...(cause ? { cause } : {}),
       freshness: 'FRESH',
       datasetSequence: 1,
       policyGeneration: 1,
@@ -998,10 +999,15 @@ test('protection heartbeat: DEGRADED notifies once only after a continuous 15-mi
   assert.strictEqual((await protectionOutboxRows()).length, 0);
 
   clockMs = degradedAt + 16 * 60_000;
-  await beat('DEGRADED', { challenge: baseline.challenge });
+  await beat('DEGRADED', { challenge: baseline.challenge, cause: 'DNS_UPSTREAM_UNREACHABLE' });
   const rows = await protectionOutboxRows();
   assert.strictEqual(rows.length, 1);
   assert.strictEqual(rows[0].get('state'), 'DEGRADED');
+  // ADR #355: the closed cause rides the outbox row, the status row and the wake payload.
+  assert.strictEqual(rows[0].get('cause'), 'DNS_UPSTREAM_UNREACHABLE');
+  assert.strictEqual(
+    (await db.doc(`protectionStatus/${ALICE}`).get()).get('cause'), 'DNS_UPSTREAM_UNREACHABLE',
+  );
   const sends = [];
   const outcome = await dispatchOutboxEntry({
     db,
@@ -1011,11 +1017,48 @@ test('protection heartbeat: DEGRADED notifies once only after a continuous 15-mi
   });
   assert.strictEqual(outcome.status, 'SENT');
   assert.strictEqual(sends[0].data.state, 'DEGRADED');
+  assert.strictEqual(sends[0].data.cause, 'DNS_UPSTREAM_UNREACHABLE');
 
   // Same episode: no second wake on later beats.
   clockMs += 30 * 60_000;
   await beat('DEGRADED', { challenge: baseline.challenge });
   assert.strictEqual((await protectionOutboxRows()).length, 1);
+});
+
+test('protection heartbeat: an announced DEGRADED episode sends one RECOVERED wake on ACTIVE', async () => {
+  await setConsent([], { protectionSharing: true });
+  const baseline = await beat('ACTIVE');
+  clockMs += 60_000;
+  await beat('DEGRADED', { challenge: baseline.challenge, cause: 'PRIVATE_DNS_ACTIVE' });
+  clockMs += 16 * 60_000;
+  await beat('DEGRADED', { challenge: baseline.challenge, cause: 'PRIVATE_DNS_ACTIVE' });
+  const degradedRows = await protectionOutboxRows();
+  assert.strictEqual(degradedRows.length, 1);
+  assert.strictEqual(degradedRows[0].get('state'), 'DEGRADED');
+
+  // Recovery: the next beat reports ACTIVE and writes exactly one RECOVERED wake, no cause.
+  clockMs += 60_000;
+  await beat('ACTIVE', { challenge: baseline.challenge });
+  const rows = await protectionOutboxRows();
+  assert.strictEqual(rows.length, 2);
+  const recovered = rows.find((row) => row.get('state') === 'RECOVERED');
+  assert.ok(recovered, 'RECOVERED outbox row missing');
+  assert.strictEqual(recovered.get('cause'), null);
+  const sends = [];
+  const outcome = await dispatchOutboxEntry({
+    db,
+    digestId: recovered.id,
+    send: async (installation, data) => sends.push({ installation, data }),
+    at: clockMs,
+  });
+  assert.strictEqual(outcome.status, 'SENT');
+  assert.strictEqual(sends[0].data.state, 'RECOVERED');
+  assert.strictEqual('cause' in sends[0].data, false);
+
+  // Subsequent ACTIVE beats stay silent.
+  clockMs += 60_000;
+  await beat('ACTIVE', { challenge: baseline.challenge });
+  assert.strictEqual((await protectionOutboxRows()).length, 2);
 });
 
 test('protection heartbeat: a flapping DEGRADED/ACTIVE device writes no protection wake', async () => {

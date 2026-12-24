@@ -1,5 +1,6 @@
 package com.example.myexodus.domainintel
 
+import com.example.myexodus.vpn.EngineHealth
 import com.example.myexodus.vpn.VpnEngineState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -155,6 +156,72 @@ class ProtectionHeartbeatWireTest {
     }
 
     @Test
+    fun causeOf_mapsEngineHealthFirstThenRuntimeStatus() {
+        // Engine health code wins when the engine is the degraded side (ADR #355).
+        assertEquals(
+            "DNS_UPSTREAM_UNREACHABLE",
+            ProtectionHeartbeatWire.causeOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY, VpnEngineState.DEGRADED,
+                EngineHealth.DNS_UPSTREAM_UNREACHABLE,
+            ),
+        )
+        assertEquals(
+            "PRIVATE_DNS_ACTIVE",
+            ProtectionHeartbeatWire.causeOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY, VpnEngineState.DEGRADED,
+                EngineHealth.PRIVATE_DNS_ACTIVE,
+            ),
+        )
+        assertEquals(
+            "DNS_LOOP_DOWN",
+            ProtectionHeartbeatWire.causeOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY, VpnEngineState.DEGRADED,
+                EngineHealth.DNS_LOOP_DOWN,
+            ),
+        )
+        assertEquals(
+            "FILTER_DATA",
+            ProtectionHeartbeatWire.causeOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY, VpnEngineState.DEGRADED,
+                EngineHealth.FAILED_POLICY_LOAD,
+            ),
+        )
+        // An engine code is only a cause while the engine is actually degraded.
+        assertNull(
+            ProtectionHeartbeatWire.causeOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY, VpnEngineState.ACTIVE,
+                EngineHealth.DNS_UPSTREAM_UNREACHABLE,
+            ),
+        )
+        // Runtime status fallback when the engine has no recognized code.
+        assertEquals(
+            "PRIVATE_DNS_ACTIVE",
+            ProtectionHeartbeatWire.causeOf(
+                DomainIntelStatus.DEGRADED_PRIVATE_DNS, VpnEngineState.ACTIVE, "",
+            ),
+        )
+        listOf(
+            DomainIntelStatus.DEGRADED_POLICY_UNAVAILABLE,
+            DomainIntelStatus.DEGRADED_DATASET_MISSING,
+            DomainIntelStatus.DEGRADED_DATASET_INVALID,
+            DomainIntelStatus.DEGRADED_STALE_DATASET,
+        ).forEach {
+            assertEquals(
+                "$it",
+                "FILTER_DATA",
+                ProtectionHeartbeatWire.causeOf(it, VpnEngineState.ACTIVE, ""),
+            )
+        }
+        assertNull(ProtectionHeartbeatWire.causeOf(DomainIntelStatus.ERROR, VpnEngineState.ACTIVE, ""))
+        // An unrecognized engine code falls through to the runtime status.
+        assertNull(
+            ProtectionHeartbeatWire.causeOf(
+                DomainIntelStatus.ACTIVE_UDP_DNS_ONLY, VpnEngineState.DEGRADED, "",
+            ),
+        )
+    }
+
+    @Test
     fun payload_isExactlyTheHeartbeatFieldSet() {
         val payload = ProtectionHeartbeatWire.payload(
             facts = facts,
@@ -184,6 +251,22 @@ class ProtectionHeartbeatWireTest {
         assertEquals("1.1.60", payload["appVersion"])
         assertEquals("pair-1:2", payload["pairingVersion"])
         assertFalse(payload.containsKey("challenge"))
+        assertFalse(payload.containsKey("cause"))
+    }
+
+    @Test
+    fun payload_carriesTheCauseOnlyWhenGiven() {
+        val payload = ProtectionHeartbeatWire.payload(
+            facts = facts,
+            state = "DEGRADED",
+            installationId = "fid-1",
+            appVersion = "1.1.60",
+            pairingVersion = "",
+            challenge = null,
+            cause = "DNS_UPSTREAM_UNREACHABLE",
+        )
+        assertEquals("DEGRADED", payload["state"])
+        assertEquals("DNS_UPSTREAM_UNREACHABLE", payload["cause"])
     }
 
     @Test

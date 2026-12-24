@@ -180,6 +180,8 @@ class DnsSinkholeVpnService : VpnService() {
         @Volatile var state: VpnEngineState = VpnEngineState.STOPPED; private set
         @Volatile var stateChangedAtElapsedRealtime: Long = 0L; private set
         @Volatile var reason: String = ""; private set
+        /** Last [EngineHealth] code; companion-read by the protection heartbeat (ADR #355). */
+        @Volatile var healthCode: String = ""; private set
         @Volatile var privateDnsMode: String = ""; private set
         @Volatile var privateDnsSpecifier: String = ""; private set
 
@@ -245,7 +247,6 @@ class DnsSinkholeVpnService : VpnService() {
     @Volatile private var blocklist: DomainBlocklist = DomainBlocklist.EMPTY
     @Volatile private var dnsLoop4Alive = false
     @Volatile private var dnsLoop6Alive = false
-    @Volatile private var healthCode = ""
 
     @Volatile private var running = false
     // Volatile so the start worker's publication and stopAll's teardown of these fields form

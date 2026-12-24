@@ -959,7 +959,9 @@ async function dispatchProtectionEntry({ db, outboxRef, outbox, send, at }) {
   return sendWakeToPartner({
     db,
     partnerUid: outbox.partnerUid,
-    wakeData: buildProtectionWakeData(outbox.notificationId, outbox.state, outbox.pairId),
+    wakeData: buildProtectionWakeData(
+      outbox.notificationId, outbox.state, outbox.pairId, outbox.cause,
+    ),
     send,
     at,
     outboxRef,

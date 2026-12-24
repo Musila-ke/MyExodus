@@ -48,13 +48,16 @@ internal sealed interface PartnerPushWake {
         val pairId: String? = null,
     ) : PartnerPushWake
 
-    /** ADR #350: the phone's protection turned off (STOPPED) or stayed limited past the
-     *  server's debounce (DEGRADED). Closed two-value state vocabulary, opaque
-     *  [notificationId], and [pairId] routing the tap to that pair's reports page. */
+    /** ADR #350: the phone's protection turned off (STOPPED), stayed limited past the
+     *  server's debounce (DEGRADED), or the announced episode ended (RECOVERED, ADR #355).
+     *  Closed state vocabulary; [cause] (ADR #355) is a closed DEGRADED-only token and null
+     *  means the generic limited copy applies. Opaque [notificationId]; [pairId] routes the
+     *  tap to that pair's reports page. */
     data class ProtectionUpdate(
         val notificationId: String,
         val state: String,
         val pairId: String? = null,
+        val cause: String? = null,
     ) : PartnerPushWake
 
     /** Not ours, an unknown schema version, or a malformed id. */
@@ -105,12 +108,25 @@ internal object PartnerPushParser {
     private const val MAX_SHARING_CATEGORY_IDS = 8
 
     /** ADR #350: functions/category-inbox-logic.js buildProtectionWakeData —
-     *  `{v, type, id, state, pairId?}`; no device, installation or account data. */
+     *  `{v, type, id, state, pairId?, cause?}` (ADR #355 adds RECOVERED and the closed
+     *  DEGRADED cause); no device, installation or account data. */
     const val TYPE_PARTNER_PROTECTION_UPDATE = "PARTNER_PROTECTION_UPDATE"
     const val KEY_STATE = "state"
+    const val KEY_CAUSE = "cause"
     const val STATE_STOPPED = "STOPPED"
     const val STATE_DEGRADED = "DEGRADED"
-    private val PROTECTION_STATES = setOf(STATE_STOPPED, STATE_DEGRADED)
+    const val STATE_RECOVERED = "RECOVERED"
+    const val CAUSE_DNS_UPSTREAM_UNREACHABLE = "DNS_UPSTREAM_UNREACHABLE"
+    const val CAUSE_PRIVATE_DNS_ACTIVE = "PRIVATE_DNS_ACTIVE"
+    const val CAUSE_DNS_LOOP_DOWN = "DNS_LOOP_DOWN"
+    const val CAUSE_FILTER_DATA = "FILTER_DATA"
+    private val PROTECTION_STATES = setOf(STATE_STOPPED, STATE_DEGRADED, STATE_RECOVERED)
+    private val PROTECTION_CAUSES = setOf(
+        CAUSE_DNS_UPSTREAM_UNREACHABLE,
+        CAUSE_PRIVATE_DNS_ACTIVE,
+        CAUSE_DNS_LOOP_DOWN,
+        CAUSE_FILTER_DATA,
+    )
 
     /** The notice types `functions/dms-processor.js` dispatches — the app picks the copy. */
     const val NOTICE_AVAILABILITY_6H = "AVAILABILITY_6H"
@@ -203,8 +219,15 @@ internal object PartnerPushParser {
                 val id = data[KEY_ID]
                 val state = data[KEY_STATE]?.takeIf { it in PROTECTION_STATES }
                 if (id != null && MESSAGE_ID.matches(id) && state != null) {
+                    // Unknown cause is an older or newer schema: keep the event and let the
+                    // notification fall back to the generic limited copy.
+                    val cause = if (state == STATE_DEGRADED) {
+                        data[KEY_CAUSE]?.takeIf { it in PROTECTION_CAUSES }
+                    } else {
+                        null
+                    }
                     PartnerPushWake.ProtectionUpdate(
-                        id, state, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]),
+                        id, state, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]), cause,
                     )
                 } else {
                     PartnerPushWake.Ignored

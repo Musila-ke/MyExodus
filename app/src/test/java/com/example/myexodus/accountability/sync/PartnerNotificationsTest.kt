@@ -775,6 +775,67 @@ class PartnerNotificationsTest {
         )
     }
 
+    /** ADR #355: the DEGRADED wake's closed cause picks the cause-specific copy; RECOVERED
+     *  gets the "back to normal" copy; an unknown cause keeps the generic limited line. */
+    @Test
+    fun protectionUpdate_causeSpecificDegradedAndRecoveredCopies() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifyProtectionUpdate(
+            context, "cause-dns", PartnerPushParser.STATE_DEGRADED, PAIR_ID, PARTNER_NAME,
+            PartnerPushParser.CAUSE_DNS_UPSTREAM_UNREACHABLE,
+        )
+        val dns = manager.activeNotifications.single().notification
+        assertEquals(
+            context.getString(R.string.partner_protection_update_text_degraded_dns_named, PARTNER_NAME),
+            dns.extras.getString(Notification.EXTRA_TEXT),
+        )
+        assertEquals(
+            context.getString(R.string.partner_protection_update_text_degraded_dns),
+            dns.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        val expected = mapOf(
+            PartnerPushParser.CAUSE_PRIVATE_DNS_ACTIVE to R.string.partner_protection_update_text_degraded_private_dns,
+            PartnerPushParser.CAUSE_DNS_LOOP_DOWN to R.string.partner_protection_update_text_degraded_loop,
+            PartnerPushParser.CAUSE_FILTER_DATA to R.string.partner_protection_update_text_degraded_filter_data,
+        )
+        expected.forEach { (cause, textRes) ->
+            PartnerNotifications.notifyProtectionUpdate(
+                context, "cause-$cause", PartnerPushParser.STATE_DEGRADED, PAIR_ID, null, cause,
+            )
+            val posted = manager.activeNotifications.first {
+                it.tag == PartnerNotifications.partnerTag("protection-update", "cause-$cause")
+            }.notification
+            assertEquals(cause, context.getString(textRes), posted.extras.getString(Notification.EXTRA_TEXT))
+        }
+
+        PartnerNotifications.notifyProtectionUpdate(
+            context, "cause-unknown", PartnerPushParser.STATE_DEGRADED, PAIR_ID, PARTNER_NAME,
+        )
+        assertEquals(
+            context.getString(R.string.partner_protection_update_text_degraded_named, PARTNER_NAME),
+            manager.activeNotifications.first {
+                it.tag == PartnerNotifications.partnerTag("protection-update", "cause-unknown")
+            }.notification.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        PartnerNotifications.notifyProtectionUpdate(
+            context, "recovered-1", PartnerPushParser.STATE_RECOVERED, PAIR_ID, PARTNER_NAME,
+        )
+        val recovered = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("protection-update", "recovered-1")
+        }.notification
+        assertEquals(
+            context.getString(R.string.partner_protection_update_text_recovered_named, PARTNER_NAME),
+            recovered.extras.getString(Notification.EXTRA_TEXT),
+        )
+        assertEquals(
+            context.getString(R.string.partner_protection_update_text_recovered),
+            recovered.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+    }
+
     @Test
     fun syncStatusChannel_isLowImportance() {
         // Unit tests run the debug variant (BuildConfig.DEBUG = true), so the debug gate

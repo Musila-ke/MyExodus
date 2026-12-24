@@ -763,22 +763,44 @@ object PartnerNotifications {
         )
     }
 
-    /** ADR #350: the phone's protection turned off (STOPPED) or stayed limited past the
-     *  server's debounce (DEGRADED). Closed state vocabulary; the unlocked copy names the
-     *  partner when this phone has a local label (D16 pattern), the lockscreen public
-     *  version keeps the state line without the name. [pairId] routes the tap to that
-     *  pair's reports page. The stable per-event tag makes an FCM retry replace instead
-     *  of stacking a duplicate. */
+    /** ADR #350: the phone's protection turned off (STOPPED), stayed limited past the
+     *  server's debounce (DEGRADED), or the announced episode ended (RECOVERED, ADR #355).
+     *  ADR #355: DEGRADED carries a closed cause token that picks the cause-specific copy
+     *  (DNS failing vs Private DNS bypass vs filter data); null/unknown keeps the generic
+     *  limited line. The unlocked copy names the partner when this phone has a local label
+     *  (D16 pattern), the lockscreen public version keeps the state line without the name.
+     *  [pairId] routes the tap to that pair's reports page. The stable per-event tag makes an
+     *  FCM retry replace instead of stacking a duplicate. */
     fun notifyProtectionUpdate(
         context: Context,
         notificationId: String,
         state: String,
         pairId: String? = null,
         partnerName: String? = null,
+        cause: String? = null,
     ) {
-        val degraded = state == PartnerPushParser.STATE_DEGRADED
-        val textRes = if (degraded) R.string.partner_protection_update_text_degraded
-        else R.string.partner_protection_update_text_stopped
+        val (textRes, namedRes) = when (state) {
+            PartnerPushParser.STATE_RECOVERED -> R.string.partner_protection_update_text_recovered to
+                R.string.partner_protection_update_text_recovered_named
+            PartnerPushParser.STATE_DEGRADED -> when (cause) {
+                PartnerPushParser.CAUSE_DNS_UPSTREAM_UNREACHABLE ->
+                    R.string.partner_protection_update_text_degraded_dns to
+                        R.string.partner_protection_update_text_degraded_dns_named
+                PartnerPushParser.CAUSE_PRIVATE_DNS_ACTIVE ->
+                    R.string.partner_protection_update_text_degraded_private_dns to
+                        R.string.partner_protection_update_text_degraded_private_dns_named
+                PartnerPushParser.CAUSE_DNS_LOOP_DOWN ->
+                    R.string.partner_protection_update_text_degraded_loop to
+                        R.string.partner_protection_update_text_degraded_loop_named
+                PartnerPushParser.CAUSE_FILTER_DATA ->
+                    R.string.partner_protection_update_text_degraded_filter_data to
+                        R.string.partner_protection_update_text_degraded_filter_data_named
+                else -> R.string.partner_protection_update_text_degraded to
+                    R.string.partner_protection_update_text_degraded_named
+            }
+            else -> R.string.partner_protection_update_text_stopped to
+                R.string.partner_protection_update_text_stopped_named
+        }
         post(
             context,
             CHANNEL_ACCOUNTABILITY_EVENTS,
@@ -787,13 +809,7 @@ object PartnerNotifications {
             NOTIF_PROTECTION_UPDATE,
             R.string.partner_protection_update_title,
             textRes,
-            namedText = partnerName?.let {
-                context.getString(
-                    if (degraded) R.string.partner_protection_update_text_degraded_named
-                    else R.string.partner_protection_update_text_stopped_named,
-                    it,
-                )
-            },
+            namedText = partnerName?.let { context.getString(namedRes, it) },
             publicText = context.getString(textRes),
             tag = partnerTag("protection-update", notificationId),
             openPartnerView = VIEW_REPORTS,

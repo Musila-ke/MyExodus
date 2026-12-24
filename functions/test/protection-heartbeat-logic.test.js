@@ -38,12 +38,42 @@ test('valid heartbeat is reduced to the closed wire field set (AR-07)', () => {
   }));
   assert.strictEqual(result.ok, true);
   assert.deepStrictEqual(Object.keys(result.heartbeat).sort(), [
-    'appVersion', 'challenge', 'datasetSequence', 'freshness', 'installationId',
+    'appVersion', 'cause', 'challenge', 'datasetSequence', 'freshness', 'installationId',
     'pairingVersion', 'policyGeneration', 'state',
   ]);
   // §12.9: no heartbeat reports category activity.
   for (const key of ['categoryId', 'hostname', 'blockedCount']) {
     assert.strictEqual(key in result.heartbeat, false);
+  }
+});
+
+test('cause is accepted only on DEGRADED, from the closed vocabulary, never rejecting the beat', () => {
+  const degraded = validateHeartbeatInput(goodHeartbeat({
+    state: 'DEGRADED', cause: 'DNS_UPSTREAM_UNREACHABLE',
+  }));
+  assert.strictEqual(degraded.ok, true);
+  assert.strictEqual(degraded.heartbeat.cause, 'DNS_UPSTREAM_UNREACHABLE');
+
+  // STOPPED/ACTIVE carrying a cause: the cause is dropped, the beat still valid.
+  const active = validateHeartbeatInput(goodHeartbeat({
+    state: 'ACTIVE', cause: 'DNS_UPSTREAM_UNREACHABLE',
+  }));
+  assert.strictEqual(active.ok, true);
+  assert.strictEqual(active.heartbeat.cause, null);
+
+  // Unknown/free-text cause: dropped to null, never a rejection (older/newer schema skew).
+  assert.strictEqual(
+    validateHeartbeatInput(goodHeartbeat({ state: 'DEGRADED', cause: 'some free text' }))
+      .heartbeat.cause,
+    null,
+  );
+  assert.strictEqual(
+    validateHeartbeatInput(goodHeartbeat({ state: 'DEGRADED' })).heartbeat.cause, null,
+  );
+  for (const cause of ['DNS_UPSTREAM_UNREACHABLE', 'PRIVATE_DNS_ACTIVE', 'DNS_LOOP_DOWN', 'FILTER_DATA']) {
+    assert.strictEqual(
+      validateHeartbeatInput(goodHeartbeat({ state: 'DEGRADED', cause })).heartbeat.cause, cause,
+    );
   }
 });
 
@@ -327,4 +357,51 @@ test('protection notification: silence past the unknown window restarts a DEGRAD
   assert.strictEqual(restarted.notifyState, null);
   assert.strictEqual(restarted.degradedSinceMs, NOW + NO_CHECK_IN_AFTER_MS + 1000);
   assert.strictEqual(restarted.degradedNotified, false);
+});
+
+test('protection notification: RECOVERED announces once when an announced DEGRADED episode ends', () => {
+  const notified = statusRow({
+    state: 'DEGRADED', degradedSinceMs: NOW, degradedNotified: true, lastReceivedAtMs: NOW,
+  });
+  const recovered = decideProtectionNotification(
+    notified, { state: 'ACTIVE' }, NOW + 60_000,
+  );
+  assert.deepStrictEqual(recovered, {
+    notifyState: 'RECOVERED', degradedSinceMs: null, degradedNotified: false,
+  });
+
+  // The bookkeeping is cleared, so a repeated ACTIVE beat stays silent.
+  const next = decideProtectionNotification(
+    statusRow({ state: 'ACTIVE', lastReceivedAtMs: NOW + 60_000 }),
+    { state: 'ACTIVE' },
+    NOW + 120_000,
+  );
+  assert.strictEqual(next.notifyState, null);
+
+  // A DEGRADED episode that never announced (flap under the debounce) gets no recovery.
+  const unannounced = decideProtectionNotification(
+    statusRow({
+      state: 'DEGRADED', degradedSinceMs: NOW + 60_000, degradedNotified: false,
+      lastReceivedAtMs: NOW + 60_000,
+    }),
+    { state: 'ACTIVE' },
+    NOW + 120_000,
+  );
+  assert.strictEqual(unannounced.notifyState, null);
+
+  // A recovery beat after a silence gap still closes the announced episode.
+  const afterSilence = decideProtectionNotification(
+    statusRow({
+      state: 'DEGRADED', degradedSinceMs: NOW, degradedNotified: true, lastReceivedAtMs: NOW,
+    }),
+    { state: 'ACTIVE' },
+    NOW + NO_CHECK_IN_AFTER_MS + 60_000,
+  );
+  assert.strictEqual(afterSilence.notifyState, 'RECOVERED');
+
+  // STOPPED in between is its own transition — no RECOVERED for a stopped device.
+  assert.strictEqual(
+    decideProtectionNotification(notified, { state: 'STOPPED' }, NOW + 60_000).notifyState,
+    'STOPPED',
+  );
 });

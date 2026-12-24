@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.myexodus.accountability.sync.await
 import com.example.myexodus.util.canExpediteWork
+import com.example.myexodus.vpn.EngineHealth
 import com.example.myexodus.vpn.VpnEngineState
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
@@ -63,6 +64,37 @@ internal object ProtectionHeartbeatWire {
         }
     }
 
+    /** ADR #355: closed DEGRADED-cause vocabulary, mirrored by the server validation and the
+     *  partner wake parser. Null means unclassifiable — the partner copy stays generic. */
+    private const val CAUSE_DNS_UPSTREAM_UNREACHABLE = "DNS_UPSTREAM_UNREACHABLE"
+    private const val CAUSE_PRIVATE_DNS_ACTIVE = "PRIVATE_DNS_ACTIVE"
+    private const val CAUSE_DNS_LOOP_DOWN = "DNS_LOOP_DOWN"
+    private const val CAUSE_FILTER_DATA = "FILTER_DATA"
+
+    /**
+     * ADR #355: why the wire state reads DEGRADED. Prefers the engine's own health code (the
+     * live filtering fault) and falls back to the runtime status (dataset/config degradation).
+     */
+    fun causeOf(status: DomainIntelStatus, engine: VpnEngineState, healthCode: String): String? {
+        if (engine == VpnEngineState.DEGRADED) {
+            when (healthCode) {
+                EngineHealth.DNS_UPSTREAM_UNREACHABLE -> return CAUSE_DNS_UPSTREAM_UNREACHABLE
+                EngineHealth.PRIVATE_DNS_ACTIVE -> return CAUSE_PRIVATE_DNS_ACTIVE
+                EngineHealth.DNS_LOOP_DOWN -> return CAUSE_DNS_LOOP_DOWN
+                EngineHealth.FAILED_POLICY_LOAD -> return CAUSE_FILTER_DATA
+            }
+        }
+        return when (status) {
+            DomainIntelStatus.DEGRADED_PRIVATE_DNS -> CAUSE_PRIVATE_DNS_ACTIVE
+            DomainIntelStatus.DEGRADED_POLICY_UNAVAILABLE,
+            DomainIntelStatus.DEGRADED_DATASET_MISSING,
+            DomainIntelStatus.DEGRADED_DATASET_INVALID,
+            DomainIntelStatus.DEGRADED_STALE_DATASET,
+            -> CAUSE_FILTER_DATA
+            else -> null
+        }
+    }
+
     /** §4.12 "relationship version": the client's view, newest pair ids + epochs. Advisory
      *  only — the server derives its own relationship truth on every call. */
     fun pairingVersion(records: List<Pair<String, Int>>): String =
@@ -71,9 +103,10 @@ internal object ProtectionHeartbeatWire {
 
     /**
      * §4.12 payload: device installation ID, current protection state, dataset sequence,
-     * dataset freshness, policy generation, app version and challenge/response. The account
-     * ID is auth-derived server-side and never sent; no category activity, hostname, URL, IP
-     * or domain value is ever included (AR-07, §12.9).
+     * dataset freshness, policy generation, app version and challenge/response; [cause]
+     * (ADR #355) only when the wire state is DEGRADED. The account ID is auth-derived
+     * server-side and never sent; no category activity, hostname, URL, IP or domain value is
+     * ever included (AR-07, §12.9).
      */
     fun payload(
         facts: DomainIntelRuntime.ProtectionFacts,
@@ -82,9 +115,11 @@ internal object ProtectionHeartbeatWire {
         appVersion: String,
         pairingVersion: String,
         challenge: String?,
+        cause: String? = null,
     ): Map<String, Any> = buildMap {
         put("installationId", installationId)
         put("state", state)
+        if (cause != null) put("cause", cause)
         put("freshness", facts.freshness)
         put("datasetSequence", facts.datasetSequence)
         put("policyGeneration", facts.policyGeneration)

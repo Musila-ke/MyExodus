@@ -336,6 +336,37 @@ after a continuous 15-minute episode; flapping DEGRADED/ACTIVE writes no wake), 
 (49). Deployed 2026-12-22 (`getCategoryInbox`, `categoryNotifyTrigger`, `categoryNotifySweep`,
 `submitProtectionHeartbeat` — zips byte-diffed identical to the repo).
 
+**Cause-aware DEGRADED wake and the RECOVERED close-out (ADR #355, 2026-12-24; shipped v89/1.1.87).**
+The 2026-12-24 DEGRADED wake for Arsene's phone (heartbeat DEGRADED since 14:39:14 EAT,
+missing capability VPN, app 1.1.85) read only "protection is limited, so some blocks may not
+run" — the partner asked what changed and nothing had. The wire now carries a closed `cause`
+only when the state is DEGRADED, from `PROTECTION_CAUSES` = `DNS_UPSTREAM_UNREACHABLE`,
+`PRIVATE_DNS_ACTIVE`, `DNS_LOOP_DOWN`, `FILTER_DATA` (unknown/free-text dropped to null,
+never a rejection). Client source: `ProtectionHeartbeatWire.causeOf(status, engine,
+healthCode)` — the engine's own `EngineHealth` code when the engine is DEGRADED
+(`DNS_UPSTREAM_UNREACHABLE`/`PRIVATE_DNS_ACTIVE`/`DNS_LOOP_DOWN`/`FAILED_POLICY_LOAD` →
+`FILTER_DATA`), else the runtime status (`DEGRADED_PRIVATE_DNS` → `PRIVATE_DNS_ACTIVE`;
+`DEGRADED_POLICY_UNAVAILABLE`/`DEGRADED_DATASET_*` → `FILTER_DATA`); `DnsSinkholeVpnService.
+healthCode` moved to the companion to be readable; the worker puts `cause` in the payload
+only for DEGRADED and logs `heartbeat state=… cause=… accepted=…`. Server: `validateHeartbeatInput`
+normalizes the cause (`state === 'DEGRADED' && isProtectionCause(cause) ? cause : null`),
+`submitProtectionHeartbeat` stores `cause` on `protectionStatus/{uid}` and on the
+`categoryNotifyOutbox` row, `buildProtectionWakeData(id, state, pairId, cause)` adds
+`cause` when non-empty. `decideProtectionNotification` adds `notifyState: 'RECOVERED'` when
+the next beat is ACTIVE and the previous row had `degradedNotified === true` (an announced
+episode ended; unannounced flaps stay silent; STOPPED in between is its own transition).
+Client: `PartnerPushParser` accepts `RECOVERED` and a closed `cause` on DEGRADED only;
+`PartnerNotifications.notifyProtectionUpdate(…, cause)` picks the cause-specific copy
+(`partner_protection_update_text_degraded_{dns,private_dns,loop,filter_data}` + `_named`,
+unknown/no cause keeps `_degraded`) and `partner_protection_update_text_recovered(_named)`;
+public text stays the generic cause line without the name. Wake payload is
+`{v, type, id, state, cause?, pairId?}` — never names, counts, uid or device data. Tests:
+`protection-heartbeat-logic.test.js` 16/16 (cause validation + RECOVERED), emulator
+`test:category-inbox` (DEGRADED cause reaches row + payload; RECOVERED once on ACTIVE),
+JVM `ProtectionHeartbeatWireTest` (causeOf matrix + payload cause), `PartnerPushParserTest`
+(`protectionUpdateWake_carriesTheClosedCauseOnlyForDegraded`), `PartnerNotificationsTest`
+(`protectionUpdate_causeSpecificDegradedAndRecoveredCopies`).
+
 **Check-in context, added 2026-12-13 (owner incident: "arsenes phone checked in but clearly
 the protection status didnt get the memo").** The "phone has checked in again" notices ride
 the liveness channels (`dms_install_state` from `submitHeartbeat` / the legacy bridge, and

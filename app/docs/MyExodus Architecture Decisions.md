@@ -7154,3 +7154,102 @@ suite at wrap.
 list) is not recorded remotely — Settings.Secure is not in telemetry. The read-off must fall
 inside the 60 s window, which the process-start bound still caps (the same bound ADR #323
 accepted). The waiver only covers an unbound service; a bound one was always available.
+
+## #355 — Cause-Aware Protection Wake: a Closed DEGRADED Cause and a RECOVERED Close-Out (Arsene limited-protection clarity, 2026-12-24)
+
+**Status.** PUBLISHED v89/1.1.87 (2026-12-24): functions deployed 12:39Z, `artifact-v89`
+and `policy-000061` (sequence 61, OFFER 89/1.1.87 rollout 100, latest) live; X6532 device leg
+PASSED over wireless adb.
+
+**Context.** Owner report after the first ADR #350 DEGRADED wake reached him (outbox
+`c7bfc4a7-1a6d-4718-a472-0ee8077cf105` SENT 14:55:50 EAT 2026-12-24; heartbeat DEGRADED
+since 14:39:14 EAT; missing capability VPN; app 1.1.85/v87): "his phone can just send me a
+notification saying protection is limited and some blocks won't work but surprise surprise
+the partner didn't switch anything off so they are just as confused." The wake carried
+`{v, type, id, state, pairId}` only — no cause — because the heartbeat wire had no cause
+field and the server could not tell a failing upstream DNS (self-clearing) from Private DNS
+bypassing the filter (needs a settings change). And `decideProtectionNotification` announced
+only STOPPED/DEGRADED: an announced episode that ended left the partner with no "back to
+normal" notice.
+
+**Decision.** Closed cause vocabulary `PROTECTION_CAUSES = [DNS_UPSTREAM_UNREACHABLE,
+PRIVATE_DNS_ACTIVE, DNS_LOOP_DOWN, FILTER_DATA]`, carried only on DEGRADED, and a RECOVERED
+state added to the wake state set.
+- App: `DnsSinkholeVpnService.healthCode` is now a companion `@Volatile` (was an instance
+  field; same pattern as the existing companion `state`/`reason`) so the heartbeat worker
+  reads the engine's health code the way it already reads `state`.
+  `ProtectionHeartbeatWire.causeOf(status, engine, healthCode)` prefers the engine's
+  `EngineHealth` code while the engine is DEGRADED (DNS_UPSTREAM_UNREACHABLE /
+  PRIVATE_DNS_ACTIVE / DNS_LOOP_DOWN map to themselves, FAILED_POLICY_LOAD → FILTER_DATA),
+  else falls back to the runtime status (DEGRADED_PRIVATE_DNS → PRIVATE_DNS_ACTIVE;
+  DEGRADED_POLICY_UNAVAILABLE / DATASET_MISSING / DATASET_INVALID / STALE_DATASET →
+  FILTER_DATA), else null (ERROR stays generic). The payload carries `cause` only when
+  non-null; the worker logs `heartbeat state=… cause=… accepted=…`.
+- Server: `validateHeartbeatInput` accepts `cause` only when `state === 'DEGRADED'` and the
+  token is in the vocabulary; anything else (or a cause on another state) drops to null and
+  never rejects the beat (the unknown-scope precedent: an unknown label costs the label, not
+  the event). `protectionStatus/{uid}` and the outbox row store `cause`.
+  `decideProtectionNotification` adds RECOVERED: a beat with `next.state === 'ACTIVE'` when
+  `previous.degradedNotified === true` returns `{ notifyState: 'RECOVERED', degradedSinceMs:
+  null, degradedNotified: false }` — only an announced episode recovers, a debounced flap
+  stays silent, STOPPED in between is its own transition (no RECOVERED for a stopped
+  device), and a silence gap still recovers because `degradedNotified` persists.
+- Wake: `buildProtectionWakeData(notificationId, state, pairId, cause)` emits
+  `{v:'1', type:'PARTNER_PROTECTION_UPDATE', id, state, cause?, pairId?}` — cause only when
+  non-empty. Old clients ignore the unknown state RECOVERED (safe drop); the new state
+  vocabulary is STOPPED | DEGRADED | RECOVERED.
+- Client: `PartnerPushWake.ProtectionUpdate(id, state, pairId, cause)` — the parser reads a
+  cause only on DEGRADED and only from the same closed set; unknown/free-text dropped to
+  null. `PartnerNotifications.notifyProtectionUpdate(…, cause)` selects the copy: DNS
+  failing ("usually clears by itself"), Private DNS ("Setting Private DNS to Off or
+  Automatic fixes it"), loop ("DNS filter stopped running"), filter data ("website filter
+  data isn't ready"), generic degraded fallback, and RECOVERED ("last report says
+  protection is back to normal"). Public copy stays name-free; named copy used when the
+  pair resolves. Diagnostics: `partner protection_push`+state (now STOPPED/DEGRADED/
+  RECOVERED).
+
+**Rejected.** (a) free-text cause or a server-derived guess — Decision 12 forbids user text,
+and the server cannot know; (b) RECOVERED on every ACTIVE after any DEGRADED, including
+debounced flaps — notification noise; only announced episodes recover; (c) RECOVERED after
+STOPPED→ACTIVE — STOPPED already has its own wake, double notice; (d) rejecting a beat with
+an unknown cause — loses liveness evidence over a label.
+
+**Verified.** `protection-heartbeat-logic.test.js`: "cause is accepted only on DEGRADED,
+from the closed vocabulary, never rejecting the beat", "protection notification: RECOVERED
+announces once when an announced DEGRADED episode ends" (cleared bookkeeping, unannounced
+flap silent, recovery after silence gap, STOPPED precedence); `node --test` 16/16; `npm
+test` 319/319. Emulator: "protection heartbeat: an announced DEGRADED episode sends one
+RECOVERED wake on ACTIVE" (outbox row, wake has no cause, repeat ACTIVE silent). Kotlin:
+`ProtectionHeartbeatWireTest.causeOf_mapsEngineHealthFirstThenRuntimeStatus` (engine codes,
+engine-not-degraded null, status fallbacks, ERROR null, unrecognized-code fallthrough),
+`payload_carriesTheCauseOnlyWhenGiven` (key-set test asserts no cause without one),
+`PartnerPushParserTest.protectionUpdateWake_carriesTheClosedCauseOnlyForDegraded` (closed
+set round-trip, unknown cause dropped, cause on STOPPED dropped, RECOVERED accepted),
+`PartnerNotificationsTest.protectionUpdate_causeSpecificDegradedAndRecoveredCopies` (all
+four cause copies + generic fallback + RECOVERED, named and public); targeted JVM run
+2026-12-24 PASSED; full `:app:testDebugUnitTest` 3190 tests, 0 failures/errors/skipped;
+`:app:lintDebug` alone "No issues found."; emulator `test:category-inbox` 40/40. Device leg
+(X6532, wireless adb, v89/1.1.87 installed `install -r`, firstInstallTime preserved):
+heartbeat accepted ACTIVE cause null; `settings put global private_dns_mode hostname` →
+logcat `MARKER: vpn-state DEGRADED PRIVATE_DNS_ACTIVE` (15:44:23) and `heartbeat
+state=DEGRADED cause=PRIVATE_DNS_ACTIVE accepted=true` (15:44:27); restore off → `MARKER:
+vpn-state ACTIVE` and `heartbeat state=ACTIVE cause=null accepted=true` (15:44:38); server
+doc after: ACTIVE, cause null, degradedNotified false, degradedSinceMs null, no new outbox
+row (debounce held). FCM render proofs on X6532: DEGRADED+DNS_UPSTREAM_UNREACHABLE named
+"Ceo Arsene's phone last reported protection is limited because its DNS is failing. Some
+blocks may not run; this usually clears by itself. Tap to review." + public copy; DEGRADED
++PRIVATE_DNS_ACTIVE "…because Private DNS is bypassing it. Setting Private DNS to Off or
+Automatic fixes it. Tap to review." (named+public); RECOVERED "…protection is back to
+normal. Tap to review." (named+public); test notifications dismissed from tray; rotation
+guard 0/0. Publish: APK 53,506,489 bytes SHA-256
+31e439d1bbe60807cdfd8dec0a2ff82e9397f52050b99bc4a25ac743f62ac009 = `artifact-v89` asset
+(anonymous download hash matches); envelope 1454 bytes SHA-256
+77580a4605a35e7481cb6165298057696799a1e98db1d130a6a8301718eb986d, salt
+753dc57dace23bd6e8b17d9b29f1485d, `releases/latest/download/update-manifest.json`
+byte-identical to local and decodes seq 61 / v89.
+
+**Honest limits.** The cause describes the last accepted beat's view — a device that flips
+between two causes between beats reports only the latest. A phone whose heartbeat stops
+while DEGRADED never sends RECOVERED until the heartbeat resumes (the hub's stale-status
+view still ages). Clients from v86–v88 render the generic DEGRADED copy (no cause) and
+ignore RECOVERED as an unknown state; pre-v86 clients ignore the wake type entirely.
