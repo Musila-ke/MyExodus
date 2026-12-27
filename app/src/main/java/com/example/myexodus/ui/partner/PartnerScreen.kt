@@ -1446,20 +1446,10 @@ private fun CheckinsView(
             body = stringResource(R.string.partner_checkins_empty_body),
         )
     }
-    // Owner directive 2026-11-10: when the report says Limited, the newest recorded
-    // protection gap explains why — shown only in that state, so a recovered grant never
-    // leaves a stale gap line under a healthy card. Gap rows outlive recovery (ADR #326),
-    // so a capability the latest snapshot holds again cannot be the current reason.
-    state.monitoring?.let { monitoring ->
-        PartnerMonitoringCard(
-            monitoring = monitoring,
-            gap = if (monitoring.state == MonitoringState.DEGRADED) {
-                currentProtectionGap(state.ruleHistory, monitoring.capabilities)
-            } else {
-                null
-            },
-        )
-    }
+    // Owner report 2026-12-27 (#158/#159): the Limited card explains itself from the grants
+    // the latest snapshot does not hold. The old stored gap row's timestamp read "5d ago"
+    // under a fresh pill; that row stays history in Rules & blocks.
+    state.monitoring?.let { monitoring -> PartnerMonitoringCard(monitoring) }
     when {
         status != null -> PartnerConnectionCard(status)
         // Both cards are placeholders only until the in-flight read lands; a resolved but
@@ -1483,7 +1473,7 @@ private fun CheckinsView(
  * ACTIVE: it becomes UNKNOWN ([PartnerMonitoringUi.stale]).
  */
 @Composable
-private fun PartnerMonitoringCard(monitoring: PartnerMonitoringUi, gap: PartnerAlert.PermissionLost?) {
+private fun PartnerMonitoringCard(monitoring: PartnerMonitoringUi) {
     PartnerSurface(spacing = 6.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -1522,21 +1512,20 @@ private fun PartnerMonitoringCard(monitoring: PartnerMonitoringUi, gap: PartnerA
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (gap != null) {
-            Text(
-                stringResource(
-                    R.string.partner_permission_lost_line,
-                    stringResource(permissionEffectRes(gap.capability, gap.cause)),
-                    gapRuleNames(gap.ruleNames) ?: stringResource(R.string.partner_alert_rule),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Text(
-                relativeTimeText(LocalPartnerNowMillis.current, gap.atEpochMillis),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
+        if (monitoring.state == MonitoringState.DEGRADED) {
+            monitoring.missingCapabilities.forEach { missing ->
+                val effect = stringResource(permissionEffectRes(missing.capability, missing.cause))
+                val names = gapRuleNames(missing.ruleNames)
+                Text(
+                    if (names != null) {
+                        stringResource(R.string.partner_permission_lost_line, effect, names)
+                    } else {
+                        effect
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
         Text(
             stringResource(

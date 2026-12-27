@@ -397,6 +397,36 @@ enforced"; `partner_monitoring_body_limited` is "Some protection checks aren't r
 their phone, so it may miss things." No logic change; string ids and call sites unchanged.
 Carried by v80/1.1.78.
 
+**Copy and Limited-card revision 2026-12-27 (owner reports #158/#159; ADR #358).** Owner
+complaints: "Status unknown" right after "checked in two minutes ago"; Asen's "protection
+status off" didn't say what was off; the check-ins card showed "website blocking isn't
+running" beside "5d ago" under a fresh Limited pill. Source findings: the protection
+heartbeat is the website-blocking tunnel only (`ProtectionHeartbeatWire.stateOf`:
+DomainIntelStatus + VpnEngineState) — the card is now titled "Website blocking" with
+bodies that say the phone's last report is about website blocking; the unknown branch
+strings name the two ages separately (`partner_protection_checkin_and_report`: checked in
+%1$s, last website-blocking report %2$s, too old to say whether it is on;
+`_checkin_only`; `_report_only`); the phone-page card is "Protection checks"
+(`partner_monitoring_title`) covering app + website blocking, distinct from the phone
+check-ins card (`partner_connection_title`). The Limited card no longer cites the stored
+gap row (its timestamp read "5d ago" under a fresh pill): `PartnerMonitoringUi` carries
+`missingCapabilities` computed in `PartnerDashboardSource.load` from the snapshot's own
+`capabilities` set (missing = `MonitoringCapability.entries` minus held) with rule names
+from the live rule feed via `rulesNeeding(ruleRows, missing)`; the v4 accessibility cause
+is still read from the newest stored gap row for that capability; a pre-v3 sender whose
+snapshot states no held set keeps `currentProtectionGap(history, held = null)` as the
+fallback. Missing grants with no live rule render the effect line without rule names.
+`PartnerPermissionLossReporter` now records `PERMISSIONS` / `gap_skipped_no_rules_
+<capability>` when a lost grant has no live rule needing it (previously a silent skip —
+the 2026-12-27 Asen incident could not show whether the alert was skipped for lack of a
+rule or never evaluated). Share-toggle copy: `categories_protection_share_title` "Share
+website blocking status", subtitle, Switch contentDescription reads the same title
+resource, `partner_reports_protection_sharing_row` "Website blocking status", wake/event
+strings likewise. Tests: `PartnerDashboardSourceTest` (`missingCapabilities_*`,
+`missingCapabilities_fallBackToTheNewestGapRow_forAPreV3Sender`),
+`PartnerObservationProjectionTest.lostGrantWithNoLiveRule_recordsTheSkip_andRaisesNoGap`.
+Status: code in dev branch; not yet built/published.
+
 **Fixed the never-reports status, 2026-12-14 (owner incident: an account with
 `protectionSharing=true` since 12-12 and no `protectionStatus/{uid}` document — the partner
 card read "Unknown; checked in 9h ago" forever).** Root cause was client-side: the worker

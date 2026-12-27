@@ -46,7 +46,17 @@ class PartnerPermissionLossReporter(
             val store = storeFactory.open() ?: return@runCatching
             val rows = store.partnerRuleChangeDao().recent(pairId, now(), RULE_FEED_LIMIT)
             val needing = rulesNeeding(rows, lost)
-            if (needing.isEmpty()) return@runCatching
+            if (needing.isEmpty()) {
+                // Owner incident 2026-12-27 (#159): a loss no live rule needs raises no gap row
+                // and no tray alert — without this row the skip was invisible remotely.
+                lost.sortedBy { it.wire }.forEach { capability ->
+                    diagnostics.record(
+                        DiagnosticArea.PERMISSIONS,
+                        "gap_skipped_no_rules_${capability.wire.lowercase()}",
+                    )
+                }
+                return@runCatching
+            }
             needing.keys.sortedBy { it.wire }.forEach { capability ->
                 diagnostics.record(
                     DiagnosticArea.PERMISSIONS,

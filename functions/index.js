@@ -534,3 +534,9 @@ const {
 } = require('./telemetry-ingest');
 exports.ingestTelemetry = createIngestTelemetry({ db });
 exports._createIngestTelemetryHandler = createIngestTelemetryHandler;
+
+// Desktop browser extension Step 0 DNR enforcement canary (plan §4.8.1, owner decision D8):
+// served on myexodus-53804.web.app/_mx/* through the hosting rewrites in firebase.json.
+const { canaryHealth, canaryProbe } = require('./canary');
+exports.mxCanaryHealth = canaryHealth;
+exports.mxCanaryProbe = canaryProbe;

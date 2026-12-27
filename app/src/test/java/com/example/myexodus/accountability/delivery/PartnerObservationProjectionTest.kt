@@ -11,6 +11,7 @@ import com.example.myexodus.accountability.monitoring.PartnerPermissionLossRepor
 import com.example.myexodus.accountability.plan.PartnerPlanReceiver
 import com.example.myexodus.accountability.serialization.ActivityStateAfter
 import com.example.myexodus.accountability.serialization.EventPayload
+import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.accountability.serialization.encodePayload
 import com.example.myexodus.accountability.state.AccountabilityDatabase
 import com.example.myexodus.data.db.ActivityLogKeyManager
@@ -22,12 +23,14 @@ import com.example.myexodus.data.db.RecoveryManager
 import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.telemetry.ProductAnalytics
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -196,6 +199,40 @@ class PartnerObservationProjectionTest {
         )
 
         assertTrue(rows().isEmpty())
+    }
+
+    /** Owner incident 2026-12-27 (#159): a lost grant no live rule needs raises no gap row and
+     *  no alert — that skip used to be invisible remotely, so the reporter now records it. */
+    @Test
+    fun lostGrantWithNoLiveRule_recordsTheSkip_andRaisesNoGap() = runBlocking {
+        db.enrollmentDao().upsert(enrollment())
+        val diagnostics = DiagnosticsRecorder(context, CrashReporting(context))
+        val reporter = PartnerPermissionLossReporter(
+            factory,
+            db.enrollmentDao(),
+            { _, _, _, _ -> fail("no live rule needs the grant, so no alert may fire") },
+            diagnostics,
+            ProductAnalytics(context, CrashReporting(context)),
+            now = { nowMs },
+        )
+
+        reporter.report(
+            pairId = "pair-1",
+            eventId = "evt-1",
+            occurredAtMinute = nowMs / 60_000L,
+            lost = setOf(MonitoringCapability.WEBSITE_FILTER),
+        )
+
+        assertTrue(
+            "a skip raises no gap row",
+            factory.open()!!.partnerProtectionGapDao().recent("pair-1", nowMs, 10).isEmpty(),
+        )
+        assertTrue(
+            "the skip is recorded in the permissions ledger",
+            diagnostics.entries().any {
+                it.area == DiagnosticArea.PERMISSIONS.wire && it.code == "gap_skipped_no_rules_vpn"
+            },
+        )
     }
 
     private fun projection() = PartnerObservationProjection(

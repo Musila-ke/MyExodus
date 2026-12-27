@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "MyExodus Step0 DNR Probe",
+  "version": "__VERSION__",
+  "description": "Disposable Step 0 DNR feasibility probe (not shipped).",
+  "permissions": ["declarativeNetRequest", "declarativeNetRequestFeedback", "permissions"],
+  "host_permissions": ["http://127.0.0.1/*", "https://myexodus-53804.web.app/*", "__ALL_URLS_IF_REQUIRED__"],
+  "optional_host_permissions": ["__OPTIONAL_ALL_URLS__"],
+  "background": { "service_worker": "background.js" },
+  "web_accessible_resources": [
+    { "resources": ["blocked.html", "blocked.js"], "matches": ["<all_urls>"] }
+  ],
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

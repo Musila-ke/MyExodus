@@ -26,5 +26,23 @@
       "host": "0.0.0.0",
       "port": 5001
     }
+  },
+  "hosting": {
+    "public": "hosting",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/_mx/health",
+        "function": "mxCanaryHealth"
+      },
+      {
+        "source": "/_mx/dnr-probe",
+        "function": "mxCanaryProbe"
+      }
+    ]
   }
 }

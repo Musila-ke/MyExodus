@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Step0 Second DNR Fixture",
+  "version": "1.0.0",
+  "description": "Second DNR-enabled extension installed alongside the probe (Step 0 §12.3 #9).",
+  "permissions": ["declarativeNetRequest"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "sw.js" }
+}

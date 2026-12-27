@@ -2,6 +2,8 @@ package com.example.myexodus.ui.partner
 
 import com.example.myexodus.accountability.enrollment.EnrollmentRecord
 import com.example.myexodus.accountability.enrollment.targetEnrollment
+import com.example.myexodus.accountability.monitoring.rulesNeeding
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.accountability.serialization.MonitoringState
@@ -253,6 +255,7 @@ class PartnerDashboardSource(
                 .getOrNull() != null,
             monitoring = runCatching { monitoring(enrollment.pairId) }.getOrNull()?.let { row ->
                 val stale = nowMillis - row.receivedAtMs > MONITORING_STALE_MILLIS
+                val held = row.capabilities?.let(MonitoringCapability::decodeSetOrNull)
                 PartnerMonitoringUi(
                     // §8.13: a stale report answers nothing — it reads UNKNOWN, never a
                     // confident ACTIVE carried forward from before the silence.
@@ -269,7 +272,28 @@ class PartnerDashboardSource(
                         -> true
                         else -> false
                     },
-                    capabilities = row.capabilities?.let(MonitoringCapability::decodeSetOrNull),
+                    // Owner report 2026-12-27 (#158/#159): a Limited card explains itself from
+                    // the grants the latest snapshot does NOT hold, never from a stored gap row
+                    // (its timestamp read "5d ago" under a fresh pill). A pre-v3 sender states
+                    // no held set, so it keeps the newest gap row as the only evidence.
+                    missingCapabilities = if (held != null) {
+                        val missing = MonitoringCapability.entries.filter { it !in held }
+                        val needing = rulesNeeding(ruleRows, missing.toSet())
+                        missing.sortedBy { it.wire }.map { capability ->
+                            MissingCapabilityUi(
+                                capability = capability,
+                                ruleNames = needing[capability].orEmpty(),
+                                cause = ruleAlerts.filterIsInstance<PartnerAlert.PermissionLost>()
+                                    .filter { it.capability == capability }
+                                    .maxByOrNull { it.atEpochMillis }
+                                    ?.cause,
+                            )
+                        }
+                    } else {
+                        listOfNotNull(currentProtectionGap(ruleAlerts, held = null)).map { gap ->
+                            MissingCapabilityUi(gap.capability, gap.ruleNames, gap.cause)
+                        }
+                    },
                 )
             },
         )
@@ -414,9 +438,19 @@ data class PartnerMonitoringUi(
     val lastReportAtEpochMillis: Long,
     /** Their outbox has aged past six hours — their own updates may be arriving late. */
     val updatesDelayed: Boolean,
-    /** The grants the latest snapshot holds; null when the sender never stated them. A gap
-     *  row for a capability in this set already recovered and must not explain the card. */
-    val capabilities: Set<MonitoringCapability>? = null,
+    /** Grants the latest snapshot does not hold, with the live rules they affect — what the
+     *  Limited card explains. Empty for a healthy snapshot and for a pre-v3 sender with no
+     *  gap row. */
+    val missingCapabilities: List<MissingCapabilityUi> = emptyList(),
+)
+
+/** One grant the latest monitoring snapshot does not hold (owner report 2026-12-27). */
+data class MissingCapabilityUi(
+    val capability: MonitoringCapability,
+    /** Live rules the loss affects; empty when no live rule needs the grant. */
+    val ruleNames: List<String> = emptyList(),
+    /** Wire v4 reason ACCESSIBILITY is missing (newest stored gap row); null otherwise. */
+    val cause: AccessibilityGapCause? = null,
 )
 
 /** One row of the §19.5 switcher: an active pairing the owner can bring to the dashboard. */

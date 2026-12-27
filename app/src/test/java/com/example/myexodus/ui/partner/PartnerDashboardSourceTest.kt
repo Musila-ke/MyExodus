@@ -1,10 +1,12 @@
 package com.example.myexodus.ui.partner
 
 import com.example.myexodus.accountability.enrollment.EnrollmentRecord
+import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.accountability.serialization.MonitoringState
 import com.example.myexodus.accountability.serialization.RuleChange
+import com.example.myexodus.accountability.serialization.RuleTargetType
 import com.example.myexodus.accountability.state.ApprovalRequest
 import com.example.myexodus.accountability.state.ChainEvent
 import com.example.myexodus.accountability.state.ChainHead
@@ -785,6 +787,7 @@ class PartnerDashboardSourceTest {
         state: String = "ACTIVE",
         bucket: String = "UNDER_1H",
         receivedAt: Long = now - 60_000L,
+        capabilities: String? = null,
     ) = PartnerMonitoringSnapshot(
         pairId = "pair-1",
         monitoringState = state,
@@ -794,6 +797,7 @@ class PartnerDashboardSourceTest {
         snapshotEventSequence = 2,
         occurredAtMinute = 1,
         receivedAtMs = receivedAt,
+        capabilities = capabilities,
     )
 
     @Test
@@ -833,6 +837,112 @@ class PartnerDashboardSourceTest {
         assertTrue(ui("SIX_TO_TWENTY_FOUR_HOURS").updatesDelayed)
         assertTrue(ui("OVER_TWENTY_FOUR_HOURS").updatesDelayed)
         assertFalse("an unparseable bucket is not evidence of delay", ui("NOT_A_BUCKET").updatesDelayed)
+    }
+
+    /** Owner report 2026-12-27 (#158/#159): the Limited card explains itself from the grants
+     *  the latest snapshot does not hold — with the live rules they affect — never from a
+     *  stored gap row whose old timestamp read "5d ago" under a fresh pill. */
+    @Test
+    fun missingCapabilities_comeFromTheLatestSnapshot_andTheLiveRuleFeed() = runTest {
+        val appRule = PartnerRuleChange(
+            pairId = "pair-1", eventId = "evt-app", ruleId = "rule-app",
+            ruleChange = RuleChange.ASSIGNED.wire, ruleLabel = "Instagram",
+            ruleTargetType = RuleTargetType.APP.wire,
+            occurredAtMinute = (now - 120_000L) / 60_000L,
+            receivedAtMs = now - 120_000L, expiresAtMs = now + 1,
+        )
+        val staleGap = PartnerProtectionGap(
+            pairId = "pair-1", eventId = "evt-old", capability = "A11Y",
+            ruleNames = PartnerProtectionGap.encodeRuleNames(listOf("Old rule")),
+            occurredAtMs = now - 5 * 86_400_000L, expiresAtMs = now + 86_400_000L,
+        )
+        val a11yGap = PartnerProtectionGap(
+            pairId = "pair-1", eventId = "evt-a11y", capability = "A11Y",
+            cause = AccessibilityGapCause.GRANT_OFF.wire,
+            ruleNames = PartnerProtectionGap.encodeRuleNames(listOf("Stale name")),
+            occurredAtMs = now - 60_000L, expiresAtMs = now + 86_400_000L,
+        )
+
+        // A held-again grant is history: the capability is in the snapshot, so its old gap row
+        // cannot explain the card; only the one grant really missing does.
+        val recovered = source(
+            monitoring = {
+                snapshot(
+                    state = "DEGRADED",
+                    capabilities = MonitoringCapability.encodeSet(
+                        setOf(
+                            MonitoringCapability.ACCESSIBILITY,
+                            MonitoringCapability.USAGE_ACCESS,
+                            MonitoringCapability.OVERLAY,
+                        ),
+                    ),
+                )
+            },
+            ruleChangeRows = listOf(appRule),
+            gapRows = listOf(staleGap, a11yGap),
+        ).source.load(now) as PartnerDashboardUi.Paired
+        assertEquals(
+            listOf(MissingCapabilityUi(MonitoringCapability.WEBSITE_FILTER)),
+            recovered.monitoring!!.missingCapabilities,
+        )
+
+        val missing = source(
+            monitoring = {
+                snapshot(
+                    state = "DEGRADED",
+                    capabilities = MonitoringCapability.encodeSet(
+                        setOf(MonitoringCapability.USAGE_ACCESS, MonitoringCapability.OVERLAY),
+                    ),
+                )
+            },
+            ruleChangeRows = listOf(appRule),
+            gapRows = listOf(a11yGap),
+        ).source.load(now) as PartnerDashboardUi.Paired
+        assertEquals(
+            listOf(
+                // Names come from the live rule feed, not the stored gap row; the v4 cause
+                // still rides the newest gap row since the snapshot carries no cause column.
+                MissingCapabilityUi(
+                    MonitoringCapability.ACCESSIBILITY,
+                    listOf("Instagram"),
+                    AccessibilityGapCause.GRANT_OFF,
+                ),
+                MissingCapabilityUi(MonitoringCapability.WEBSITE_FILTER),
+            ),
+            missing.monitoring!!.missingCapabilities,
+        )
+
+        val healthy = source(
+            monitoring = {
+                snapshot(capabilities = MonitoringCapability.encodeSet(MonitoringCapability.entries.toSet()))
+            },
+        ).source.load(now) as PartnerDashboardUi.Paired
+        assertTrue(healthy.monitoring!!.missingCapabilities.isEmpty())
+    }
+
+    /** A pre-v3 sender states no held set: the newest gap row stays the only evidence. */
+    @Test
+    fun missingCapabilities_fallBackToTheNewestGapRow_forAPreV3Sender() = runTest {
+        val gap = PartnerProtectionGap(
+            pairId = "pair-1", eventId = "evt-1", capability = "A11Y",
+            ruleNames = PartnerProtectionGap.encodeRuleNames(listOf("Watched by John Maingi")),
+            occurredAtMs = now - 60_000L, expiresAtMs = now + 86_400_000L,
+        )
+        val paired = source(
+            monitoring = { snapshot(state = "DEGRADED") },
+            gapRows = listOf(gap),
+        ).source.load(now) as PartnerDashboardUi.Paired
+
+        assertEquals(
+            listOf(
+                MissingCapabilityUi(
+                    MonitoringCapability.ACCESSIBILITY,
+                    listOf("Watched by John Maingi"),
+                    null,
+                ),
+            ),
+            paired.monitoring!!.missingCapabilities,
+        )
     }
 
     // --- Reach-out dialog naming (owner mandate 2026-10-04, Q4) ------------------------------

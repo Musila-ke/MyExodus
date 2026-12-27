@@ -1,0 +1,70 @@
+{
+  "machine": {
+    "os": "macOS 12.7.6 (21H1320)",
+    "arch": "x86_64",
+    "cpu": "Intel(R) Core(TM) i5-5287U CPU @ 2.90GHz",
+    "cores": 4,
+    "memoryBytes": 8589934592
+  },
+  "role": "Step 0 test vehicles on the owner's Mac only; NOT the product support floor (plan floors: Chromium/Chrome/Edge/Brave/Opera >=121, Firefox >=149, Windows/macOS/Linux).",
+  "browsers": [
+    {
+      "id": "chrome",
+      "version": "150.0.7871.125",
+      "path": "/Applications/Google Chrome.app",
+      "source": "owner-installed",
+      "lastVersionForMacOS12": true
+    },
+    {
+      "id": "brave",
+      "version": "150.1.92.144",
+      "chromiumEngine": "150.0.7871.186",
+      "path": "/tmp/mx-browsers/apps/Brave Browser.app",
+      "source": "https://github.com/brave/brave-browser/releases/download/v1.92.144/Brave-Browser-x64.dmg",
+      "sha256": "0a9416e6c1b77a4241d9c99d4f6702e86ea468a013c40e992ce07cb354ae8526",
+      "teamId": "KL8N8XSYF4",
+      "lsMinimumSystemVersion": "12.0",
+      "lastVersionForMacOS12": true
+    },
+    {
+      "id": "edge",
+      "version": "150.0.4078.99",
+      "path": "/tmp/mx-browsers/apps/Microsoft Edge.app",
+      "source": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/9f172a31-befa-4cbd-ae82-1d753611bffd/MicrosoftEdge-150.0.4078.99.pkg",
+      "sha256": "4a83663914688acea69c66632658494a842c8d136455cd2e20fb36df4f5230a9",
+      "teamId": "UBF8T346G9",
+      "lsMinimumSystemVersion": "12.0",
+      "lastVersionForMacOS12": true
+    },
+    {
+      "id": "opera",
+      "version": "134.0.5954.66",
+      "path": "/tmp/mx-browsers/apps/Opera.app",
+      "source": "https://get.geo.opera.com/pub/opera/desktop/134.0.5954.66/mac/Opera_134.0.5954.66_Setup.dmg",
+      "sha256": "7e5eb1e50fd7dfaa825655c29bf1e8e084c1b48c406436d28cd67b2c1f5a0633",
+      "teamId": "A2P9LX4JPN",
+      "lsMinimumSystemVersion": "11.0",
+      "lastVersionForMacOS12": true
+    },
+    {
+      "id": "firefox",
+      "version": "162.0.2",
+      "path": "/tmp/mx-browsers/apps/Firefox.app",
+      "source": "https://archive.mozilla.org/pub/firefox/releases/162.0.2/mac/en-US/Firefox%20162.0.2.dmg",
+      "sha512": "4ecd0c830233f86713f67e27876f912b77fff567a9f469872b91203ffef19d7d6f9cb9e6218a45c76bb3adc6434f35698e14b8b728f1084c4ae42e8e45a4293e",
+      "sha512Source": "https://archive.mozilla.org/pub/firefox/releases/162.0.2/SHA512SUMS (verified match)",
+      "teamId": "43AQ936H96",
+      "lsMinimumSystemVersion": "10.15.0"
+    },
+    {
+      "id": "firefoxesr",
+      "version": "153.9.0esr",
+      "path": "/tmp/mx-browsers/apps/FirefoxESR.app",
+      "source": "https://archive.mozilla.org/pub/firefox/releases/153.9.0esr/mac/en-US/Firefox%20153.9.0esr.dmg",
+      "sha512": "471e851548b55036461f326f7d44726ae8015d45275843ad53bfd92f1227cee901c19cab3f86ca9c03baf142e83e5db70e17a74c0d0bcc512cbcf1612c481526",
+      "sha512Source": "https://archive.mozilla.org/pub/firefox/releases/153.9.0esr/SHA512SUMS (verified match)",
+      "role": "Firefox test vehicle for persistent-install lifecycle legs (unsigned xpi install accepted with xpinstall.signatures.required=false); release Firefox 162 refuses unsigned persistent installs",
+      "lsMinimumSystemVersion": "10.15.0"
+    }
+  ]
+}

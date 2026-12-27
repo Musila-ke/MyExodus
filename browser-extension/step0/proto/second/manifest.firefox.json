@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Step0 Second DNR Fixture",
+  "version": "1.0.0",
+  "description": "Second DNR-enabled extension installed alongside the probe (Step 0 §12.3 #9).",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "step0-second@myexodus.test",
+      "strict_min_version": "149.0"
+    }
+  },
+  "permissions": ["declarativeNetRequest"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "scripts": ["sw.js"] },
+  "incognito": "not_allowed"
+}

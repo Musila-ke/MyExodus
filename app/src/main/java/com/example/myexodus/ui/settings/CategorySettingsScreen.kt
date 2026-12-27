@@ -159,11 +159,12 @@ internal fun CategorySettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    val shareLabel = stringResource(R.string.categories_protection_share_title)
                     Switch(
                         checked = state.protectionSharing,
                         onCheckedChange = viewModel::setProtectionSharing,
                         modifier = Modifier.semantics {
-                            contentDescription = "Share protection status"
+                            contentDescription = shareLabel
                         },
                     )
                 }

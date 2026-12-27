@@ -7468,3 +7468,194 @@ reboot). The `a11y_destroyed`/`a11y_connected` pairs during the leg came from th
 `uiautomator dump` tooling (logcat: `UiAutomation: Initialized` → `MyExodusBlocker: service
 destroy` same second), not the app. Rotation guard clean
 (`accelerometer_rotation=0 user_rotation=0`).
+
+## #358 — Partner Protection Copy Names Website Blocking, the Limited Card Reads Missing Grants Off the Snapshot, and a Rule-Filtered Loss Skip Is Recorded (owner reports #158/#159, 2026-12-27)
+
+**Status.** Code in dev branch (uncommitted at time of writing); targeted JVM tests
+PASSED; NOT built or published — the released app stays v91/1.1.89. Evidence register:
+`app/docs/owner-issues-2026-12-27.md`.
+
+**Context.** Owner report 2026-12-27 (queued 12:03:52.384Z): (a) the category-reports
+protection card read "last checked in two minutes ago. Status unknown" — "what do you
+mean unknown?"; (b) Arsene's protection status showed "off" — "what exactly is off?";
+(c) the category-reports card and the partner's phone-page card both called themselves
+protection, and the two must be distinguishable; (d) "website blocking isn't running on
+their phone for CEO Asen… that was from five days ago… and I haven't gotten a
+notification of them turning off anything."
+
+**Root cause (code-proven).** (1) Three different signals shared the word "protection".
+The category-reports/hub card (`ProtectionCard`, `CategoryReportsView.kt:325-388`) is the
+server protection heartbeat `protectionStatus/{uid}` from `ProtectionHeartbeatWorker`
+(30-min cadence, `CHECK_IN_INTERVAL_MS`, `functions/protection-heartbeat-logic.js:21`),
+whose state is the website-blocking tunnel only (`ProtectionHeartbeatWire.stateOf`:
+DomainIntelStatus + VpnEngineState); `visibleProtectionStatus` (lines 178-201) returns
+`NO_RECENT_CHECK_IN` when the last accepted beat is older than `NO_CHECK_IN_AFTER_MS`
+75 min (line 22). The "checked in %1$s" age is the liveness channel's
+`lastCheckInBySubject` (`functions/category-inbox.js` ~645-700: latest of
+`installStateSnaps` + `livenessSnaps`, `last_received_at_ms || lastAcceptedContactAtMs`)
+— a sync check-in says only that the app reached the server and is additive only, never
+lifting the state (FR-16/AR-18). So a fresh check-in beside a stale protection beat is
+correct behaviour the old `partner_protection_checkin_and_report` string never explained.
+The phone-page card (`partner_monitoring_title`) is the app's own encrypted monitoring
+snapshot (grants set) — a third signal. (2) The phone-page Limited card rendered the
+effect line plus `relativeTimeText(gap.atEpochMillis)` of the newest stored gap row
+picked by `currentProtectionGap(ruleHistory, capabilities)`. On the owner's phone the
+newest `PermissionLost` gap was `permissions|gap_raised_vpn` at 2026-12-22T16:43:25Z;
+calendar-day `relativeTimeText` renders Dec 22 as "5d ago" on Dec 27 — so "five days ago"
+was that old row's timestamp under a fresh Limited pill, not a five-day outage. Arsene's
+VPN was in fact down only since 2026-12-27T10:42:23.902Z (`vpn revoked`, last VPN row of
+the day; revoked 10:30:36.979Z, lost_vpn 10:30:58.678Z, start 10:42:04.964Z, active
+10:42:06.142Z, degraded DNS_UPSTREAM_UNREACHABLE 10:42:12.191Z), and the protection
+heartbeat reported STOPPED at 12:01:05.036Z (appVersion 1.1.88). (3) Notifications: the
+whole protection outbox (`categoryNotifyOutbox`, kind=protection, 6 rows, all SENT) holds
+a STOPPED push for that 12-26 brief revocation (created 11:37:20.797Z, sent
+11:37:24.800Z; owner telemetry `partner|protection_push STOPPED` ×2 at 11:37:25.347/.426Z
+— recorded at `PartnerMessagingService.kt:162` right before
+`PartnerNotifications.notifyProtectionUpdate`; no `post_denied` row) and a STOPPED push
+for the 12-27 stop (created 12:01:05.036Z, sent 12:01:08.919Z — 2m44s before the owner's
+message; receipt not remotely verifiable because the owner phone's telemetry upload
+stalled after 10:30:37.277Z, while its protectionStatus heartbeat was accepted
+13:22:44.228Z). No DEGRADED push on 12-27 because the morning flapped degraded/active
+and DEGRADED notifies only after a continuous 15-min episode across beats. (4) No new
+VPN gap row was written when the 12:01 snapshot admitted DEGRADED —
+`PartnerPermissionLossReporter` returned silently when `rulesNeeding` was empty; the
+leading hypothesis (a rule change at 07:48:50.178Z left no live website rule needing the
+VPN) is not provable without the owner phone DB.
+
+**Fix.** (a) Copy (`strings.xml`): `partner_protection_title` → "Website blocking";
+every `partner_protection_*` body names website blocking; the unknown branch says why —
+`partner_protection_checkin_and_report` = "The phone checked in %1$s, but its last
+website-blocking report was %2$s and is too old to say whether it is on." (plus
+`_checkin_only`, `_report_only`, and `_unknown` "No recent check-in from the phone, so
+whether website blocking is on is unknown.", `_disabled` "Website blocking was turned
+off remotely on the device."); the wake strings `partner_protection_update_*` → title
+"Website blocking update", bodies "…website blocking is off / is limited / is back
+on…" incl. the cause-specific DEGRADED copies; `categories_protection_share_title` →
+"Share website blocking status" + subtitle, and the Switch contentDescription now reads
+the same resource (`CategorySettingsScreen.kt`); `partner_reports_protection_sharing_row`
+→ "Website blocking status"; event strings likewise; `partner_checkins_intro` →
+"Protection checks are what their app last reported: app blocking and website blocking.
+Check-ins show whether the app is still reaching the server."; `partner_monitoring_title`
+→ "Protection checks". (b) Limited card (`PartnerScreen.kt` `PartnerMonitoringCard`,
+`PartnerDashboardSource.kt`): `PartnerMonitoringUi.missingCapabilities:
+List<MissingCapabilityUi(capability, ruleNames, cause)>` is computed from the latest
+snapshot's own held set (`MonitoringCapability.decodeSetOrNull(row.capabilities)`) —
+missing = `MonitoringCapability.entries` minus held; rule names from the live rule feed
+via `rulesNeeding(ruleRows, missing)`; the v4 accessibility cause from the newest stored
+`PermissionLost` row for that capability; a pre-v3 sender (no held set) keeps
+`currentProtectionGap(ruleAlerts, held = null)` as the fallback. Rendered only when the
+state is DEGRADED; a missing grant with no live rule renders the effect line alone; the
+gap-row timestamp Text is removed (the row stays history in Rules & blocks).
+(c) Observability (ADR #349): `PartnerPermissionLossReporter` records `PERMISSIONS` /
+`gap_skipped_no_rules_<capability>` (closed vocabulary, lowercased wire token) when a
+lost grant has no live rule needing it, instead of a silent `return@runCatching`. Docs:
+`domain-intelligence.md` revision paragraph, `diagnostics-coverage.md` PERMISSIONS row,
+`partner-notification-scenarios.md` S36/S37, `owner-issues-2026-12-27.md` register.
+
+**Rejected.** (a) Merging the two cards into one state — a mere liveness check-in must
+never lift the protection state (FR-16/AR-18), and the heartbeat speaks about the website
+tunnel only; (b) keeping the gap-row timestamp under the Limited card — the card is
+about the current snapshot, the row is history (ADR #326), and its age reads as a
+current claim (this incident); (c) hiding recovered/old gap rows from the partner feed —
+they are the notified event's promised traceable row; (d) deleting
+`currentProtectionGap` — still the only evidence for a pre-v3 sender with no held set.
+
+**Honest limits.** Not built/published; the released app stays v91/1.1.89 until the next
+release. `missingCapabilities` is only as current as the latest snapshot (the existing
+stale-report guard still maps a stale report to UNKNOWN before the card). The 12-01 skip
+cannot be confirmed retroactively from the owner phone DB here; the new diagnostic makes
+the next occurrence observable. An unmatched observation stays unexplained: the owner
+telemetry holds three `partner|protection_push` rows on 12-24 (12:45:44.135Z DEGRADED,
+12:45:57.939Z RECOVERED, 12:45:58.509Z DEGRADED, appVersion 1.1.88) with no matching
+outbox rows. What revoked Arsene's VPN (`DnsSinkholeVpnService.onRevoke`) is not
+recorded in telemetry.
+
+**Verified.** Targeted JVM: `PartnerDashboardSourceTest` 44/44 (new
+`missingCapabilities_comeFromTheLatestSnapshot_andTheLiveRuleFeed`,
+`missingCapabilities_fallBackToTheNewestGapRow_forAPreV3Sender`),
+`PartnerObservationProjectionTest` 7/7 (new
+`lostGrantWithNoLiveRule_recordsTheSkip_andRaisesNoGap`), `PartnerPresentationTest` 31/31,
+`MonitoringSnapshotReceiverTest` 10/10 — 92 tests, 0 failures, 0 errors, 0 skipped
+(re-run 2026-12-27 13:54Z). Full suite, lint, build and device leg wait for the next
+release.
+
+## #359 — Step 0 DNR Full-Catalogue Feasibility Gate FAILS on the Mandatory Host-Access Fallback: V1 Is Stopped (browser-extension plan, 2026-12-27)
+
+**Status.** GATE FAILED — hard fail-stop (plan FR-03, §7 Step 0, §17 line 1663). Selected
+chunk size K: **none**. V1 implementation under the specification is stopped: no
+backend, Android, UI or extension feature code exists, and none may start. Reproducible
+failure report: `browser-extension/step0/REPORT.md`.
+
+**Context.** `app/plans/myexodus-desktop-browser-accountability-implementation-plan.md`
+(Rev 2.0) + owner decisions D1–D11
+(`app/plans/myexodus-desktop-browser-accountability-owner-decisions-2026-12-27.md`).
+Step 0 tests `requestDomains` chunk candidates K ∈ {100, 250, 500, 750, 1000, 2000, 5000}
+with the complete catalogue (adult 508,204; gambling 131,782; social 817; total 640,803,
+from `domain_dataset_5.db` sha256 `df62be5c…79abf`; pack gz sha256 `42bc2fb2…43aed`)
+plus worst-case fixtures (500 personal restrictions, 1,000 allow-list entries, canary
+host `myexodus-53804.web.app` per D8) on Chrome, Edge, Brave, Opera and Firefox 149+,
+selecting the largest K that passes installation, readback, match, permission
+degradation, cold restart, extension update, full dataset replacement, cached resource,
+second DNR extension and the canary. FR-03: on failure, stop the entire V1 and return the
+reproducible failure report; no static-ruleset fallback, top-N catalogue, Firefox-only
+tier, reduced browser matrix, native companion or alternate filtering engine may be
+built — any change needs a separately approved, versioned architecture specification.
+
+**Result (K=500, first budget-valid candidate; all five browsers FAIL).** Test vehicles
+only (D7): this Mac is macOS 12.7.6; product floor unchanged (Chrome/Chromium ≥121,
+Firefox ≥149, Edge/Brave/Opera ≥121; Windows/macOS/Linux). Exact builds, URLs and
+hashes are in `browser-extension/step0/acquisition.json` and REPORT.md §2: Chrome
+150.0.7871.125, Edge 150.0.4078.99, Brave 150.1.92.144 (engine 150.0.7871.186), Opera
+134.0.5954.66, Firefox ESR 153.9.0esr (`firefox:500`), geckodriver 0.36.0, Node v22.24.0.
+Compiled: 3,569 rules, canonical digest Chromium
+`ce18d1f0…9c91b`, Firefox `abacaba7…19b3`; rule JSON 23,008,908 B Chromium / 23,035,571 B
+Firefox; readback digest-identical on all five; match 83/83 Chromium family, 79/79
+Firefox; nav 10 cases PASS all five; canary armed/unarmed PASS all five; cache PASS all
+five; second-extension PASS all five; extension-update PASS all five; restart PASS
+Chrome/Edge/Brave/Firefox (2 attempts), Opera restart unmeasured (harness error).
+
+**Why the gate stops.** FR-05 requires that under absent, withheld, "on click" and
+selected-site host access the one-priority-lower native `block` fallback still blocks.
+`permissionDegrade` FAILED on **all five**: with `<all_urls>` host access removed
+(Chromium family via `chrome.developerPrivate.updateExtensionConfiguration(hostAccess:
+"ON_CLICK")`; Firefox via `permissions.remove`), navigating a real catalogue adult domain
+(`kcgrcl.com`) came back `outcome: "navigated"`, `blockedEvents: 0`, `serverRequests: 1`,
+href `http://kcgrcl.com:<port>/nav`; allUrls before true / degraded false / restored
+true; after restore every browser redirects to `blocked.html?category=adult` (0 server
+requests) — the rules are installed, the fallback path does not apply. Firefox also
+failed `firefoxInitialDegrade` (absent host access before any grant: navigated, 0
+blocked, 1 server request). Firefox failed `battery` as well: blocked pairs
+`personal-synth` and `adult-mid` leaked `/battery/beacon` (`beacon: "sent"`) because
+the compiled Firefox fallback lacked `beacon` — the prototype probe tested only the
+Chromium resource-type enum, while Firefox's enum has Firefox-only values (`beacon`,
+`imageset`, `json`, `object_subrequest`, `speculative`, `web_manifest`, `xml_dtd`,
+`xslt`; MDN) — a prototype compile gap, not the gate-stopping cause. Opera `restart`
+failed as a harness error (`Target.createTarget: Failed to open a new tab`). The
+fallback failure is chunk-size independent: every K emits the same two-rule shape per
+chunk (redirect at category priority, native block one priority lower with explicit
+resourceTypes including `main_frame`). K budget screen: K=100 (total 13,831, unsafe
+6,910) and K=250 (6,135 / 3,065) rejected at compile (over the 4,500 app cap and the
+5,000 Firefox/Chromium caps); K=750–5000 compiled and budget-checked PASS but never
+browser-installed — the gate fired at the first budget-valid candidate. Plan §12.3
+coverage: item 8 FAIL all five, Firefox item 7 FAIL, item 2 PARTIAL (only K=500
+browser-run), item 13 PARTIAL (canary proven in the dev-loaded prototype only); §17
+line 1663 cannot be checked.
+
+**Evidence.** Report `browser-extension/step0/REPORT.md` (verdict, builds, catalogue,
+budget table, matrix, exact failure payloads, honest limits, reproduction commands).
+Code: `browser-extension/step0/` — `export-catalogue.mjs`, `compile-rules.mjs`,
+`run-matrix.mjs`, `acquisition.json`, `lib/` (harness), `proto/` (disposable MV3 probe,
+version 0.0.1 → 0.0.2 for the update leg), `build/` gitignored (catalogue, rulesets,
+result stores). Result-store sha256: `build/results/smoke-chrome.json` `069a86eb…85ad`,
+`smoke-firefox.json` `a4139fa3…6084`, `smoke-chromium-others.json` `3bb27731…c604`,
+`build/catalogue-report.json` `3c0572f3…095a`. Canary backend deployed for the gate on
+`myexodus-53804.web.app` (D8): `functions/canary.js` (`mxCanaryHealth` 200 echo
+challenge at `/_mx/health`; `mxCanaryProbe` 204 at `/_mx/dnr-probe`), `firebase.json`
+hosting block + rewrites, `functions/index.js` exports, `hosting/404.html`.
+
+**Disposition.** V1 stopped under this specification; selected K none. No fallback was
+built. `browser-extension/step0/` stays as the reproducible evidence. Any change to the
+filtering architecture or browser matrix requires a separately approved, versioned
+architecture specification (FR-03). The Firefox ~200 s blocked-navigation WebDriver
+artifact, the Firefox resource-type gap and the Opera restart harness error are recorded
+as secondary findings in REPORT.md §8, not as the gate-stopping cause.

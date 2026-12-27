@@ -207,9 +207,10 @@ fun protectionGapAlert(row: PartnerProtectionGap): PartnerAlert? =
     }
 
 /**
- * ADR #326: gap rows outlive recovery, so the "why Limited" card may only cite a gap whose
- * capability the latest snapshot still holds absent. A held-again grant is history; an
- * unknown held-set (a pre-v3 sender) cannot filter and keeps the newest row.
+ * ADR #326: gap rows outlive recovery, so a "why Limited" card may only cite a gap whose
+ * capability the latest snapshot still holds absent. Since owner report 2026-12-27 the
+ * dashboard reads the missing grants straight off the snapshot; this remains the fallback for
+ * a pre-v3 sender whose report states no held set, which keeps the newest row.
  */
 fun currentProtectionGap(
     history: List<PartnerAlert>,
