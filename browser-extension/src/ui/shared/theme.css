@@ -1,0 +1,231 @@
+/* Desert Dawn — the MyExodus app palette and type pairing (Fraunces display, Work Sans UI). */
+
+@font-face {
+  font-family: 'Fraunces';
+  src: url('fonts/fraunces.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Work Sans';
+  src: url('fonts/work_sans.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Work Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --sand: #faf8f5;
+  --surface: #ffffff;
+  --surface-variant: #efeae2;
+  --container-low: #f6f2ec;
+  --container: #f1ece4;
+  --container-high: #ebe6dd;
+  --container-highest: #e5dfd5;
+  --text: #1d1b19;
+  --muted: #6e675e;
+  --teal: #0f766e;
+  --on-primary: #ffffff;
+  --primary-container: #d2ece8;
+  --on-primary-container: #0b3a35;
+  --gold: #b45309;
+  --error: #b3402f;
+  --outline: #867e73;
+  --outline-variant: #d8d1c6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sand: #141311;
+    --surface: #1d1b19;
+    --surface-variant: #2a2622;
+    --container-low: #191715;
+    --container: #211e1c;
+    --container-high: #2a2724;
+    --container-highest: #34302c;
+    --text: #f2eee9;
+    --muted: #a39b90;
+    --teal: #2fa598;
+    --on-primary: #0c211f;
+    --primary-container: #123c37;
+    --on-primary-container: #c4e8e3;
+    --gold: #d99a3d;
+    --error: #d97a66;
+    --outline: #8f877c;
+    --outline-variant: #46403a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--sand);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+img {
+  display: block;
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  line-height: 1.25;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--outline-variant);
+  border-radius: 16px;
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.card > h2 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.row-label {
+  color: var(--muted);
+  flex: none;
+}
+
+.row-value {
+  font-weight: 500;
+  text-align: right;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 24px;
+  border: 0;
+  border-radius: 20px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--teal);
+  color: var(--on-primary);
+}
+
+.btn-secondary {
+  background: var(--surface-variant);
+  color: var(--text);
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--teal);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn {
+    transition: filter 120ms ease;
+  }
+  .btn-primary:hover:not(:disabled),
+  .btn-secondary:hover:not(:disabled),
+  .btn-quiet:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+}
+
+.logo-disc {
+  width: 88px;
+  height: 88px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: var(--primary-container);
+  display: grid;
+  place-items: center;
+}
+
+.logo-disc img {
+  width: 44px;
+  height: 44px;
+}
+
+.summary-label {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  line-height: 1.2;
+}
+
+.summary-detail {
+  color: var(--muted);
+}
+
+[data-summary='protected'] .summary-label {
+  color: var(--teal);
+}
+
+[data-summary='not_protecting'] .summary-label {
+  color: var(--error);
+}
+
+[data-hidden='true'] {
+  display: none;
+}

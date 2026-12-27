@@ -1,7 +1,8 @@
+import type { Bytes } from './encoding.ts';
 export const P1363_SIGNATURE_LENGTH = 64;
 const COMPONENT_LENGTH = 32;
 
-export function derToP1363(der: Uint8Array): Uint8Array {
+export function derToP1363(der: Bytes): Bytes {
   if (der.length < 3 || der[0] !== 0x30) throw new Error('expected DER SEQUENCE');
   if (der[1] & 0x80) throw new Error('unsupported DER SEQUENCE length');
   if (der[1] !== der.length - 2) throw new Error('DER SEQUENCE length mismatch');
@@ -17,7 +18,7 @@ export function derToP1363(der: Uint8Array): Uint8Array {
   return out;
 }
 
-export function p1363ToDer(p1363: Uint8Array): Uint8Array {
+export function p1363ToDer(p1363: Bytes): Bytes {
   if (p1363.length !== P1363_SIGNATURE_LENGTH) throw new Error('P1363 signature must be 64 bytes');
   const r = encodeDerInteger(p1363.subarray(0, COMPONENT_LENGTH));
   const s = encodeDerInteger(p1363.subarray(COMPONENT_LENGTH));
@@ -31,7 +32,7 @@ export function p1363ToDer(p1363: Uint8Array): Uint8Array {
   return out;
 }
 
-function readDerInteger(der: Uint8Array, offset: number): { bytes: Uint8Array; next: number } {
+function readDerInteger(der: Bytes, offset: number): { bytes: Bytes; next: number } {
   if (der[offset] !== 0x02) throw new Error('expected DER INTEGER');
   const len = der[offset + 1];
   if (len === undefined || len === 0 || (len & 0x80) !== 0) throw new Error('unsupported DER INTEGER length');
@@ -45,7 +46,7 @@ function readDerInteger(der: Uint8Array, offset: number): { bytes: Uint8Array; n
   return { bytes, next: end };
 }
 
-function encodeDerInteger(component: Uint8Array): Uint8Array {
+function encodeDerInteger(component: Bytes): Bytes {
   let start = 0;
   while (start < component.length - 1 && component[start] === 0) start++;
   let body = component.subarray(start);

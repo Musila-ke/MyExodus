@@ -1,0 +1,16 @@
+{
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "incognito": "not_allowed",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "myexodus-browser-extension@myexodus-53804.web.app",
+      "strict_min_version": "149.0",
+      "data_collection_permissions": {
+        "required": ["none"],
+        "optional": ["websiteActivity", "technicalAndInteraction"]
+      }
+    }
+  }
+}

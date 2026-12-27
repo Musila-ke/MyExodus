@@ -1,0 +1,36 @@
+body {
+  min-height: 100vh;
+}
+
+.page {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 48px 20px;
+}
+
+.pairing-card {
+  padding: 28px 24px;
+  gap: 14px;
+  text-align: center;
+}
+
+.pairing-card h1 {
+  font-size: 26px;
+}
+
+.plain-list {
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  text-align: left;
+}
+
+.plain-list li {
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}

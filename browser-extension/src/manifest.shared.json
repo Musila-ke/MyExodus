@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "MyExodus",
+  "description": "Blocks adult, gambling and social websites chosen in your MyExodus plan.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "MyExodus",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "permissions": ["declarativeNetRequest", "storage", "alarms", "unlimitedStorage"],
+  "optional_host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html",
+        "blocked.css",
+        "blocked.js",
+        "theme.css",
+        "fonts/fraunces.ttf",
+        "fonts/work_sans.ttf",
+        "logo/logo_mark.png"
+      ],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import type { Bytes } from './encoding.ts';
 import { sha256, utf8Encode } from './encoding.ts';
 
 export const POLICY_ENVELOPE_LABEL = 'MYEXODUS-POLICY-ENVELOPE-V1';
@@ -16,7 +17,7 @@ export function parseRevision(revision: string): bigint {
   return value;
 }
 
-export function revisionToUint64Be(revision: string): Uint8Array {
+export function revisionToUint64Be(revision: string): Bytes {
   let value = parseRevision(revision);
   const out = new Uint8Array(8);
   for (let i = 7; i >= 0; i--) {
@@ -27,18 +28,18 @@ export function revisionToUint64Be(revision: string): Uint8Array {
 }
 
 export async function hkdfSha256(
-  ikm: Uint8Array,
-  salt: Uint8Array,
-  info: Uint8Array,
+  ikm: Bytes,
+  salt: Bytes,
+  info: Bytes,
   length: number,
-): Promise<Uint8Array> {
+): Promise<Bytes> {
   if (!Number.isInteger(length) || length < 0 || length > 255 * 32) throw new Error('invalid HKDF output length');
   const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, key, length * 8);
   return new Uint8Array(bits);
 }
 
-export async function envelopeSalt(deviceId: string, policyEpoch: string, revision: string): Promise<Uint8Array> {
+export async function envelopeSalt(deviceId: string, policyEpoch: string, revision: string): Promise<Bytes> {
   return sha256(
     utf8Encode(POLICY_ENVELOPE_LABEL),
     new Uint8Array([0]),
@@ -51,11 +52,11 @@ export async function envelopeSalt(deviceId: string, policyEpoch: string, revisi
 }
 
 export async function derivePolicyKey(
-  sharedSecret: Uint8Array,
+  sharedSecret: Bytes,
   deviceId: string,
   policyEpoch: string,
   revision: string,
-): Promise<Uint8Array> {
+): Promise<Bytes> {
   const salt = await envelopeSalt(deviceId, policyEpoch, revision);
   return hkdfSha256(sharedSecret, salt, utf8Encode(POLICY_ENVELOPE_INFO), POLICY_KEY_LENGTH);
 }

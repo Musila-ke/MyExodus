@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>MyExodus</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup">
+    <header class="brand">
+      <img class="brand-mark" src="logo/logo_mark.png" alt="" width="28" height="28">
+      <div class="brand-text">
+        <span class="brand-name">MyExodus</span>
+        <span class="brand-version" id="version"></span>
+      </div>
+    </header>
+
+    <section class="card summary" id="summary-card" data-summary="unknown" aria-live="polite">
+      <p class="summary-kicker">Protection</p>
+      <p class="summary-label" id="summary-label">Checking…</p>
+      <p class="summary-detail" id="summary-detail"></p>
+    </section>
+
+    <section class="card">
+      <h2>Status</h2>
+      <div class="row"><span class="row-label">Policy revision</span><span class="row-value" id="policy-revision">—</span></div>
+      <div class="row"><span class="row-label">Site list</span><span class="row-value" id="dataset-state">—</span></div>
+      <div class="row"><span class="row-label">Policy freshness</span><span class="row-value" id="policy-freshness">—</span></div>
+      <div class="row"><span class="row-label">Last sync</span><span class="row-value" id="last-sync">—</span></div>
+      <div class="row"><span class="row-label">Presence</span><span class="row-value" id="presence">—</span></div>
+      <div class="row"><span class="row-label">Site access</span><span class="row-value" id="host-access">—</span></div>
+      <div class="row"><span class="row-label">Block page</span><span class="row-value" id="block-page">—</span></div>
+      <div class="row"><span class="row-label">Private windows</span><span class="row-value" id="private-windows">Not supported</span></div>
+    </section>
+
+    <section class="card">
+      <h2>Categories</h2>
+      <div class="row"><span class="row-label">Adult content</span><span class="row-value" id="toggle-adult">—</span></div>
+      <div class="row"><span class="row-label">Betting</span><span class="row-value" id="toggle-gambling">—</span></div>
+      <div class="row"><span class="row-label">Social media</span><span class="row-value" id="toggle-social">—</span></div>
+      <p class="hint" id="categories-note">Categories become read-only here once this browser is paired.</p>
+    </section>
+
+    <div class="actions">
+      <a class="btn btn-primary" id="pair" href="pairing.html" target="_blank" rel="noopener">Pair browser</a>
+      <button class="btn btn-secondary" id="sync" type="button">Sync now</button>
+      <button class="btn btn-quiet" id="settings" type="button">Open settings</button>
+    </div>
+    <p class="hint action-status" id="action-status" role="status"></p>
+  </main>
+  <script src="popup.js" defer></script>
+</body>
+</html>

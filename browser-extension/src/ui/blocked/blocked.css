@@ -1,0 +1,36 @@
+body {
+  min-height: 100vh;
+}
+
+.blocked-page {
+  max-width: 480px;
+  margin: 0 auto;
+  min-height: 100vh;
+  padding: 48px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.blocked-page h1 {
+  font-size: 30px;
+}
+
+.blocked-message {
+  color: var(--muted);
+  font-size: 15px;
+  max-width: 40ch;
+}
+
+.blocked-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}
+
+.blocked-actions .btn {
+  min-width: 140px;
+}

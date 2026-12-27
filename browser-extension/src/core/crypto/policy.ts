@@ -3,6 +3,7 @@ import { base64UrlToBytes, bytesToHex, sha256, utf8Encode } from './encoding.ts'
 import { canonicalize } from './jcs.ts';
 import { parseRevision } from './hkdf.ts';
 import { P1363_SIGNATURE_LENGTH } from './p1363.ts';
+import type { Bytes } from './encoding.ts';
 import {
   requireArrayField,
   requireBooleanField,
@@ -137,7 +138,7 @@ export function policyJcsText(policy: PolicySnapshot): string {
   return canonicalize(policySnapshotToJson(policy));
 }
 
-export function policyJcsBytes(policy: PolicySnapshot): Uint8Array {
+export function policyJcsBytes(policy: PolicySnapshot): Bytes {
   return utf8Encode(policyJcsText(policy));
 }
 

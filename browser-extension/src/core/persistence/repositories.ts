@@ -1,0 +1,46 @@
+import { sanitizeStoredStatus, type StoredStatus } from '../status/snapshot.ts';
+
+export const META_KEYS = Object.freeze({
+  status: 'status',
+  hostAccessObserved: 'hostAccessObserved',
+});
+
+export interface MetaRecord<T> {
+  key: string;
+  value: T;
+}
+
+function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('indexeddb request failed'));
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error('indexeddb transaction failed'));
+    transaction.onabort = () => reject(transaction.error ?? new Error('indexeddb transaction aborted'));
+  });
+}
+
+export async function readMeta<T>(db: IDBDatabase, key: string): Promise<T | undefined> {
+  const transaction = db.transaction('meta', 'readonly');
+  const record = await requestToPromise<MetaRecord<T> | undefined>(transaction.objectStore('meta').get(key));
+  return record?.value;
+}
+
+export async function writeMeta<T>(db: IDBDatabase, key: string, value: T): Promise<void> {
+  const transaction = db.transaction('meta', 'readwrite');
+  await requestToPromise(transaction.objectStore('meta').put({ key, value } satisfies MetaRecord<T>));
+  await transactionDone(transaction);
+}
+
+export async function readStoredStatus(db: IDBDatabase): Promise<StoredStatus> {
+  return sanitizeStoredStatus(await readMeta<unknown>(db, META_KEYS.status));
+}
+
+export async function writeStoredStatus(db: IDBDatabase, status: StoredStatus): Promise<void> {
+  await writeMeta(db, META_KEYS.status, status);
+}

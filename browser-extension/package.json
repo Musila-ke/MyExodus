@@ -1,5 +1,6 @@
 {
   "name": "myexodus-browser-extension",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +9,17 @@
     "test:dataset": "node --test tests/dataset/manifest.test.mjs tests/dataset/publisher.test.mjs tests/dataset/catalogue-real.test.mjs",
     "generate:crypto-vectors": "node tests/crypto-vectors/generate.mjs",
     "build:dataset": "node scripts/build-dataset.mjs",
-    "publish:dataset": "node scripts/publish-dataset.mjs"
+    "publish:dataset": "node scripts/publish-dataset.mjs",
+    "build": "node scripts/build-chromium.mjs && node scripts/build-firefox.mjs",
+    "build:chromium": "node scripts/build-chromium.mjs",
+    "build:firefox": "node scripts/build-firefox.mjs",
+    "package:chromium": "node scripts/package-chromium.mjs",
+    "package:firefox": "node scripts/package-firefox.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "node scripts/lint.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
   }
 }

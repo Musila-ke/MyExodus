@@ -2,6 +2,7 @@ import type { JsonValue } from './json.ts';
 import { base64UrlToBytes, utf8Encode } from './encoding.ts';
 import { canonicalize } from './jcs.ts';
 import { derivePolicyKey, parseRevision } from './hkdf.ts';
+import type { Bytes } from './encoding.ts';
 import {
   requireExactObject,
   requireIntegerField,
@@ -86,16 +87,16 @@ export function envelopeHeaderToJson(header: EnvelopeHeader): JsonValue {
   };
 }
 
-export function envelopeHeaderAad(header: EnvelopeHeader): Uint8Array {
+export function envelopeHeaderAad(header: EnvelopeHeader): Bytes {
   return utf8Encode(canonicalize(envelopeHeaderToJson(header)));
 }
 
 export async function aesGcmEncrypt(
-  key: Uint8Array,
-  nonce: Uint8Array,
-  aad: Uint8Array,
-  plaintext: Uint8Array,
-): Promise<Uint8Array> {
+  key: Bytes,
+  nonce: Bytes,
+  aad: Bytes,
+  plaintext: Bytes,
+): Promise<Bytes> {
   if (key.length !== AES_256_KEY_LENGTH) throw new Error('AES-256 key must be 32 bytes');
   if (nonce.length !== AES_GCM_NONCE_LENGTH) throw new Error('AES-GCM nonce must be 12 bytes');
   const cryptoKey = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
@@ -108,11 +109,11 @@ export async function aesGcmEncrypt(
 }
 
 export async function aesGcmDecrypt(
-  key: Uint8Array,
-  nonce: Uint8Array,
-  aad: Uint8Array,
-  ciphertextAndTag: Uint8Array,
-): Promise<Uint8Array> {
+  key: Bytes,
+  nonce: Bytes,
+  aad: Bytes,
+  ciphertextAndTag: Bytes,
+): Promise<Bytes> {
   if (key.length !== AES_256_KEY_LENGTH) throw new Error('AES-256 key must be 32 bytes');
   if (nonce.length !== AES_GCM_NONCE_LENGTH) throw new Error('AES-GCM nonce must be 12 bytes');
   if (ciphertextAndTag.length < AES_GCM_TAG_LENGTH) throw new Error('ciphertext shorter than tag');
@@ -130,19 +131,19 @@ export async function aesGcmDecrypt(
 }
 
 export async function decryptEnvelope(
-  sharedSecret: Uint8Array,
+  sharedSecret: Bytes,
   header: EnvelopeHeader,
-  ciphertextAndTag: Uint8Array,
-): Promise<Uint8Array> {
+  ciphertextAndTag: Bytes,
+): Promise<Bytes> {
   const key = await derivePolicyKey(sharedSecret, header.deviceId, header.policyEpoch, header.revision);
   return aesGcmDecrypt(key, base64UrlToBytes(header.nonce), envelopeHeaderAad(header), ciphertextAndTag);
 }
 
 export async function encryptEnvelope(
-  sharedSecret: Uint8Array,
+  sharedSecret: Bytes,
   header: EnvelopeHeader,
-  plaintext: Uint8Array,
-): Promise<Uint8Array> {
+  plaintext: Bytes,
+): Promise<Bytes> {
   const key = await derivePolicyKey(sharedSecret, header.deviceId, header.policyEpoch, header.revision);
   return aesGcmEncrypt(key, base64UrlToBytes(header.nonce), envelopeHeaderAad(header), plaintext);
 }

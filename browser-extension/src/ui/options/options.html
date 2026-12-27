@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>MyExodus settings</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <img class="page-mark" src="logo/logo_mark.png" alt="" width="40" height="40">
+      <div>
+        <h1>Device and settings</h1>
+        <p class="hint" id="version"></p>
+      </div>
+    </header>
+
+    <section class="card" id="summary-card" data-summary="unknown" aria-live="polite">
+      <p class="summary-label" id="summary-label">Checking…</p>
+      <p class="summary-detail" id="summary-detail"></p>
+    </section>
+
+    <section class="card">
+      <h2>Status</h2>
+      <div class="row"><span class="row-label">Device</span><span class="row-value" id="device-authorization">—</span></div>
+      <div class="row"><span class="row-label">Enforcement</span><span class="row-value" id="enforcement">—</span></div>
+      <div class="row"><span class="row-label">Policy revision</span><span class="row-value" id="policy-revision">—</span></div>
+      <div class="row"><span class="row-label">Policy freshness</span><span class="row-value" id="policy-freshness">—</span></div>
+      <div class="row"><span class="row-label">Site list</span><span class="row-value" id="dataset-state">—</span></div>
+      <div class="row"><span class="row-label">Last sync</span><span class="row-value" id="last-sync">—</span></div>
+      <div class="row"><span class="row-label">Presence</span><span class="row-value" id="presence">—</span></div>
+      <div class="row"><span class="row-label">Self-test</span><span class="row-value" id="self-test">—</span></div>
+      <div class="row"><span class="row-label">Block page</span><span class="row-value" id="block-page">—</span></div>
+      <div class="row"><span class="row-label">Category reporting</span><span class="row-value" id="telemetry">—</span></div>
+      <div class="row"><span class="row-label">Private windows</span><span class="row-value">Not supported</span></div>
+    </section>
+
+    <section class="card">
+      <h2>Site access</h2>
+      <div class="row"><span class="row-label">Current access</span><span class="row-value" id="host-access">—</span></div>
+      <p id="site-access-explain">
+        Blocking websites in your chosen categories needs access to all sites. MyExodus uses that access only
+        to block matching pages in this browser and never sends browsing URLs anywhere.
+      </p>
+      <div class="actions">
+        <button class="btn btn-primary" id="grant-access" type="button">Grant site access</button>
+      </div>
+      <p class="hint" id="site-access-status" role="status"></p>
+    </section>
+
+    <section class="card">
+      <h2>Privacy scope</h2>
+      <ul class="plain-list">
+        <li>Browsing URLs, page titles and page contents stay in this browser and are never sent.</li>
+        <li>If category reporting is enabled, only approximate daily counts per blocked category are sent.</li>
+        <li>Private windows are not covered: MyExodus does not see or block pages there.</li>
+        <li>Always-on website rules apply in this browser. Time limits and schedule windows apply on the phone only.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Device</h2>
+      <div class="row"><span class="row-label">Browser profile</span><span class="row-value">This browser profile only</span></div>
+      <div class="row"><span class="row-label">Pending unpair</span><span class="row-value" id="pending-unpair">None</span></div>
+      <div class="actions">
+        <a class="btn btn-secondary" href="pairing.html" target="_blank" rel="noopener">Pair browser</a>
+        <button class="btn btn-secondary" id="request-unpair" type="button" disabled>Request unpair</button>
+      </div>
+      <p class="hint" id="unpair-hint">Unpairing becomes available after this browser is paired.</p>
+    </section>
+  </main>
+  <script src="options.js" defer></script>
+</body>
+</html>

@@ -18,8 +18,10 @@ Logging through `observe.js` `logEvent` with `area: 'browserApi'` — a separate
 Android ledger because that API has no Android diagnostics recorder on the request path.
 Event catalogue, hashed-ID rule and redaction (no paths/capabilities/tickets/tokens) are in
 `app/docs/browser-extension-backend.md` §10; emulator test 32 asserts the tokens. The
-extension's own device-side diagnostics are added at the extension UI/state steps (§7 Steps
-12–14), not here yet.
+Step 5 extension foundation (ADR #363, `app/docs/browser-extension-foundation.md`) logs
+only a closed-token console warning on background status-refresh failure (error class
+name); the extension's own device-side diagnostics and telemetry rail are added at the
+extension UI/state steps (§7 Steps 12–14), not here yet.
 The Step 4 dataset publisher (`browser-extension/scripts/publish-dataset.mjs`, ADR #362)
 logs one JSON line per state change to stderr — `dataset_published` /
 `dataset_publish_noop` with dataset version, previous version, chunks, sizes, sha256 and

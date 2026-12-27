@@ -1,0 +1,63 @@
+// One small browser/chrome compatibility layer (plan §4.2). Everything else imports this.
+
+export interface ManifestLike {
+  version: string;
+  host_permissions?: string[];
+}
+
+export interface MessageSenderLike {
+  id?: string;
+  url?: string;
+  frameId?: number;
+  documentId?: string;
+  tab?: { id?: number };
+}
+
+export interface PermissionsRequest {
+  origins?: string[];
+  permissions?: string[];
+}
+
+export interface PermissionsApiLike {
+  contains(permissions: PermissionsRequest): Promise<boolean>;
+  request(permissions: PermissionsRequest): Promise<boolean>;
+  getAll(): Promise<{ origins?: string[]; permissions?: string[] }>;
+  onAdded?: { addListener(listener: (permissions: PermissionsRequest) => void): void };
+  onRemoved?: { addListener(listener: (permissions: PermissionsRequest) => void): void };
+}
+
+export interface RuntimeApiLike {
+  id: string;
+  getURL(path: string): string;
+  getManifest(): ManifestLike;
+  onInstalled?: { addListener(listener: () => void): void };
+  onStartup?: { addListener(listener: () => void): void };
+  onMessage: {
+    addListener(
+      listener: (
+        message: unknown,
+        sender: MessageSenderLike,
+        sendResponse: (response: unknown) => void,
+      ) => boolean | void,
+    ): void;
+  };
+  openOptionsPage(): Promise<void> | void;
+  sendMessage(message: unknown): Promise<unknown>;
+}
+
+export interface BrowserApiLike {
+  runtime: RuntimeApiLike;
+  permissions: PermissionsApiLike;
+}
+
+interface BrowserGlobals {
+  browser?: BrowserApiLike;
+  chrome?: BrowserApiLike;
+}
+
+export function getBrowserApi(): BrowserApiLike {
+  const globals = globalThis as unknown as BrowserGlobals;
+  const api = globals.browser ?? globals.chrome;
+  if (!api) throw new Error('browser extension API is unavailable');
+  return api;
+}

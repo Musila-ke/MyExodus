@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Pair browser · MyExodus</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="pairing.css">
+</head>
+<body>
+  <main class="page">
+    <section class="card pairing-card">
+      <div class="logo-disc">
+        <img src="logo/logo_mark.png" alt="" width="44" height="44">
+      </div>
+      <h1 id="pairing-title">No pairing session is active</h1>
+      <p class="summary-detail" id="pairing-detail">
+        Pairing starts here, in the exact browser profile you want protected: this page will show a QR
+        code for your MyExodus Android app to scan directly from this computer. Both screens then show
+        the same eight-digit code, and you approve the browser on your phone. A pairing session expires
+        five minutes after it is created.
+      </p>
+      <ul class="plain-list">
+        <li>Scan the QR code directly from this computer screen, never from a screenshot or a forwarded image.</li>
+        <li>Compare the eight-digit code shown here with the one on your phone before approving.</li>
+        <li>The QR code never contains private keys or account tokens.</li>
+      </ul>
+      <p class="hint">
+        Pairing, the QR code and the eight-digit confirmation are not wired up yet in this build.
+      </p>
+      <div class="actions">
+        <a class="btn btn-secondary" href="options.html">Open settings</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
