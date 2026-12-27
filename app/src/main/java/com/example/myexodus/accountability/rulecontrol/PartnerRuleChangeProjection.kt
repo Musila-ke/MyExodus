@@ -2,6 +2,7 @@ package com.example.myexodus.accountability.rulecontrol
 
 import android.util.Log
 import com.example.myexodus.accountability.delivery.PartnerEventKind
+import com.example.myexodus.accountability.delivery.PartnerEventProtocol
 import com.example.myexodus.accountability.delivery.PartnerMailboxDocument
 import com.example.myexodus.accountability.delivery.PartnerRuleChangePayload
 import com.example.myexodus.accountability.enrollment.EnrollmentDao
@@ -12,6 +13,8 @@ import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.VaultLockedException
 import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.data.db.entity.PartnerRuleChange
+import com.example.myexodus.telemetry.DiagnosticArea
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 
 /**
  * §13.4 recipient half of the signed rule-lifecycle transport: one delivered
@@ -42,6 +45,7 @@ class PartnerRuleChangeProjection(
         /** The wire's semantic occurrence instant (`occurredAtMinute`), for the delayed marker. */
         occurredAtMs: Long,
     ) -> Unit,
+    private val diagnostics: DiagnosticsRecorder,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -97,6 +101,21 @@ class PartnerRuleChangeProjection(
                 expiresAtMs = nowMs + PartnerEventJournal.RETENTION_MILLIS,
             ),
         )
+        if (!decoded.history) {
+            // A backfill restatement that landed ahead of its live row (one mailbox batch,
+            // createdAt tie broken by event-id order) must not double the rule's story.
+            val superseded = dao.deleteByEventId(
+                pairId,
+                PartnerEventProtocol.ruleBackfillEventId(pairId, decoded.ruleId.toString()),
+            )
+            if (superseded > 0) {
+                diagnostics.record(
+                    DiagnosticArea.PARTNER,
+                    "rule_change_history_superseded",
+                    decoded.change.wire,
+                )
+            }
+        }
         if (inserted == -1L) return
         if (postNotification && !decoded.history) postAlert(pairId, eventId, decoded)
     }

@@ -23,6 +23,11 @@ interface PartnerRuleChangeDao {
     @Query("DELETE FROM partner_rule_change WHERE expires_at_ms <= :nowMs")
     suspend fun deleteExpired(nowMs: Long): Int
 
+    /** The live row supersedes a backfill restatement that arrived ahead of it (one mailbox
+     *  batch, createdAt tie broken by event-id order); the rule's story is the live row. */
+    @Query("DELETE FROM partner_rule_change WHERE pair_id = :pairId AND event_id = :eventId")
+    suspend fun deleteByEventId(pairId: String, eventId: String): Int
+
     /** Backfill dedupe: whether this rule's story already reached the feed (live or
      *  history row), so a restated history row is skipped rather than doubled. */
     @Query(

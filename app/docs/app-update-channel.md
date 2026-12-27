@@ -39,11 +39,53 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-24):** `policy-000062` (sequence 62, OFFER 90/1.1.88, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v90` is the matching APK; publisher state
-`{highestPolicySequence: 62, highestVersionCode: 90}`. `policy-000058` is burned (wrong
+**Current head (2026-12-27):** `policy-000063` (sequence 63, OFFER 91/1.1.89, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v91` is the matching APK; publisher state
+`{highestPolicySequence: 63, highestVersionCode: 91}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-27 (v91/1.1.89).** Carries ADR #357 (partner feed duplicate:
+a backfill history restatement that lands ahead of a rule's live event in the same mailbox
+batch is now superseded by the live row — `PartnerRuleChangeProjection` deletes the
+deterministic backfill row on inserting a live row, before the redelivery no-op return, with
+diagnostic `rule_change_history_superseded`). Release notes "v91 (1.1.89): Fixed a duplicate
+entry in the partner feed where a newly created rule could show both \"Rule assigned to you\"
+and \"Rule created\" for the same rule. The rule's live event now replaces the backfill
+restatement. No action needed." Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`; versionCode 91 / versionName
+1.1.89, APK 53,506,489 bytes, SHA-256
+`ef963f8f08015cd535b167a4946a42bb44fa5877d6372326be78e4aba459cab6`. Gates before publish:
+full JVM suite BUILD SUCCESSFUL (329 suites, 3,193 tests / 0 failures / 0 errors / 0
+skipped; 9m07s); targeted `PartnerRuleChangeProjectionTest` 10/10 after adding the
+crash-window test; `:app:lintDebug` alone "No issues found."; Opengrep 7 rules / 633 files /
+0 findings (32 partially analyzed); Gitleaks 0 leaks (tree 20.67 MB, history 322 commits /
+23.86 MB); Trivy app lockfile 47 (43H/4C, v90-baseline identical), functions 0;
+`UpdatePolicyTest` 27/27 after signing. `artifact-v91` published as an immutable prerelease
+(`app-release.apk`, 53,506,489 B); `policy-000063` published as latest with
+`update-manifest.json` (1,218 B, SHA-256
+`5d004735f9385835d0ad4bfd648dd4af4c3ce5760f813fc384e358bf64f67536`, payload
+`policySequence` 63, cohort salt `8aeabe531c96477b493d54186bde4413`, rollout 100) plus the
+four `dataset-*.json` assets re-attached byte-identical from policy-000062 (sequence-5
+envelopes). Verified anonymously: the live `/releases/latest/download/update-manifest.json`
+is byte-identical to the local envelope and decodes to sequence 63, OFFER 91/1.1.89 at
+rollout 100; the anonymous `artifact-v91` download is 53,506,489 bytes with SHA-256
+`ef963f8f…cab6`. **X6532 physical leg PASSED (2026-12-27, USB serial
+`12637704AA018447`):** `install -r` of the built release APK over the live v90/1.1.88
+install (firstInstallTime 2026-11-15 17:13:06 preserved; lastUpdateTime 2026-12-27
+13:14:07); upgrade dialog "MyExodus is now on version 1.1.89"; Settings → About "Version
+1.1.89", Protection "Everything we can check is on"; home chip "Protecting" (screenshot;
+uiautomator text lagged "Limited"); Support report export `App: 1.1.89 (91)`, state at
+export vpn=active, private_dns=off, youtube_strict=off, usage_access=true,
+battery_exempt=true, overlay=true, integrity=unverified, accessibility=true,
+notifications=true; ledger 13:14:17 `permissions: a11y_update_swap_waived` → `vpn: start` →
+`vpn: degraded (DNS_LOOP_DOWN)` → `blocking: a11y_connected` → `vpn: active` → 13:14:18
+`vpn: safesearch_on (udp53_only)` → `partner: push_registration (ok_eligible)`;
+EnforcementForegroundService foreground, DnsSinkholeVpnService tun0 UP,
+BlockerAccessibilityService bound; no 13:xx crash rows (crash buffer's last entry 05:58:13
+is a pre-existing boot-before-unlock `DatasetUpdateState` CE SharedPreferences crash from
+the 05:57 reboot). `scripts/rotation-guard.sh` clean (accelerometer_rotation=0). See ADR
+#357.
 
 **Publication record, 2026-12-24 (v90/1.1.88).** Carries ADR #356 (permanent DNS engine
 fixes: accept a valid answer from any candidate the query was sent to, path-aware transport

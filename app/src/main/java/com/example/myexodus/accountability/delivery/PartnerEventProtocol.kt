@@ -313,6 +313,11 @@ object PartnerEventProtocol {
             "${hex.substring(16, 20)}-${hex.substring(20)}"
     }
 
+    /** The post-outage assignment restatement's event id (ADR #330): the sender stages the
+     *  backfill under it and the recipient deletes that row when the rule's live event lands. */
+    fun ruleBackfillEventId(pairId: String, ruleId: String): String =
+        deterministicEventId(pairId, "rule-backfill", ruleId)
+
     private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 
     fun base64Url(bytes: ByteArray): String =

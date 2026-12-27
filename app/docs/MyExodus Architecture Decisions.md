@@ -7374,3 +7374,97 @@ same device reproduced the startup race live (phantom `vpn degraded DNS_LOOP_DOW
 1 ms after `vpn active`, heartbeat still ACTIVE) — fixed in the published build. Rotation
 guard clean. Not yet observed: Arsene's post-update `dns_counters` windows (`_lt` and ok/q
 ratio) — the rollout will show whether his exhaustion rate drops.
+
+## #357 — Partner Backfill Restatement Superseded by the Rule's Live Event (duplicate "Rule assigned to you" + "Rule created" in the partner feed, 2026-12-27)
+
+**Status.** PUBLISHED 2026-12-27 — v91/1.1.89 (`artifact-v91`, `policy-000063` sequence 63,
+rollout 100); X6532 device leg PASSED. See `app/docs/app-update-channel.md` for the full
+publication record.
+
+**Context.** Owner report 2026-12-27 from Alpha's partner feed: the X rule showed both
+"Rule assigned to you" and "Rule created", while Grindr showed only "Rule created". Alpha
+never assigned then removed a rule (ledger: 8 `RULE_CHANGE_ATTEMPT` rows, zero
+UNASSIGNED/DELETED), and the mailbox documents for the pair sat in one batch per rule with
+identical `createdAt` (X: 1798302408949 — live CREATED `b661aa80…` at ms …408543 and
+backfill ASSIGNED `9ea4be17…` at ms …408538; Grindr: 1798302643955 — live CREATED
+`6445bcfa…` at ms …643520 and backfill ASSIGNED `7239da3a…` at ms …643517).
+
+**Root cause (code-proven).** `PartnerSyncCoordinator.backfillRuleAssignments` restates
+every current assignment on each reconcile pass as an `ASSIGNED` `history = true` event
+under deterministic event id `deterministicEventId(pairId, "rule-backfill", ruleId)`
+(batches: the batchId UUID). The recipient's only backfill dedupe was
+`PartnerRuleChangeProjection.onDelivered`: `if (decoded.history &&
+dao.countForRule(pairId, ruleId, nowMs) > 0) return` — it checks rows ALREADY in the DB,
+so the outcome depends on arrival order. The mailbox query orders by `createdAt`, ties
+broken by document name (`{eventId}__{installationId}` → lexicographic eventId). The live
+event carries a random UUID and the backfill id is a deterministic hash, so either order
+is possible: X ordered ASSIGNED (`9ea4be17…`) before CREATED (`b661aa80…`) → history row
+inserted first, live inserted after under a different event id → both rows shown; Grindr
+ordered CREATED (`6445bcfa…`) before ASSIGNED (`7239da3a…`) → history skipped → one row.
+
+**Fix.** On inserting a live (non-history) rule-change row, the projection deletes the
+deterministic backfill row for the same rule: `PartnerRuleChangeDao.deleteByEventId(pairId,
+PartnerEventProtocol.ruleBackfillEventId(pairId, ruleId))`. `ruleBackfillEventId` is the
+extracted `deterministicEventId(pairId, "rule-backfill", ruleId)` helper, shared by sender
+staging (`PartnerSyncCoordinator`) and recipient supersede — so a backfill row staged by an
+older sender carries the same id and is cleaned too. The delete runs BEFORE the
+`inserted == -1L` early return, so a redelivered live row still removes a surviving
+restatement: a process death between the insert and the delete leaves both rows, the
+document has no receipt yet (`PartnerMailboxReceiver` writes it only after the projection
+returns), the next pull redelivers it, and the redelivery (PK no-op) cleans the
+restatement. Batch and single-rule restatements use the same key basis (live batch journal
+rows use the batchId UUID, `RulesRepository.batchJournalRows`; the backfill restates a
+batch under the same batchId). Observability (ADR #349): `DiagnosticsRecorder` row
+`PARTNER` / `rule_change_history_superseded`, detail = the live verb's wire token (closed
+set), recorded only when the delete removed a row.
+
+**Rejected.** (a) Sender-side skip: do not stage the backfill when a live change is
+queued — the sender cannot know what the recipient already holds, the shell/ledger dedupe
+is per event id, and rows already in flight are not helped; (b) a Room migration
+retro-sweep of existing duplicates — the table has no history flag, so identifying a
+pre-existing duplicate means guessing from ids, which risks deleting a legitimate
+restatement row. Existing duplicates age out with the 30-day
+`PartnerEventJournal.RETENTION_MILLIS` cadence (the owner's X duplicate from 2026-12-26
+expires ~2027-01-25) or are superseded by the next live event for the same rule.
+
+**Honest limits.** No retro-sweep: duplicates stored before v91 stay until retention or a
+new live event for that rule. `PartnerMailboxReceiver.pull` iterates the page sequentially,
+so within one pull the `countForRule` check and the insert cannot interleave; two
+concurrent pullers could still store both rows — pre-existing, unchanged. The live
+partner-delivery path of the supersede was not exercised on a device (no partner event was
+staged during the leg); JVM-covered only.
+
+**Verified.** Targeted JVM: `PartnerRuleChangeProjectionTest` 10/10 (new:
+`historyRowDeliveredBeforeItsLiveRow_isSupersededByTheLiveRow` — history first, live
+CREATED second → single row, live eventId, one notification, diag
+`rule_change_history_superseded` detail `CREATED`;
+`redeliveredLiveRow_stillSupersedesASurvivingBackfillRow` — crash-window restatement beside
+the live row removed by redelivery, no second notification), `PartnerEventProtocolTest`,
+`PartnerSyncCoordinatorTest` PASSED. Full suite: 329 suites / 3,193 tests / 0 failures / 0
+errors / 0 skipped (9m 7s). Lint alone: "No issues found." Gates: Opengrep 7 rules / 633
+files / 0 findings (32 partially analyzed); Gitleaks history 322 commits / 23.86 MB + tree
+20.67 MB, 0 leaks; Trivy app lockfile 47 (43H/4C, v90-baseline identical), functions 0.
+APK 53,506,489 B, SHA-256
+`ef963f8f08015cd535b167a4946a42bb44fa5877d6372326be78e4aba459cab6`; `UpdatePolicyTest`
+27/27 after signing. Published: `artifact-v91` (immutable prerelease, `app-release.apk`
+53,506,489 B) and `policy-000063` (latest, manifest 1,218 B SHA-256
+`5d004735f9385835d0ad4bfd648dd4af4c3ce5760f813fc384e358bf64f67536`, sequence 63, OFFER
+91/1.1.89, rollout 100, salt `8aeabe531c96477b493d54186bde4413`; dataset assets re-attached
+byte-identical from policy-000062); anonymous manifest byte-identical and decodes to
+sequence 63 / OFFER 91/1.1.89 / rollout 100; anonymous APK download 53,506,489 B SHA-256
+`ef963f8f…cab6`. X6532 physical leg (2026-12-27, USB): `install -r` over v90 (versionCode
+91 / versionName 1.1.89, lastUpdateTime 13:14:07, firstInstallTime 2026-11-15 17:13:06
+preserved); upgrade dialog "MyExodus is now on version 1.1.89"; Settings → About "Version
+1.1.89", Protection "Everything we can check is on"; home chip "Protecting"; ledger
+`13:14:17 permissions: a11y_update_swap_waived` → `vpn: start` → `vpn: degraded
+(DNS_LOOP_DOWN)` → `blocking: a11y_connected` → `vpn: active` → `13:14:18 vpn: safesearch_on
+(udp53_only)` → `partner: push_registration (ok_eligible)`; support-report export `App:
+1.1.89 (91)`, state vpn=active/private_dns=off/usage_access=true/battery_exempt=true/
+overlay=true/accessibility=true/notifications=true; EnforcementForegroundService
+isForeground=true (channel protection_status), DnsSinkholeVpnService running, tun0 UP,
+BlockerAccessibilityService bound; `logcat -b crash` no post-install rows (last entry
+05:58:13 boot-before-unlock pre-existing `DatasetUpdateState` CE-SP crash from the 05:57
+reboot). The `a11y_destroyed`/`a11y_connected` pairs during the leg came from the
+`uiautomator dump` tooling (logcat: `UiAutomation: Initialized` → `MyExodusBlocker: service
+destroy` same second), not the app. Rotation guard clean
+(`accelerometer_rotation=0 user_rotation=0`).

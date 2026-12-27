@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.room3.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.myexodus.accountability.delivery.PartnerEventKind
+import com.example.myexodus.accountability.delivery.PartnerEventProtocol
 import com.example.myexodus.accountability.delivery.PartnerMailboxDocument
 import com.example.myexodus.accountability.delivery.PartnerRuleChangePayload
 import com.example.myexodus.accountability.enrollment.EnrollmentRecord
@@ -22,6 +23,9 @@ import com.example.myexodus.data.db.RecoveryManager
 import com.example.myexodus.data.db.RulesStoreKeyManager
 import com.example.myexodus.data.db.VaultLockedException
 import com.example.myexodus.data.db.entity.PartnerEventJournal
+import com.example.myexodus.data.db.entity.PartnerRuleChange
+import com.example.myexodus.telemetry.CrashReporting
+import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -194,6 +198,60 @@ class PartnerRuleChangeProjectionTest {
         assertEquals(1, notifications.size)
     }
 
+    /** Owner report 2026-12-27: the backfill restatement and its rule's live event share one
+     *  mailbox batch (createdAt tie, event-id order), so the restatement can land FIRST. The
+     *  live row then supersedes it — one story entry, the live verb. */
+    @Test
+    fun historyRowDeliveredBeforeItsLiveRow_isSupersededByTheLiveRow() = runBlocking {
+        db.enrollmentDao().upsert(enrollment())
+        val backfillId = PartnerEventProtocol.ruleBackfillEventId("pair-1", ruleId.toString())
+        projection().onDelivered(
+            document(eventId = backfillId),
+            PartnerRuleChangePayload.encode(ruleId, RuleChange.ASSIGNED, IDENTITY, MINUTE, history = true),
+        )
+        assertEquals(1, rows("pair-1").size)
+
+        val live = document(eventId = UUID.randomUUID().toString())
+        projection().onDelivered(live, payload(RuleChange.CREATED))
+
+        val row = rows("pair-1").single()
+        assertEquals(live.eventId, row.eventId)
+        assertEquals(RuleChange.CREATED.wire, row.ruleChange)
+        assertEquals(1, notifications.size)
+        val diagnostic = DiagnosticsRecorder(context, CrashReporting(context)).entries()
+            .single { it.code == "rule_change_history_superseded" }
+        assertEquals("CREATED", diagnostic.detail)
+    }
+
+    /** Crash window between the live insert and its supersede delete (or a duplicate left by
+     *  the pre-fix build): the restatement sits beside the live row, and the mailbox
+     *  redelivery — the insert is a PK no-op — still removes it without notifying again. */
+    @Test
+    fun redeliveredLiveRow_stillSupersedesASurvivingBackfillRow() = runBlocking {
+        db.enrollmentDao().upsert(enrollment())
+        val live = document(eventId = UUID.randomUUID().toString())
+        projection().onDelivered(live, payload(RuleChange.CREATED))
+        assertEquals(1, rows("pair-1").size)
+
+        factory.open()!!.partnerRuleChangeDao().insert(
+            PartnerRuleChange(
+                pairId = "pair-1",
+                eventId = PartnerEventProtocol.ruleBackfillEventId("pair-1", ruleId.toString()),
+                ruleId = ruleId.toString(),
+                ruleChange = RuleChange.ASSIGNED.wire,
+                occurredAtMinute = MINUTE,
+                receivedAtMs = nowMs,
+                expiresAtMs = nowMs + PartnerEventJournal.RETENTION_MILLIS,
+            ),
+        )
+        assertEquals(2, rows("pair-1").size)
+
+        projection().onDelivered(live, payload(RuleChange.CREATED))
+
+        assertEquals(live.eventId, rows("pair-1").single().eventId)
+        assertEquals("the redelivery never re-notifies", 1, notifications.size)
+    }
+
     @Test
     fun otherKinds_andMalformedDocuments_areIgnoredWithoutTouchingTheStore() = runBlocking {
         db.enrollmentDao().upsert(enrollment())
@@ -248,6 +306,7 @@ class PartnerRuleChangeProjectionTest {
         notify = { pairId, partnerName, change, identity, eventKey, occurredAtMs ->
             notifications += listOf(pairId, partnerName, change, identity, eventKey, occurredAtMs)
         },
+        diagnostics = DiagnosticsRecorder(context, CrashReporting(context)),
         now = { nowMs },
     )
 

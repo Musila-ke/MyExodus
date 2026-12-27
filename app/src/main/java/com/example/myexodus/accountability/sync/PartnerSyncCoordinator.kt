@@ -756,9 +756,7 @@ class PartnerSyncCoordinator(
         for ((ruleId, identity, schedule) in restatements) {
             stageEvent(
                 PartnerEventRecord(
-                    eventId = PartnerEventProtocol.deterministicEventId(
-                        pairId, "rule-backfill", ruleId.toString(),
-                    ),
+                    eventId = PartnerEventProtocol.ruleBackfillEventId(pairId, ruleId.toString()),
                     kind = PartnerEventKind.RULE_CHANGE_ATTEMPT,
                     safeMetadata = mapOf("ruleChange" to RuleChange.ASSIGNED.wire),
                     sensitivePayload = PartnerRuleChangePayload.encode(

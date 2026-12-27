@@ -164,6 +164,7 @@ object PartnerDeliveryModule {
         @ApplicationContext context: Context,
         db: AccountabilityDatabase,
         storeFactory: AppRulesStoreFactory,
+        diagnostics: DiagnosticsRecorder,
     ): PartnerRuleChangeProjection = PartnerRuleChangeProjection(
         storeFactory = storeFactory,
         enrollmentDao = db.enrollmentDao(),
@@ -172,6 +173,7 @@ object PartnerDeliveryModule {
                 context, pairId, partnerName, change, identity, eventKey, occurredAtMs,
             )
         },
+        diagnostics = diagnostics,
     )
 
     @Provides @Singleton
