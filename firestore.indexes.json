@@ -89,6 +89,23 @@
         { "fieldPath": "installId", "order": "ASCENDING" },
         { "fieldPath": "atMs", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "browserDevices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "accountUid", "order": "ASCENDING" },
+        { "fieldPath": "createdAtServerMs", "order": "ASCENDING" },
+        { "fieldPath": "deviceId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "browserUninstallNotifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "attempts", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

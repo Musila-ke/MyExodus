@@ -11,6 +11,16 @@
 - **Privacy contract (Decision 12):** `code` and `detail` are closed-vocabulary tokens — recorded booleans, enum names, counts, revisions, hex/uuid prefixes, exception class names, closed reason tokens. Never labels, package names, partner names, rule names, domains, URLs, or any user text. `DiagnosticsRecorder.clean()` enforces the charset `[A-Za-z0-9_.:+-]` and caps fields at 64 chars; the server refuses free text (validation, not sanitization).
 - **Flood control:** persistent conditions record on transition, not per pass (flip guards), high-cadence successes record only when non-trivial, per-process anomalies record once (volatile latch / `recordOnce`), per-episode failure latches (telemetry worker) clear on the next success. The ledger must never cycle itself out within its 30-day window.
 
+## Server-side browser extension API logs (outside the device ledger)
+
+The browser extension backend (`functions/browser-extension/`, ADR #361) logs to Cloud
+Logging through `observe.js` `logEvent` with `area: 'browserApi'` — a separate rail from the
+Android ledger because that API has no Android diagnostics recorder on the request path.
+Event catalogue, hashed-ID rule and redaction (no paths/capabilities/tickets/tokens) are in
+`app/docs/browser-extension-backend.md` §10; emulator test 32 asserts the tokens. The
+extension's own device-side diagnostics are added at the extension UI/state steps (§7 Steps
+12–14), not here yet.
+
 ## Area coverage (20 areas — every `DiagnosticArea` has at least one live site)
 
 | Area | Sites | Codes | Answers the report |

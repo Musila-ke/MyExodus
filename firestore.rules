@@ -327,5 +327,25 @@ service cloud.firestore {
     // written only by the ingestTelemetry callable (Admin SDK) and read only by the operator
     // console. Rows are closed-vocabulary ledger tokens and carry no user content (Decision 12).
     match /telemetryEvents/{document=**} { allow read, write: if false; }
+
+    // Desktop browser extension API (browser extension plan §4.11/§8.14): every browser*
+    // collection is Admin SDK only in both directions. All access goes through the
+    // mxBrowserApi function, which authorizes from verified Firebase tokens or device
+    // signatures server-side; clients never read the idempotency, telemetry or dataset
+    // stores directly.
+    match /browserAccounts/{document=**} { allow read, write: if false; }
+    match /browserPairingSessions/{document=**} { allow read, write: if false; }
+    match /browserDevices/{document=**} { allow read, write: if false; }
+    match /browserDevicePolicies/{document=**} { allow read, write: if false; }
+    match /browserIdempotency/{document=**} { allow read, write: if false; }
+    match /browserTelemetryBatches/{document=**} { allow read, write: if false; }
+    match /browserTelemetryHourly/{document=**} { allow read, write: if false; }
+    match /browserTelemetryDeviceDaily/{document=**} { allow read, write: if false; }
+    match /browserTelemetryAccountDaily/{document=**} { allow read, write: if false; }
+    match /browserUninstallCapabilities/{document=**} { allow read, write: if false; }
+    match /browserUninstallNotifications/{document=**} { allow read, write: if false; }
+    match /browserDatasetCurrent/{document=**} { allow read, write: if false; }
+    match /browserDatasetPacks/{document=**} { allow read, write: if false; }
+    match /browserDatasetPackChunks/{document=**} { allow read, write: if false; }
   }
 }

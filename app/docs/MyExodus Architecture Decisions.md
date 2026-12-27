@@ -7672,3 +7672,129 @@ filtering architecture or browser matrix requires a separately approved, version
 architecture specification (FR-03). The Firefox ~200 s blocked-navigation WebDriver
 artifact, the Firefox resource-type gap and the Opera restart harness error are recorded
 as secondary findings in REPORT.md §8, not as the gate-stopping cause.
+
+## #360 — Host Access Is Required for Every MyExodus DNR Rule: Revision 2.1 Drops the Native-Block Fallback and Reports `not_protecting` Without Host Access (browser-extension plan, 2026-12-27)
+
+**Status.** ACCEPTED — Revision 2.1 amends Revision 2.0 in one delta: host access is
+required for DNR enforcement. V1 implementation resumes under Rev 2.0 as amended. The
+amendment is
+`app/plans/myexodus-desktop-browser-accountability-revision-2.1-2026-12-27.md`.
+
+**Context.** ADR #359 stopped V1 after Step 0 measured that the Rev 2.0 FR-05 / FR-21
+"native block fallback when redirect host access is unavailable" does not apply on any
+supported browser. A manifest-shape objection was raised and tested: the Step 0
+`permissionDegrade` leg had declared `<all_urls>` as a required host permission and
+degraded it to `ON_CLICK` after grant, whereas Rev 2.0's manifest declares
+`<all_urls>` only as `optional_host_permissions` and never grants it. If the manifest
+shape were the cause, the fallback would work under Rev 2.0's actual manifest.
+
+**Evidence (Chrome 150.0.7871.125, 2026-12-27).** `browser-extension/step0/quick-hostaccess-probe.mjs`
+builds the exact V1 manifest shape (`permissions: ["declarativeNetRequest",
+"declarativeNetRequestFeedback", "permissions"]`; required `host_permissions:
+["http://127.0.0.1/*", "https://myexodus-53804.web.app/*"]`; `optional_host_permissions:
+["<all_urls>"]` never granted), applies the K=500 worst-case ruleset (3,569 rules,
+digest `ce18d1f0dc2e83432343eda6d329e0d469af5a986e570b0d79e5b8219ec9c91b`), then
+navigates to `http://kcgrcl.com:<port>/nav`: `outcome: "navigated"`, `blockedEvents: []`,
+`serverRequests: 1`, `href` = the origin URL. It then clicks the options-page `#grant`
+button with CDP mouse input (a real user gesture) → `permission_request_result
+{granted: true}`, `allUrlsGranted: true`; the same navigation now lands on
+`chrome-extension://<id>/blocked.html?category=adult`, `blockedEvents: ["adult"]`,
+`serverRequests: 0`. Result JSON `/tmp/mx-quick/result.json`.
+
+**Conclusion.** The Rev 2.0 "native block fallback" cannot exist on any supported
+browser. Chrome's DNR documentation states `declarativeNetRequest` grants implicit
+access to `block` rules; the measured implementation contradicts it — under the actual
+V1 manifest shape a `block` rule does not apply without host access either. Implementation
+wins. Manifest shape is not the cause; platform behavior is.
+
+**Decision.** Revision 2.1 (owner direction of 2026-12-27, "Build it. Keep reading.
+Fucking test it" — recorded as the separately approved, versioned architecture
+specification FR-03 requires):
+- Host access (`<all_urls>`) is required for every MyExodus DNR rule to apply; without
+  it nothing is blocked and no MyExodus rule applies.
+- `blockPage` states become `redirect_available` | `unavailable`; the
+  `native_block_fallback` state is removed.
+- When host access is not positively verified (`restricted`/`missing`/`unknown`):
+  `blockPage: unavailable`, `enforcement: unavailable`, summary label `not_protecting`,
+  show what is missing and the remediation action; never report `protected`. `protected`
+  requires `hostAccess: all_sites`.
+- The two-rule shape per chunk stays: redirect at category priority; `block` one
+  priority lower with explicit per-target `resourceTypes` (Chromium array; Firefox array
+  including the Firefox-only types the prototype missed — `beacon`, `imageset`, `json`,
+  `object_subrequest`, `speculative`, `web_manifest`, `xml_dtd`, `xslt`). The block rule
+  answers matching sub-resource requests and any main-frame request whose redirect
+  cannot apply while host access is held.
+- The canary rule (`1200000`, priority `2000`) is unchanged: its host is a required
+  fixed host permission, so the canary exercises the DNR block path independent of the
+  optional `<all_urls>` grant; its `passed` is required for `protected`.
+- Everything else in Rev 2.0 and D1–D11 stays in force (K=500 measured — 3,569
+  worst-case rules, 1,783 unsafe, 931 headroom; budget formulas; priority table; rule-ID
+  ranges; journal; sync; crypto; telemetry; privacy).
+
+**Amended clauses.** Rev 2.1 §2 replaces/amends: §1 overview bullet; FR-05; FR-21;
+§4.2 manifest bullet; §4.3 sentence after the budget formula; §4.7 dimension table and
+summary derivation; §4.8 last sentences; §7 step 14; §8.11 permission-health paragraph;
+§9 host-permission error row; §12.3 item 8; §12.4 bullet; §15 two risk rows; §17 two
+acceptance items (lines 1665, 1703).
+
+**Disposition.** Step 0 evidence (`browser-extension/step0/`) stays as the reproducible
+record. V1 implementation starts at §7 Step 1 under Rev 2.0 as amended by Rev 2.1.
+
+## #361 — Browser Extension Step 3: API Contract, Database Model, Observability and Recorded Plan Gaps (browser-extension plan §7 Step 3, 2026-12-27)
+
+**Status.** IMPLEMENTED — `functions/browser-extension/` (D1, Firebase Functions project
+`myexodus-53804`, HTTP rewrite `/api/v1/**` → `mxBrowserApi`). Contract reference:
+`app/docs/browser-extension-backend.md`. Verified 2026-12-27: unit `npm test` 334/334;
+emulator `npm run test:browser-extension` 32/32; rules `npm run test:rules` 18/18.
+
+**Context.** Plan §7 Step 3 requires pairing/device/policy/dataset/telemetry/revocation
+routes, stateless HMAC request tickets, idempotency storage, strict schemas, route
+authorization, CORS, rate limits and response/error contracts, with no challenge-nonce
+collection or per-poll durable nonce record. Implementation detail resolved against the
+plan's own definitions and the repo's existing patterns, recorded here because the plan
+text is silent or ambiguous on each:
+
+1. **Approve body requires `initialPolicyDigest`.** The §8.7 approve sample omits it while
+   the same section's transcript/session fields include it; per the plan's definition it is
+   the lowercase hex sha256 of the JCS initial policy object (not the envelope digest). The
+   server validates format, stores and transcribes it; the browser verifies it after
+   decrypting the envelope (§8.6).
+2. **Receipt reason mapping.** Revoke accepts `reasonCode` including `account_recovery`,
+   but the signed receipt's closed reason set is `android_revoked |
+   android_key_epoch_rotated | approved_unpair`; `account_recovery` maps to
+   `android_key_epoch_rotated` in the stored revocation and the signed receipt.
+3. **Epoch-rotation gate = recent authentication.** §4.11's "existing account-recovery
+   authorization" is the repo's recent-auth gate (`auth_time` within 300 s,
+   `guest-transition-logic`); stale auth → 403 `REAUTH_REQUIRED`.
+4. **Idempotency is byte-identical replay.** `bodyDigest = sha256Hex(rawBody)` as the plan
+   states; ECDSA proofs are randomized, so a re-signed retry with the same request ID is
+   409 `IDEMPOTENCY_CONFLICT` by design — clients retry with a fresh `requestId`
+   (policy-key same-key new request ID answers `already_registered` 200).
+5. **Envelope limits and same-revision integrity.** Ciphertext ≤ 512 KiB (422
+   `POLICY_CAPACITY_EXCEEDED`), body ≤ 2 MiB on approve/publish; equal revision with a
+   different canonical envelope → 409 `POLICY_REVISION_INTEGRITY_CONFLICT` (identical
+   envelope → idempotent 200).
+6. **Telemetry hourly cap semantics — OPEN for Step 13.** §8.12's 20/category/device/hour
+   cap is enforced on the receive-hour bucket in the account time zone (429 +
+   `Retry-After` to the next local hour); daily cap 2,000 → 422 `TELEMETRY_DAILY_CAP` with
+   `telemetryIncomplete` on the account-day doc; batch row ≤ 500. Because the batch row
+   itself is checked against the hourly bucket, an offline coalesced batch with
+   `countDelta > 20` for a category can never be accepted. Step 13's outbox must flush in
+   ≤20-per-category chunks or the rule must be revisited — left open, not silently
+   resolved here.
+7. **`uninstall-signal` skips the request-ID header** (the browser opens the URL on
+   uninstall); it always returns the static landing HTML 200 and records the outcome
+   (`consumed | already_consumed | expired | invalid`).
+8. **Observability (ADR #349 gate #5).** `observe.js` emits structured closed-token logs
+   (`area: 'browserApi'`): `request` / `request_rejected` (code + route template, never the
+   raw path — the uninstall route carries its capability in the URL) / `request_failed`,
+   plus state-transition events for pairing, policy key (including epoch rotation and
+   revoked-device count), policy publication, revocation, unpair, activation ack, permission
+   changes, telemetry ingestion, uninstall signal/notify/sweep. Account/device/session IDs
+   are hashed (sha256 slice 0..12); capabilities, tickets, tokens, nonces and request IDs
+   are never logged. Emulator test 32 asserts the tokens and the redaction.
+9. **Partner summary** resolves the subject from an active pair (optional `pairId`;
+   0 pairs → 403 `FORBIDDEN`, > 1 → 400 `VALIDATION_FAILED`) and returns
+   `metric: 'reported_block_page_displays'`, `approximate: true`, the four-category list,
+   `receivedDay` in the account time zone (default `Africa/Nairobi`) and
+   `telemetryIncomplete`.

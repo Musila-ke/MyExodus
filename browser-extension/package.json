@@ -1,0 +1,10 @@
+{
+  "name": "myexodus-browser-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "test:crypto-vectors": "node --test tests/crypto-vectors/vectors.test.ts",
+    "generate:crypto-vectors": "node tests/crypto-vectors/generate.mjs"
+  }
+}

@@ -42,6 +42,10 @@
       {
         "source": "/_mx/dnr-probe",
         "function": "mxCanaryProbe"
+      },
+      {
+        "source": "/api/v1/**",
+        "function": "mxBrowserApi"
       }
     ]
   }

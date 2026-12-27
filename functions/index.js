@@ -9,7 +9,7 @@
 
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { logger } = require('firebase-functions');
 
 const { verifyProof } = require('./proof');
@@ -540,3 +540,20 @@ exports._createIngestTelemetryHandler = createIngestTelemetryHandler;
 const { canaryHealth, canaryProbe } = require('./canary');
 exports.mxCanaryHealth = canaryHealth;
 exports.mxCanaryProbe = canaryProbe;
+
+// Desktop browser extension API (browser extension plan §4.11, §8.7, §7 Step 3): one HTTP
+// function behind the Hosting rewrite /api/v1/** → mxBrowserApi, plus the uninstall wake
+// trigger and sweep. `_depsFromEnv` / `_createBrowserApiHandler` / `_run*` are the emulator
+// suite's seams, same pattern as the callables above.
+const { getAuth } = require('firebase-admin/auth');
+const browserExtension = require('./browser-extension');
+exports.mxBrowserApi = onRequest(
+  { region: REGION, memory: '512MiB', timeoutSeconds: 120, maxInstances: 10 },
+  browserExtension.createBrowserApiRequest({ db, authAdmin: getAuth(), env: process.env }),
+);
+exports.browserUninstallNotifyTrigger = browserExtension.createUninstallNotifyTrigger({ db });
+exports.browserUninstallNotifySweep = browserExtension.createUninstallNotifySweep({ db });
+exports._depsFromEnv = browserExtension.depsFromEnv;
+exports._createBrowserApiHandler = browserExtension.createBrowserApiHandler;
+exports._runBrowserUninstallNotify = browserExtension.runUninstallNotify;
+exports._runBrowserUninstallNotifySweep = browserExtension.runUninstallNotifySweep;
