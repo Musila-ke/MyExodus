@@ -3,8 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/",
+    "test": "node --test",
     "test:crypto-vectors": "node --test tests/crypto-vectors/vectors.test.ts",
-    "generate:crypto-vectors": "node tests/crypto-vectors/generate.mjs"
+    "test:dataset": "node --test tests/dataset/manifest.test.mjs tests/dataset/publisher.test.mjs tests/dataset/catalogue-real.test.mjs",
+    "generate:crypto-vectors": "node tests/crypto-vectors/generate.mjs",
+    "build:dataset": "node scripts/build-dataset.mjs",
+    "publish:dataset": "node scripts/publish-dataset.mjs"
   }
 }

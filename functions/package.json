@@ -25,7 +25,8 @@
     "test:partner-ingest": "firebase emulators:exec --only firestore --project demo-myexodus-partner-ingest \"node --test emulator-test/partner-ingest.emulator.js\"",
     "test:category-inbox": "firebase emulators:exec --only firestore --project demo-myexodus-category-inbox \"node --test emulator-test/category-inbox.emulator.js\"",
     "test:telemetry": "firebase emulators:exec --only firestore --project demo-myexodus-telemetry \"node --test emulator-test/telemetry-ingest.emulator.js\"",
-    "test:browser-extension": "firebase emulators:exec --only firestore --project demo-myexodus-browser-extension \"node --test emulator-test/browser-extension.emulator.js\""
+    "test:browser-extension": "firebase emulators:exec --only firestore --project demo-myexodus-browser-extension \"node --test emulator-test/browser-extension.emulator.js\"",
+    "test:dataset-publisher": "firebase emulators:exec --only firestore --project demo-myexodus-dataset-publisher \"node --test emulator-test/dataset-publisher.emulator.mjs\""
   },
   "dependencies": {
     "firebase-admin": "14.4.0",

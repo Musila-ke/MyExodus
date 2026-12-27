@@ -66,3 +66,4 @@ app/plans/*.docx
 
 # Step 0 harness working outputs (catalogue export, rulesets, raw results, throwaway profiles)
 browser-extension/step0/build/
+browser-extension/build/

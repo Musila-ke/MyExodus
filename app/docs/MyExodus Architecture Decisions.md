@@ -7798,3 +7798,44 @@ text is silent or ambiguous on each:
    `metric: 'reported_block_page_displays'`, `approximate: true`, the four-category list,
    `receivedDay` in the account time zone (default `Africa/Nairobi`) and
    `telemetryIncomplete`.
+
+## #362 — Browser Extension Step 4: Dataset Exporter, Signed Manifest Publisher and Rollback Path (browser-extension plan §7 Step 4, 2026-12-27)
+
+**Status.** IMPLEMENTED — `browser-extension/scripts/` (`build-dataset.mjs`,
+`publish-dataset.mjs`, `lib/{catalogue,manifest,publisher,cli}.mjs`), D10 key tool
+`scripts/dataset-manifest-keygen.sh`, tests `browser-extension/tests/dataset/` and
+`functions/emulator-test/dataset-publisher.emulator.mjs`. Reference:
+`app/docs/browser-extension-dataset-publisher.md`. Verified 2026-12-27: browser-extension
+`npm test` 29/29; functions `npm run test:dataset-publisher` 3/3 (Firestore emulator, real
+CLIs + real HTTP routes); functions `npm test` 334/334; `npm run test:browser-extension`
+32/32. Real catalogue v1 staged and signed with the D10 key (640,803 records, gzip sha256
+`42bc2fb2…`, etag `"68d795c7…"`); production publish NOT run (Step 15, owner go).
+
+**Context.** Plan §7 Step 4 requires exporting the authoritative Android catalogue,
+normalizing and validating it, staging and signing a gzip NDJSON pack, and publishing
+immutable assets and the monotonic signed current manifest, under §4.12/§8.2/§8.8/§13.4
+and owner decisions D9 (CC-BY-SA-4.0) and D10 (local protected key files). Decisions
+recorded because the plan is silent or ambiguous on each:
+
+1. **D10 key created**: `~/.myexodus-dataset-manifest-key/dataset-manifest-key.pem`
+   (dir 700, file 600), key ID `dataset-manifest-2026-12-27`, pinned SPKI base64
+   `MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaa1aZ+jWHEFes9uwb5BNq3i5HGhTsym2XlQZaVAZ5l76Bu+i045aTm0/Slb7tyPUJUqqyQFZvNF5w0boRzuWAw==`.
+   Rotation procedure in the doc §5. This is the owner-approved deviation from §13.4 KMS.
+2. **Current-doc precondition uses `POST documents:commit`**, not `PATCH`: the Firestore
+   emulator ignores `currentDocument.updateTime` on PATCH (probe: 400 FAILED_PRECONDITION
+   "stored version … does not match the required base version (0)"); `:commit` enforces it
+   on the emulator and is the canonical production REST write. Do not "simplify" back.
+3. **Signed shrinkApproval interpretation**: approvals live inside the signed manifest
+   (`shrinkApprovals[category]`, 2–10 distinct approvers + RFC3339 UTC), covered by the
+   dataset key signature; no per-approver signature. Boundary: a decrease of exactly 10
+   percent triggers the reason only (`(prev-cur)*100 > prev*10`).
+4. **Quarantine dispositions closed set** is `excluded_invalid` for V1; per-row reviewed
+   data stays in `quarantine.ndjson` + `build-report.json`, the manifest carries
+   per-category `quarantineCounts`. Gate: fail when a category's reviewed quarantine
+   exceeds 50 rows or 0.01 percent of its source rows (`count*10000 > sourceCount`).
+5. **Deterministic pack order** (category order `adult, gambling, social`, then domain) and
+   a rebuild guard: same `--version` rebuilds only when `manifest.jcs.txt` and
+   `pack.ndjson.gz` are byte-identical (`OUTPUT_CONFLICT` otherwise).
+6. **Open (Step 15)**: production Firestore publish via `--access-token` has not been
+   exercised (emulator only); the endpoint is the standard Google Firestore REST API.
+   Extension Step 10 consumes this manifest schema via the Step 3 manifest route.

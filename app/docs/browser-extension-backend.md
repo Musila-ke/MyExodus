@@ -171,7 +171,9 @@ IP buckets key on `sha256Hex(ip).slice(0, 24)` (raw IP never stored). All return
 
 `browserDevices` has index `(accountUid ASC, createdAtServerMs ASC, deviceId ASC)` for the
 opaque cursor pagination (50/page). `browserUninstallNotifications` has index
-`(status ASC, attempts ASC)` for the sweep.
+`(status ASC, attempts ASC)` for the sweep. The three `browserDataset*` documents are
+written only by the Step 4 dataset publisher (`app/docs/browser-extension-dataset-publisher.md`);
+the API only reads them for the manifest and pack routes.
 
 ### 7.1 Presence and derived fields
 

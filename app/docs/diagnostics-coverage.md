@@ -20,6 +20,11 @@ Event catalogue, hashed-ID rule and redaction (no paths/capabilities/tickets/tok
 `app/docs/browser-extension-backend.md` §10; emulator test 32 asserts the tokens. The
 extension's own device-side diagnostics are added at the extension UI/state steps (§7 Steps
 12–14), not here yet.
+The Step 4 dataset publisher (`browser-extension/scripts/publish-dataset.mjs`, ADR #362)
+logs one JSON line per state change to stderr — `dataset_published` /
+`dataset_publish_noop` with dataset version, previous version, chunks, sizes, sha256 and
+etag (closed tokens; never key material or the access token). It is a local build-host CLI,
+not a server rail.
 
 ## Area coverage (20 areas — every `DiagnosticArea` has at least one live site)
 
