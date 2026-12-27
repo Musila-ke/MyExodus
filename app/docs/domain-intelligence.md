@@ -425,7 +425,7 @@ resource, `partner_reports_protection_sharing_row` "Website blocking status", wa
 strings likewise. Tests: `PartnerDashboardSourceTest` (`missingCapabilities_*`,
 `missingCapabilities_fallBackToTheNewestGapRow_forAPreV3Sender`),
 `PartnerObservationProjectionTest.lostGrantWithNoLiveRule_recordsTheSkip_andRaisesNoGap`.
-Status: code in dev branch; not yet built/published.
+Status: published in v92/1.1.90 (policy-000064, 2026-12-27).
 
 **Fixed the never-reports status, 2026-12-14 (owner incident: an account with
 `protectionSharing=true` since 12-12 and no `protectionStatus/{uid}` document — the partner

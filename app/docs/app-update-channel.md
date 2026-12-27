@@ -39,11 +39,71 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-27):** `policy-000063` (sequence 63, OFFER 91/1.1.89, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v91` is the matching APK; publisher state
-`{highestPolicySequence: 63, highestVersionCode: 91}`. `policy-000058` is burned (wrong
+**Current head (2026-12-27):** `policy-000064` (sequence 64, OFFER 92/1.1.90, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v92` is the matching APK; publisher state
+`{highestPolicySequence: 64, highestVersionCode: 92}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-27 (v92/1.1.90).** Carries ADR #358 (owner reports
+#158/#159): the partner protection copy names the website-blocking channel
+(`partner_protection_*` → "Website blocking"; the unknown branch splits check-in vs
+report ages; the phone-page card is "Protection checks"); the Limited card reads
+`missingCapabilities` off the latest snapshot's held set instead of citing the stored
+gap row's timestamp; `PartnerPermissionLossReporter` records `PERMISSIONS` /
+`gap_skipped_no_rules_<capability>` when a lost grant has no live rule needing it
+(previously a silent skip); the share-toggle switch contentDescription reads the new
+title. Release notes "v92 (1.1.90): Clearer partner status wording. \"Website blocking\"
+now names the website-blocking channel in alerts, cards and sharing toggles, so \"off\"
+or \"limited\" says what is affected. When protection is limited, the partner card now
+explains which permission is missing and which rule it affects, instead of showing an
+old timestamp. No action needed." Two extra JVM tests added on top of the committed fix
+(`PartnerDashboardSourceTest.missingCapabilities_fallBackWhenASenderNamesAnUnknownGrant`,
+`missingCapabilities_readsTheEmptyHeldSetAsEveryGrantMissing`; 46/46). Gates before
+publish: full JVM suite BUILD SUCCESSFUL (329 classes, 3,197 tests / 0 failures / 0
+errors / 0 skipped; 6m27s); `:app:lintDebug` alone "No issues found." (9m01s); Opengrep
+7 rules / 636 files / 0 findings (32 partially analyzed); Gitleaks 0 leaks (tree 53.18
+MB, history 324 commits / 24.08 MB); Trivy app lockfile 47 (43H/4C, baseline identical),
+functions 0; `UpdatePolicyTest` 27/27 after signing. Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases` (6m08s): versionCode 92 /
+versionName 1.1.90, APK 53,523,205 bytes, SHA-256
+`d898e83c74e0af5e32d1bdac580952c2e6fb616471126049c2dbaa667e29f8a3`. `artifact-v92`
+published as an immutable prerelease (`app-release.apk`, 53,523,205 B); `policy-000064`
+published as latest with `update-manifest.json` (1,374 B, SHA-256
+`ddccd8d56411a4877859f6407daa9baac066434c23762efded98dbb164ef15e4`, payload
+`policySequence` 64, cohort salt `a6771125db37c3fd46018420d3d866bb`, rollout 100) plus
+the four `dataset-*.json` assets re-attached byte-identical from policy-000063
+(sequence-5 envelopes). Verified anonymously: the live
+`/releases/latest/download/update-manifest.json` is byte-identical to the local envelope
+and decodes to sequence 64, OFFER 92/1.1.90 at rollout 100; the anonymous `artifact-v92`
+download is 53,523,205 bytes with SHA-256 `d898e83c…f8a3`. **The X6532 physical leg ran
+AFTER publication** — the owner's standing rule "physical-device proof BEFORE publish"
+arrived while publication was in flight; the leg was then run immediately on the exact
+published artifact. **X6532 physical leg PASSED (wireless adb `192.168.0.106:5555`):**
+`install -r` over the live v91/1.1.89 install (firstInstallTime 2026-11-15 17:13:06
+preserved; lastUpdateTime 2026-12-27 22:03:48 EAT = 19:03:48Z); upgrade dialog "MyExodus
+is now on version 1.1.90"; home chip "Protecting"; Partner page shows the "Website
+blocking" card badge "On" — "The phone's last report says website blocking is on.";
+"Their phone" page shows the new intro "Protection checks are what their app last
+reported: app blocking and website blocking. Check-ins show whether the app is still
+reaching the server.", card "Protection checks" Active — "Their phone is checking apps
+and websites now. Updated 3m ago", card "Phone check-ins" Checking in — "Their phone
+checked in with the server recently. Last check-in: within the hour"; services healthy
+(EnforcementForegroundService foreground, DnsSinkholeVpnService tun0 UP 192.0.2.1/32,
+BlockerAccessibilityService bound, rules snapshot v229 = 3 app + 32 url rules). v92
+telemetry rows landed in Firestore (installId `elH36jDzTQSEEYDqBzaug0`, 54 rows with
+appVersionCode 92; genuine v92-recorded rows from 19:03:57.792Z `blocking|a11y_connected`
+→ 19:03:59.124Z `vpn|start` → 19:03:59.479Z `vpn|degraded DNS_LOOP_DOWN` → 19:03:59.487Z
+`vpn|active` → 19:04:02.555Z `vpn|safesearch_on udp53_only` → 19:04:10-15Z
+`partner|push_registration ok_eligible` ×4 → 19:04:30.242Z
+`domain_intel|category_inbox_ok digests_1_sharing_1` → 19:04:34.662Z
+`telemetry|upload_recovered`; rows stamped 18:24-19:00Z are v91-era ledger rows flushed
+in the first v92 upload batch — `functions/telemetry-ingest-logic.js documentFor()`
+stamps `appVersionCode`/`appVersionName` from the batch at upload time, not per record).
+The DEGRADED/"Limited" card branch could not be reproduced live (Arsene's snapshot is
+ACTIVE); it is JVM-covered (`PartnerDashboardSourceTest` `missingCapabilities_*`, incl.
+the two new tests). `scripts/rotation-guard.sh` clean (accelerometer_rotation=0). See
+ADR #358.
 
 **Publication record, 2026-12-27 (v91/1.1.89).** Carries ADR #357 (partner feed duplicate:
 a backfill history restatement that lands ahead of a rule's live event in the same mailbox

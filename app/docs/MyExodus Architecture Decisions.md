@@ -7471,9 +7471,9 @@ destroy` same second), not the app. Rotation guard clean
 
 ## #358 — Partner Protection Copy Names Website Blocking, the Limited Card Reads Missing Grants Off the Snapshot, and a Rule-Filtered Loss Skip Is Recorded (owner reports #158/#159, 2026-12-27)
 
-**Status.** Code in dev branch (uncommitted at time of writing); targeted JVM tests
-PASSED; NOT built or published — the released app stays v91/1.1.89. Evidence register:
-`app/docs/owner-issues-2026-12-27.md`.
+**Status.** PUBLISHED 2026-12-27 in v92/1.1.90 (`artifact-v92`, `policy-000064` sequence
+64, rollout 100; see the v92 publication record in `app-update-channel.md`). Evidence
+register: `app/docs/owner-issues-2026-12-27.md`.
 
 **Context.** Owner report 2026-12-27 (queued 12:03:52.384Z): (a) the category-reports
 protection card read "last checked in two minutes ago. Status unknown" — "what do you
@@ -7560,24 +7560,37 @@ current claim (this incident); (c) hiding recovered/old gap rows from the partne
 they are the notified event's promised traceable row; (d) deleting
 `currentProtectionGap` — still the only evidence for a pre-v3 sender with no held set.
 
-**Honest limits.** Not built/published; the released app stays v91/1.1.89 until the next
-release. `missingCapabilities` is only as current as the latest snapshot (the existing
+**Honest limits.** The published v92 physical leg ran AFTER publication — the owner's
+standing rule "physical-device proof BEFORE publish" arrived while publication was in
+flight. On the X6532 leg the DEGRADED/"Limited" card branch could not be reproduced live
+(Arsene's snapshot is ACTIVE); it is covered by the JVM tests only
+(`missingCapabilities_*`, incl. the two added for an unknown grant token and an empty
+held set). `missingCapabilities` is only as current as the latest snapshot (the existing
 stale-report guard still maps a stale report to UNKNOWN before the card). The 12-01 skip
 cannot be confirmed retroactively from the owner phone DB here; the new diagnostic makes
-the next occurrence observable. An unmatched observation stays unexplained: the owner
-telemetry holds three `partner|protection_push` rows on 12-24 (12:45:44.135Z DEGRADED,
-12:45:57.939Z RECOVERED, 12:45:58.509Z DEGRADED, appVersion 1.1.88) with no matching
-outbox rows. What revoked Arsene's VPN (`DnsSinkholeVpnService.onRevoke`) is not
-recorded in telemetry.
+the next occurrence observable — Arsene's phone reads 1.1.88(90) in the latest telemetry
+(no `permissions` rows on 12-27; VPN revoked 10:30:36.979Z and 10:42:23.902Z with no gap
+row), so `gap_skipped_no_rules_vpn` appears only after he updates to ≥v92. An unmatched
+observation stays unexplained: the owner telemetry holds three `partner|protection_push`
+rows on 12-24 (12:45:44.135Z DEGRADED, 12:45:57.939Z RECOVERED, 12:45:58.509Z DEGRADED,
+appVersion 1.1.88) with no matching outbox rows. What revoked Arsene's VPN
+(`DnsSinkholeVpnService.onRevoke`) is not recorded in telemetry.
 
-**Verified.** Targeted JVM: `PartnerDashboardSourceTest` 44/44 (new
+**Verified.** Targeted JVM at fix time: `PartnerDashboardSourceTest` 44/44 (new
 `missingCapabilities_comeFromTheLatestSnapshot_andTheLiveRuleFeed`,
 `missingCapabilities_fallBackToTheNewestGapRow_forAPreV3Sender`),
 `PartnerObservationProjectionTest` 7/7 (new
 `lostGrantWithNoLiveRule_recordsTheSkip_andRaisesNoGap`), `PartnerPresentationTest` 31/31,
 `MonitoringSnapshotReceiverTest` 10/10 — 92 tests, 0 failures, 0 errors, 0 skipped
-(re-run 2026-12-27 13:54Z). Full suite, lint, build and device leg wait for the next
-release.
+(re-run 2026-12-27 13:54Z). Release gates before v92 publish: full JVM suite 329 classes
+/ 3,197 tests / 0/0/0 (6m27s); two tests added (`missingCapabilities_fallBackWhenASender
+NamesAnUnknownGrant`, `missingCapabilities_readsTheEmptyHeldSetAsEveryGrantMissing`) →
+`PartnerDashboardSourceTest` 46/46; `:app:lintDebug` alone "No issues found.";
+Opengrep/Gitleaks/Trivy clean at baseline; `UpdatePolicyTest` 27/27 post-sign. X6532
+physical leg on the exact artifact: install -r → 1.1.90, upgrade dialog, home chip
+"Protecting", "Website blocking" card "On", "Their phone" page new intro + "Protection
+checks" Active + "Phone check-ins" Checking in, services healthy, v92 telemetry rows in
+Firestore, rotation guard clean (details in the v92 publication record).
 
 ## #359 — Step 0 DNR Full-Catalogue Feasibility Gate FAILS on the Mandatory Host-Access Fallback: V1 Is Stopped (browser-extension plan, 2026-12-27)
 

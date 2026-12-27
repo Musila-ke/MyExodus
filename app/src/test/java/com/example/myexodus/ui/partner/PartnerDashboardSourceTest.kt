@@ -945,6 +945,59 @@ class PartnerDashboardSourceTest {
         )
     }
 
+    /** A newer sender's unknown grant token voids the whole held set, not just that token —
+     *  the decoder refuses a partial read, so the card falls back like a pre-v3 snapshot. */
+    @Test
+    fun missingCapabilities_fallBackWhenASenderNamesAnUnknownGrant() = runTest {
+        val gap = PartnerProtectionGap(
+            pairId = "pair-1", eventId = "evt-1", capability = "VPN",
+            ruleNames = PartnerProtectionGap.encodeRuleNames(listOf("Instagram")),
+            occurredAtMs = now - 60_000L, expiresAtMs = now + 86_400_000L,
+        )
+        val paired = source(
+            monitoring = { snapshot(state = "DEGRADED", capabilities = "A11Y,USAGE,OVERLAY,VPN,FUTURE_GRANT") },
+            gapRows = listOf(gap),
+        ).source.load(now) as PartnerDashboardUi.Paired
+
+        assertEquals(
+            listOf(
+                MissingCapabilityUi(
+                    MonitoringCapability.WEBSITE_FILTER,
+                    listOf("Instagram"),
+                    null,
+                ),
+            ),
+            paired.monitoring!!.missingCapabilities,
+        )
+    }
+
+    /** The empty held set is a real state ("no grants held"), not a missing field: every
+     *  capability is reported missing, wire-sorted, and only matching-rule names ride along. */
+    @Test
+    fun missingCapabilities_readsTheEmptyHeldSetAsEveryGrantMissing() = runTest {
+        val appRule = PartnerRuleChange(
+            pairId = "pair-1", eventId = "evt-app", ruleId = "rule-app",
+            ruleChange = RuleChange.ASSIGNED.wire, ruleLabel = "Instagram",
+            ruleTargetType = RuleTargetType.APP.wire,
+            occurredAtMinute = (now - 120_000L) / 60_000L,
+            receivedAtMs = now - 120_000L, expiresAtMs = now + 1,
+        )
+        val paired = source(
+            monitoring = { snapshot(state = "DEGRADED", capabilities = "") },
+            ruleChangeRows = listOf(appRule),
+        ).source.load(now) as PartnerDashboardUi.Paired
+
+        assertEquals(
+            listOf(
+                MissingCapabilityUi(MonitoringCapability.ACCESSIBILITY, listOf("Instagram")),
+                MissingCapabilityUi(MonitoringCapability.OVERLAY, listOf("Instagram")),
+                MissingCapabilityUi(MonitoringCapability.USAGE_ACCESS, listOf("Instagram")),
+                MissingCapabilityUi(MonitoringCapability.WEBSITE_FILTER),
+            ),
+            paired.monitoring!!.missingCapabilities,
+        )
+    }
+
     // --- Reach-out dialog naming (owner mandate 2026-10-04, Q4) ------------------------------
 
     @Test
