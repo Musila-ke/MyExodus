@@ -49,7 +49,7 @@ test('valid batch passes with the closed field set (unknown event fields are dro
 });
 
 test('area must be one of the fixed DiagnosticArea wire names', () => {
-  assert.strictEqual(AREAS.length, 20);
+  assert.strictEqual(AREAS.length, 21);
   assert.strictEqual(validateTelemetryBatch(goodBatch({ events: [goodEvent({ area: 'unknown' })] }), NOW).ok, false);
   assert.strictEqual(validateTelemetryBatch(goodBatch({ events: [goodEvent({ area: 'VPN' })] }), NOW).ok, false);
   for (const area of AREAS) {

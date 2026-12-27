@@ -16,6 +16,11 @@
         A library also contributes it; declared explicitly because the engine now depends on it. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Browser pairing (plan §8.9): the QR is scanned directly from the target browser
+        screen. Runtime permission; the app is a phone, not a tablet-only product, so the
+        camera is optional hardware (a device without one simply cannot scan). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Normal permission (no runtime prompt): queried by BiometricManager.canAuthenticate
         (§8.2 enrollment polling); declared up-front per the platform contract. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />

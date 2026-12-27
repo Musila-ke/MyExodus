@@ -1,0 +1,144 @@
+package com.example.myexodus.browser.api
+
+import com.example.myexodus.browser.crypto.JsonValue
+import com.example.myexodus.browser.crypto.SasTranscript
+
+data class BrowserAuthToken(val uid: String, val idToken: String)
+
+data class PolicyKeyRegistrationRequest(
+    val keyId: String,
+    val policyEpoch: String,
+    val algorithm: String,
+    val publicKey: String,
+    val proofSignature: String,
+    val requestId: String,
+)
+
+data class PolicyKeyRegistrationResult(
+    val keyId: String,
+    val policyEpoch: String,
+    val status: String,
+    val registeredAtServerMs: Long,
+)
+
+data class PairingApprovalRequest(
+    val deviceId: String,
+    val androidPolicyKeyId: String,
+    val androidPolicyPublicKey: String,
+    val policyEpoch: String,
+    val sasConfirmed: Boolean,
+    val initialPolicyEnvelope: JsonValue,
+    val initialPolicyDigest: String,
+    val requestId: String,
+)
+
+data class PairingApprovalResult(
+    val sessionId: String,
+    val state: String,
+    val deviceId: String,
+    val approvedAtServerMs: Long,
+)
+
+data class ServerTimeProof(
+    val protocol: String,
+    val deviceId: String,
+    val requestId: String,
+    val serverTimeMs: Long,
+    val controlKeyId: String,
+    val signature: String,
+)
+
+data class PairingSessionSnapshot(
+    val sessionId: String,
+    val state: String,
+    val deviceId: String,
+    val expiresAtServerMs: Long,
+    val androidPolicyKeyId: String?,
+    val androidPolicyPublicKey: String?,
+    val policyEpoch: String?,
+    val initialPolicyRevision: String?,
+    val initialPolicyDigest: String?,
+    val sasTranscript: SasTranscript?,
+    val initialPolicyEnvelope: JsonValue?,
+    val serverTimeMs: Long,
+    val serverTimeProof: ServerTimeProof,
+)
+
+data class BrowserDeviceItem(
+    val deviceId: String,
+    val browserFamily: String,
+    val browserLabel: String,
+    val browserVersion: String?,
+    val createdAtServerMs: Long,
+    val lastSeenAtServerMs: Long?,
+    val presence: String,
+    val policyFreshness: String,
+    val deviceStatus: String,
+    val policyEpoch: String,
+    val activePolicyRevision: String?,
+    val acknowledgedPolicyRevision: String?,
+    val activeDatasetVersion: String?,
+    val acknowledgedDatasetVersion: String?,
+    val hostAccess: String,
+    val enforcement: String,
+    val pendingUnpairRequestId: String?,
+    val uninstallSignalReceivedAtServerMs: Long?,
+)
+
+data class BrowserDeviceList(val devices: List<BrowserDeviceItem>, val nextCursor: String?)
+
+data class RevokeDeviceRequest(val requestId: String, val reasonCode: String)
+
+data class RevokeDeviceResult(
+    val deviceId: String,
+    val deviceStatus: String,
+    val receiptId: String,
+    val revokedAtServerMs: Long,
+    val alreadyRevoked: Boolean,
+)
+
+data class UnpairDecisionRequest(val requestId: String, val unpairRequestId: String, val decision: String)
+
+data class UnpairDecisionResult(
+    val deviceId: String,
+    val unpairRequestId: String,
+    val decision: String,
+    val deviceStatus: String,
+    val receiptId: String?,
+    val alreadyRevoked: Boolean?,
+)
+
+/** The Android browser-management API surface (plan §4.11): key registration, pairing
+ *  approval, session polling, device list and the revoke / unpair-decision actions. */
+interface BrowserApi {
+    suspend fun registerPolicyKey(
+        token: BrowserAuthToken,
+        body: PolicyKeyRegistrationRequest,
+    ): PolicyKeyRegistrationResult
+
+    suspend fun approvePairing(
+        token: BrowserAuthToken,
+        sessionId: String,
+        body: PairingApprovalRequest,
+    ): PairingApprovalResult
+
+    suspend fun pollPairingSession(
+        sessionId: String,
+        pairingCapability: String,
+        requestId: String,
+    ): PairingSessionSnapshot
+
+    suspend fun listDevices(token: BrowserAuthToken, requestId: String, cursor: String? = null): BrowserDeviceList
+
+    suspend fun revokeDevice(
+        token: BrowserAuthToken,
+        deviceId: String,
+        body: RevokeDeviceRequest,
+    ): RevokeDeviceResult
+
+    suspend fun decideUnpair(
+        token: BrowserAuthToken,
+        deviceId: String,
+        body: UnpairDecisionRequest,
+    ): UnpairDecisionResult
+}

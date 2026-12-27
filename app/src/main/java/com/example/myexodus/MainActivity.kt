@@ -131,6 +131,7 @@ import com.example.myexodus.ui.SecureSurfaces
 import com.example.myexodus.ui.home.NudgeInboxViewModel
 import com.example.myexodus.ui.settings.AccountViewModel
 import com.example.myexodus.ui.settings.BackupKeyViewModel
+import com.example.myexodus.ui.settings.BrowserProtectionViewModel
 import com.example.myexodus.ui.settings.DomainIntelViewModel
 import com.example.myexodus.ui.settings.UpdateViewModel
 import com.example.myexodus.ui.home.SosViewModel
@@ -359,6 +360,9 @@ class MainActivity : FragmentActivity() {
 
     /** Domain-intel plan §8.2: Settings' category opt-in and sharing pane. */
     private val domainIntelViewModel: DomainIntelViewModel by viewModels()
+
+    /** Browser-accountability plan §8.9: Settings' browser pairing and device pane. */
+    private val browserProtectionViewModel: BrowserProtectionViewModel by viewModels()
 
     /** Plan §8 Step 5 / Decision 9: the foreground evaluation trigger lives here, at the
      *  Activity lifecycle boundary — never inside composition. The ViewModel's own `init`
@@ -957,6 +961,7 @@ class MainActivity : FragmentActivity() {
                         appLockEnabled = appLockState != AppLockState.DISABLED,
                         appLockController = appLockController,
                         domainIntel = domainIntelViewModel,
+                        browserProtection = browserProtectionViewModel,
                     )
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->

@@ -24,7 +24,7 @@ const MAX_AGE_MS = RETENTION_MS + 24 * 60 * 60 * 1000;
 const AREAS = Object.freeze([
   'vpn', 'app_lock', 'backup', 'partner', 'plan', 'recovery', 'update', 'accessibility',
   'permissions', 'database', 'notifications', 'sos', 'blocking', 'domain_usage', 'domain_intel',
-  'widget', 'account', 'streaks', 'perf', 'telemetry',
+  'widget', 'account', 'streaks', 'perf', 'telemetry', 'browser',
 ]);
 const AREA_SET = new Set(AREAS);
 const TOKEN_RE = /^[A-Za-z0-9_.:+-]{1,64}$/;

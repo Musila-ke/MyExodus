@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
@@ -50,6 +51,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.myexodus.BuildConfig
 import com.example.myexodus.R
+import com.example.myexodus.account.AccountOperation
 import com.example.myexodus.account.AuthState
 import com.example.myexodus.accountability.delivery.needsAttention
 import com.example.myexodus.applock.AppLockController
@@ -101,6 +103,8 @@ fun SettingsScreen(
     appLockController: AppLockController,
     /** Domain-intel plan §8.2: the category opt-in, sharing and status pane. */
     domainIntel: DomainIntelViewModel,
+    /** Browser-accountability plan §8.9: pairing and enrolled-browser management. */
+    browser: BrowserProtectionViewModel,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -192,6 +196,16 @@ fun SettingsScreen(
             onBack = { pane = null },
             modifier = modifier,
         )
+        PANE_BROWSER -> BrowserProtectionPane(
+            viewModel = browser,
+            onNeedsReauth = {
+                account.requireReauth(AccountOperation.REAUTHENTICATE)
+                pane = PANE_ACCOUNT
+            },
+            onOpenAccount = { pane = PANE_ACCOUNT },
+            onBack = { pane = null },
+            modifier = modifier,
+        )
         else -> SettingsIndex(
             modifier = modifier,
             serviceEnabled = serviceEnabled,
@@ -199,6 +213,7 @@ fun SettingsScreen(
             checks = loaded,
             appLockEnabled = appLockEnabled,
             domainIntel = domainIntel,
+            browser = browser,
             account = account,
             update = update,
             monitor = monitor,
@@ -219,6 +234,7 @@ private const val PANE_ACCOUNT = "account"
 private const val PANE_BACKUP_KEY = "backup_key"
 private const val PANE_APP_LOCK = "app_lock"
 private const val PANE_CATEGORIES = "categories"
+private const val PANE_BROWSER = "browser"
 
 @Composable
 private fun SettingsIndex(
@@ -227,6 +243,7 @@ private fun SettingsIndex(
     checks: ProtectionChecks?,
     appLockEnabled: Boolean,
     domainIntel: DomainIntelViewModel,
+    browser: BrowserProtectionViewModel,
     account: AccountViewModel,
     update: UpdateViewModel,
     monitor: EnhancedModeHealthMonitor,
@@ -347,6 +364,14 @@ private fun SettingsIndex(
                     ),
                     tone = if (appLockEnabled) StatusTone.GOOD else null,
                     onClick = { onOpenPane(PANE_APP_LOCK) },
+                )
+
+                RowDivider()
+                IndexRow(
+                    icon = Icons.Outlined.Computer,
+                    title = stringResource(R.string.browser_settings_title),
+                    subtitle = stringResource(R.string.browser_settings_subtitle),
+                    onClick = { onOpenPane(PANE_BROWSER) },
                 )
 
                 RowDivider()

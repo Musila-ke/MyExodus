@@ -42,6 +42,7 @@ enum class DiagnosticArea(val wire: String) {
     STREAKS("streaks"),
     PERF("perf"),
     TELEMETRY("telemetry"),
+    BROWSER("browser"),
 }
 
 data class DiagnosticEntry(

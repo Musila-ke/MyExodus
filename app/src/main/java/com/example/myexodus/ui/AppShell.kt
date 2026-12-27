@@ -121,6 +121,7 @@ import com.example.myexodus.ui.recovery.UrgeLogSheet
 import com.example.myexodus.ui.rules.RulesScreen
 import com.example.myexodus.ui.settings.AccountViewModel
 import com.example.myexodus.ui.settings.BackupKeyViewModel
+import com.example.myexodus.ui.settings.BrowserProtectionViewModel
 import com.example.myexodus.ui.settings.DomainIntelViewModel
 import com.example.myexodus.ui.settings.SettingsScreen
 import com.example.myexodus.ui.settings.UpdateAvailablePrompt
@@ -188,6 +189,8 @@ fun AppShell(
     appLockController: AppLockController,
     /** Domain-intel plan §8.2: Settings' category opt-in and sharing pane. */
     domainIntel: DomainIntelViewModel,
+    /** Browser-accountability plan §8.9: Settings' pairing and enrolled-browser pane. */
+    browserProtection: BrowserProtectionViewModel,
     streaks: StreaksViewModel,
     /** Owner task #22: the Insights spoke's on-demand read model. */
     insights: InsightsViewModel,
@@ -679,6 +682,7 @@ fun AppShell(
                         appLockEnabled = appLockEnabled,
                         appLockController = appLockController,
                         domainIntel = domainIntel,
+                        browser = browserProtection,
                         modifier = contentModifier,
                     )
                 }

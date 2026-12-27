@@ -24,14 +24,17 @@ name); the Step 6 device request client (ADR #364, `app/docs/browser-extension-d
 logs one closed-token warning per failed signed request
 (`console.warn('[myexodus] device request failed', code)` — `BrowserApiError.code` or
 `UNEXPECTED`); the extension's own device-side diagnostics and telemetry rail are added at
-the extension UI/state steps (§7 Steps 12–14), not here yet.
+the extension UI/state steps (§7 Steps 12–14), not here yet. The Step 7 Android
+browser-management flow (ADR #365, `app/docs/browser-extension-android-pairing.md`) records
+on the Android device ledger under the `browser` area (`DiagnosticArea.BROWSER`) — see the
+BROWSER row below.
 The Step 4 dataset publisher (`browser-extension/scripts/publish-dataset.mjs`, ADR #362)
 logs one JSON line per state change to stderr — `dataset_published` /
 `dataset_publish_noop` with dataset version, previous version, chunks, sizes, sha256 and
 etag (closed tokens; never key material or the access token). It is a local build-host CLI,
 not a server rail.
 
-## Area coverage (20 areas — every `DiagnosticArea` has at least one live site)
+## Area coverage (21 areas — every `DiagnosticArea` has at least one live site)
 
 | Area | Sites | Codes | Answers the report |
 |---|---|---|---|
@@ -55,6 +58,7 @@ not a server rail.
 | STREAKS | `di/StreaksModule.kt` (HabitRepository seam), `streaks/MilestoneAlarmReceiver.kt`, `MilestoneAlerter.kt`, `MilestoneBootReceiver.kt` | `streak_create` ok/rejected+reason, `relapse_log` outcome+reason, `streak_anomaly` type:resolution, `alarm_invalid`, `alarm_received`+day, `alarm_failed`+class, `milestone_skipped` (`no_streak`/`relapsed`/`no_milestone`/`not_achieved`/`habit_missing`/`post_denied`/`claim_taken`), `milestone_posted`+day, `boot_reconcile`+`ok`, `boot_reconcile_failed`+class | "My streak didn't count / milestone didn't fire" — create/relapse rejections, anomalies, alarm handling, every skip reason, posted confirmation, boot reconcile |
 | PERF | `telemetry/CpuHealthSampler.kt` | `cpu_daily` (`cpu_ms:<delta>_span_ms:<span>`, one row per 24 h from the FGS poll; negative delta = process restart → re-baseline, no row) | "Is MyExodus draining battery?" — the process-CPU number (ADR #347) |
 | TELEMETRY | `telemetry/TelemetryUploadWorker.kt` | `upload_timeout`, `upload_failed`+class, `no_install_id`, `upload_deferred`+code, `batch_rejected`+reason (sanitized ≤32-char token or `unknown`), `upload_recovered` — one row per failure episode (latch clears on success) | "Is the remote pipeline itself healthy?" — upload failures, refusals, and recovery without retry-noise flood |
+| BROWSER | `browser/pairing/BrowserPairingRepository.kt`, `browser/devices/BrowserDevicesRepository.kt` | `pairing_qr_rejected`+`invalid`/`expired`, `pairing_sign_in_required`, `pairing_reauth_required`, `pairing_envelope_failed`, `pairing_prepared`, `key_registered`+status, `key_register_reauth_required`, `key_rotated` (`conflict`), `key_register_failed`+code, `pairing_approved`, `pairing_approve_failed`+code, `pairing_completed`, `pairing_session_expired`, `pairing_session_cancelled`, `pairing_poll_failed`+code (terminal/poll-failure rows once per session), `devices_loaded`+count, `devices_load_failed`+code, `device_revoked`, `device_revoke_failed`+code, `unpair_decided`+decision, `unpair_decision_failed`+code | "Browser pairing didn't complete / a browser is still listed / revoke or unpair didn't work" — QR rejection or expiry, sign-in/reauth, key registration + epoch rotation, SAS preparation, approval, session terminal state, device list and per-device actions |
 
 ## Product analytics events (owner go 2026-12-22)
 

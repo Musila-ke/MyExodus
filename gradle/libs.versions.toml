@@ -38,6 +38,11 @@ biometric = "1.1.0"
 # 2026-10-29); 1.1.0 is the newest readable release.
 credentials = "1.6.0"
 googleid = "1.1.0"
+# Browser-accountability plan §8.9 Step 7: QR scan. CameraX 1.7.0 is the current stable
+# release on Google Maven (1.8.0 is alpha only, checked 2026-12-28). zxing core is the
+# pure-Java decoder (no Play Services dependency — direct-APK install on any OEM).
+camerax = "1.7.0"
+zxingCore = "3.6.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -104,6 +109,11 @@ androidx-credentials-play-services-auth = { group = "androidx.credentials", name
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
 androidx-glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
+androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
