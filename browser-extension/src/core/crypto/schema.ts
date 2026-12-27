@@ -6,6 +6,11 @@ export type JsonObjectValue = { [key: string]: JsonValue };
 
 const RFC3339_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
+// Wire-format patterns mirrored from the VPS validators (functions/browser-extension/validators.js).
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const KEY_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+export const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
 export function requireExactObject(value: JsonValue, keys: readonly string[], what: string): JsonObjectValue {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${what}: expected object`);
   const actual = Object.keys(value);

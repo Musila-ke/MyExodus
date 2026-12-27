@@ -37,6 +37,28 @@ export async function writeMeta<T>(db: IDBDatabase, key: string, value: T): Prom
   await transactionDone(transaction);
 }
 
+export async function readStoreRecord<T>(db: IDBDatabase, storeName: string, id: string): Promise<T | undefined> {
+  const transaction = db.transaction(storeName, 'readonly');
+  return requestToPromise<T | undefined>(transaction.objectStore(storeName).get(id));
+}
+
+export async function writeStoreRecord<T>(db: IDBDatabase, storeName: string, record: T): Promise<void> {
+  const transaction = db.transaction(storeName, 'readwrite');
+  await requestToPromise(transaction.objectStore(storeName).put(record));
+  await transactionDone(transaction);
+}
+
+export async function deleteStoreRecord(db: IDBDatabase, storeName: string, id: string): Promise<void> {
+  const transaction = db.transaction(storeName, 'readwrite');
+  await requestToPromise(transaction.objectStore(storeName).delete(id));
+  await transactionDone(transaction);
+}
+
+export async function readAllStoreRecords<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
+  const transaction = db.transaction(storeName, 'readonly');
+  return requestToPromise<T[]>(transaction.objectStore(storeName).getAll());
+}
+
 export async function readStoredStatus(db: IDBDatabase): Promise<StoredStatus> {
   return sanitizeStoredStatus(await readMeta<unknown>(db, META_KEYS.status));
 }
