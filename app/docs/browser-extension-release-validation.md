@@ -213,7 +213,10 @@ and paired the browser extension from the phone. The phone's partner is uid `T0X
   browser keeps its current policy and rules.", server `pendingUnpairRequest` cleared (`null`),
   `deviceStatus` stayed `paired`; extension DNR dynamic rules still 2103; live block probes still
   redirected (youjizz.com → `blocked.html?category=adult`, pornhub.com →
-  `blocked.html?category=personal_rule`).
+  `blocked.html?category=personal_rule`); those block-page displays flushed to
+  `browserTelemetryAccountDaily/WRtLqZ96…__2026-12-29` = `{adult: 2, personal_rule: 2}`
+  (`updatedAtServerMs 1798497948138` = 22:45:48 UTC), and no further telemetry upload followed
+  the revocation wipe.
 - **Unpair request → Android Approve (22:46 UTC):** the extension's local `unpairRequest` meta is
   not cleared by a deny (see Honest limits), so the options page button stayed disabled and the
   second request was sent through the runtime message `MX_UNPAIR_REQUEST` (`requestId 0340604f-…`);
