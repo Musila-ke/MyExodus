@@ -21,7 +21,7 @@ const ESBUILD_TARGET = {
 const PAGES = [
   { name: 'popup', script: true },
   { name: 'options', script: true },
-  { name: 'pairing', script: false },
+  { name: 'pairing', script: true },
   { name: 'blocked', script: true },
 ];
 

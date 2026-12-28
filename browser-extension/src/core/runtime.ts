@@ -6,7 +6,8 @@ import type { FetchLike } from './api/client.ts';
 import { PUBLIC_CONFIG } from './config.ts';
 import { createDatasetUpdater } from './dataset/updater.ts';
 import { browserDnrApi, createRuleManager } from './filtering/ruleManager.ts';
-import { MESSAGE_GET_STATUS, isRuntimeMessage, type SyncNowResult } from './messages.ts';
+import { MESSAGE_GET_STATUS, isRuntimeMessage, MESSAGE_PAIRING_CANCEL, MESSAGE_PAIRING_CONFIRM, MESSAGE_PAIRING_POLL, MESSAGE_PAIRING_START, MESSAGE_PAIRING_STATE, type SyncNowResult } from './messages.ts';
+import { createPairingFlow, type PairingFlow } from './pairing/flow.ts';
 import { getDatabase } from './persistence/database.ts';
 import { META_KEYS, readMeta, readStoredStatus, writeMeta } from './persistence/repositories.ts';
 import { readHostAccess } from './status/permissionHealth.ts';
@@ -29,6 +30,7 @@ interface HostAccessObservation {
 
 export interface RuntimeOptions {
   coordinator?: SyncCoordinator | null;
+  pairing?: PairingFlow | null;
   nowMs?: () => number;
   fetchImpl?: FetchLike;
   browserVersion?: string;
@@ -66,6 +68,21 @@ export async function handleRuntimeMessage(
 ): Promise<unknown> {
   if (!isRuntimeMessage(message)) return { ok: false, error: 'unknown_message' };
   if (message.type === MESSAGE_GET_STATUS) return await buildStatus(api, options.nowMs);
+  if (
+    message.type === MESSAGE_PAIRING_STATE ||
+    message.type === MESSAGE_PAIRING_START ||
+    message.type === MESSAGE_PAIRING_POLL ||
+    message.type === MESSAGE_PAIRING_CONFIRM ||
+    message.type === MESSAGE_PAIRING_CANCEL
+  ) {
+    const pairing = options.pairing ?? null;
+    if (pairing === null) return null;
+    if (message.type === MESSAGE_PAIRING_STATE) return pairing.snapshot();
+    if (message.type === MESSAGE_PAIRING_START) return await pairing.start(message.browserLabel);
+    if (message.type === MESSAGE_PAIRING_POLL) return await pairing.poll();
+    if (message.type === MESSAGE_PAIRING_CONFIRM) return await pairing.confirm();
+    return await pairing.cancel();
+  }
   const coordinator = options.coordinator ?? null;
   if (coordinator === null) {
     const unavailable: SyncNowResult = { ok: false, reason: 'not_available' };
@@ -196,6 +213,20 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
       ? options.coordinator
       : createDefaultCoordinator(api, options, { scheduleRetry, clearRetry });
 
+  const pairingFlow: PairingFlow | null =
+    options.pairing !== undefined
+      ? options.pairing
+      : createPairingFlow({
+          openDb: getDatabase,
+          browserFamily: PUBLIC_CONFIG.browserFamily,
+          apiBaseUrl: PUBLIC_CONFIG.apiBaseUrl,
+          controlKey: PUBLIC_CONFIG.controlKey,
+          browserVersion: options.browserVersion ?? parseBrowserVersion(),
+          ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
+          ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+          onPaired: async () => (coordinator === null ? null : (await coordinator.sync()).status),
+        });
+
   const ensureAlarms = (): void => {
     const alarms = api.alarms;
     if (alarms === undefined) return;
@@ -286,6 +317,7 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
     }
     const context: RuntimeOptions = {
       ...(coordinator !== null ? { coordinator } : {}),
+      ...(pairingFlow !== null ? { pairing: pairingFlow } : {}),
       nowMs,
     };
     void handleRuntimeMessage(api, message, context).then(sendResponse, (error: unknown) => {

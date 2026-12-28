@@ -99,6 +99,26 @@ export async function exportPublicPointBase64Url(publicKey: CryptoKey): Promise<
   return bytesToBase64Url(raw);
 }
 
+export interface GeneratedBrowserKeyMaterial {
+  ecdhPrivateKey: CryptoKey;
+  signingPrivateKey: CryptoKey;
+  ecdhPublicKey: string;
+  signingPublicKey: string;
+}
+
+// Generated before Android approval when the device ID is already known but the Android
+// policy key ID and policy epoch are not yet part of the pairing session (§6.1 step 1).
+export async function generateBrowserKeyMaterial(): Promise<GeneratedBrowserKeyMaterial> {
+  const ecdhPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const signingPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  return {
+    ecdhPrivateKey: ecdhPair.privateKey,
+    signingPrivateKey: signingPair.privateKey,
+    ecdhPublicKey: await exportPublicPointBase64Url(ecdhPair.publicKey),
+    signingPublicKey: await exportPublicPointBase64Url(signingPair.publicKey),
+  };
+}
+
 export interface CreateDeviceKeyInput {
   deviceId: string;
   androidPolicyKeyId: string;
@@ -114,17 +134,16 @@ export async function createDeviceKeyRecord(input: CreateDeviceKeyInput): Promis
   if (!Number.isSafeInteger(createdAtMs) || createdAtMs < 0) {
     throw new Error('createdAtMs must be a non-negative integer');
   }
-  const ecdhPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
-  const signingPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const material = await generateBrowserKeyMaterial();
   return {
     id: input.deviceId,
     deviceId: input.deviceId,
     androidPolicyKeyId: input.androidPolicyKeyId,
     policyEpoch: input.policyEpoch,
-    ecdhPublicKey: await exportPublicPointBase64Url(ecdhPair.publicKey),
-    signingPublicKey: await exportPublicPointBase64Url(signingPair.publicKey),
-    ecdhPrivateKey: ecdhPair.privateKey,
-    signingPrivateKey: signingPair.privateKey,
+    ecdhPublicKey: material.ecdhPublicKey,
+    signingPublicKey: material.signingPublicKey,
+    ecdhPrivateKey: material.ecdhPrivateKey,
+    signingPrivateKey: material.signingPrivateKey,
     createdAtMs,
     state: 'active',
   };

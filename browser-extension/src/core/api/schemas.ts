@@ -1,9 +1,10 @@
 // Strict response schemas and the server error contract (plan §4.11, §8.7). The server
-// time proof is structure- and binding-checked here; verifying its P-256 signature against
-// the pinned VPS control key happens in Step 11 once that key is pinned in public config.
+// time proof is structure- and binding-checked here; callers verify its P-256 signature
+// against the pinned VPS control key.
 import { base64UrlToBytes } from '../crypto/encoding.ts';
 import type { JsonValue } from '../crypto/json.ts';
-import { KEY_ID_RE, UUID_RE } from '../crypto/schema.ts';
+import { parseSasTranscript, type SasTranscript } from '../crypto/sas.ts';
+import { KEY_ID_RE, SHA256_HEX_RE, UUID_RE } from '../crypto/schema.ts';
 import { BrowserApiError } from './errors.ts';
 
 export const TIME_PROOF_PROTOCOL = 'myexodus-browser-time-v1';
@@ -248,6 +249,290 @@ export function parseAckResponse(value: JsonValue, expected: AckResponseExpectat
     policyRevision: expected.policyRevision,
     datasetVersion: expected.datasetVersion,
     acknowledged: true,
+  };
+}
+
+function requireBase64UrlOfLength(value: JsonValue, what: string, expectedLength: number): string {
+  if (typeof value !== 'string') throw new ResponseSchemaError(`${what}: expected base64url string`);
+  let bytes;
+  try {
+    bytes = base64UrlToBytes(value);
+  } catch {
+    throw new ResponseSchemaError(`${what}: invalid base64url`);
+  }
+  if (bytes.length !== expectedLength) throw new ResponseSchemaError(`${what}: unexpected length`);
+  return value;
+}
+
+function requireUuidField(value: JsonValue, what: string): string {
+  if (typeof value !== 'string' || !UUID_RE.test(value)) throw new ResponseSchemaError(`${what}: invalid UUID`);
+  return value;
+}
+
+function requireKeyIdField(value: JsonValue, what: string): string {
+  if (typeof value !== 'string' || !KEY_ID_RE.test(value)) throw new ResponseSchemaError(`${what}: invalid key ID`);
+  return value;
+}
+
+function requirePointField(value: JsonValue, what: string): string {
+  if (typeof value !== 'string') throw new ResponseSchemaError(`${what}: expected point`);
+  let bytes;
+  try {
+    bytes = base64UrlToBytes(value);
+  } catch {
+    throw new ResponseSchemaError(`${what}: invalid point`);
+  }
+  if (bytes.length !== 65 || bytes[0] !== 0x04) throw new ResponseSchemaError(`${what}: invalid point`);
+  return value;
+}
+
+export interface PairingCreateResponse {
+  sessionId: string;
+  pairingCapability: string;
+  serverNonce: string;
+  deviceId: string;
+  expiresAtServerMs: number;
+  serverTimeMs: number;
+  serverTimeProof: ServerTimeProof;
+}
+
+export interface PairingCreateExpectation {
+  requestId: string;
+}
+
+const PAIRING_CREATE_KEYS = [
+  'sessionId', 'pairingCapability', 'serverNonce', 'deviceId',
+  'expiresAtServerMs', 'serverTimeMs', 'serverTimeProof',
+] as const;
+
+export function parsePairingCreateResponse(
+  value: JsonValue,
+  expected: PairingCreateExpectation,
+): PairingCreateResponse {
+  const record = exactObject(value, PAIRING_CREATE_KEYS, 'pairingCreateResponse');
+  const sessionId = requireBase64UrlOfLength(record.sessionId, 'pairingCreateResponse.sessionId', 24);
+  const pairingCapability = requireBase64UrlOfLength(
+    record.pairingCapability,
+    'pairingCreateResponse.pairingCapability',
+    32,
+  );
+  const serverNonce = requireBase64UrlOfLength(record.serverNonce, 'pairingCreateResponse.serverNonce', 32);
+  const deviceId = requireUuidField(record.deviceId, 'pairingCreateResponse.deviceId');
+  const expiresAtServerMs = requireNonNegativeInt(record.expiresAtServerMs, 'pairingCreateResponse.expiresAtServerMs');
+  const serverTimeMs = requireNonNegativeInt(record.serverTimeMs, 'pairingCreateResponse.serverTimeMs');
+  const serverTimeProof = parseServerTimeProof(record.serverTimeProof, {
+    deviceId,
+    requestId: expected.requestId,
+    serverTimeMs,
+  });
+  return {
+    sessionId,
+    pairingCapability,
+    serverNonce,
+    deviceId,
+    expiresAtServerMs,
+    serverTimeMs,
+    serverTimeProof,
+  };
+}
+
+export const PAIRING_POLL_STATES = ['waiting_for_android', 'approved', 'completed', 'cancelled', 'expired'] as const;
+export type PairingPollState = (typeof PAIRING_POLL_STATES)[number];
+
+export interface PairingPollResponse {
+  sessionId: string;
+  state: PairingPollState;
+  deviceId: string;
+  expiresAtServerMs: number;
+  androidPolicyKeyId: string | null;
+  androidPolicyPublicKey: string | null;
+  policyEpoch: string | null;
+  initialPolicyRevision: string | null;
+  initialPolicyDigest: string | null;
+  sasTranscript: SasTranscript | null;
+  initialPolicyEnvelope: JsonValue | null;
+  serverTimeMs: number;
+  serverTimeProof: ServerTimeProof;
+}
+
+export interface PairingPollExpectation {
+  sessionId: string;
+  deviceId: string;
+  requestId: string;
+}
+
+const PAIRING_POLL_KEYS = [
+  'sessionId', 'state', 'deviceId', 'expiresAtServerMs',
+  'androidPolicyKeyId', 'androidPolicyPublicKey', 'policyEpoch',
+  'initialPolicyRevision', 'initialPolicyDigest', 'sasTranscript',
+  'initialPolicyEnvelope', 'serverTimeMs', 'serverTimeProof',
+] as const;
+
+export function parsePairingPollResponse(
+  value: JsonValue,
+  expected: PairingPollExpectation,
+): PairingPollResponse {
+  const record = exactObject(value, PAIRING_POLL_KEYS, 'pairingPollResponse');
+  if (record.sessionId !== expected.sessionId) {
+    throw new ResponseSchemaError('pairingPollResponse: sessionId mismatch');
+  }
+  if (record.deviceId !== expected.deviceId) {
+    throw new ResponseSchemaError('pairingPollResponse: deviceId mismatch');
+  }
+  if (
+    typeof record.state !== 'string' ||
+    !(PAIRING_POLL_STATES as readonly string[]).includes(record.state)
+  ) {
+    throw new ResponseSchemaError('pairingPollResponse: unexpected state');
+  }
+  const state = record.state as PairingPollState;
+  const expiresAtServerMs = requireNonNegativeInt(record.expiresAtServerMs, 'pairingPollResponse.expiresAtServerMs');
+  const serverTimeMs = requireNonNegativeInt(record.serverTimeMs, 'pairingPollResponse.serverTimeMs');
+  const serverTimeProof = parseServerTimeProof(record.serverTimeProof, {
+    deviceId: expected.deviceId,
+    requestId: expected.requestId,
+    serverTimeMs,
+  });
+
+  const approvalFields = [
+    record.androidPolicyKeyId,
+    record.androidPolicyPublicKey,
+    record.policyEpoch,
+    record.initialPolicyRevision,
+    record.initialPolicyDigest,
+    record.sasTranscript,
+    record.initialPolicyEnvelope,
+  ];
+  const presentCount = approvalFields.filter((entry) => entry !== null).length;
+  const anyPresent = presentCount > 0;
+  const allPresent = presentCount === approvalFields.length;
+  if (anyPresent !== allPresent) {
+    throw new ResponseSchemaError('pairingPollResponse: inconsistent approval fields');
+  }
+  if ((state === 'approved' || state === 'completed') && !allPresent) {
+    throw new ResponseSchemaError('pairingPollResponse: missing approval fields');
+  }
+  if ((state === 'waiting_for_android' || state === 'cancelled') && anyPresent) {
+    throw new ResponseSchemaError('pairingPollResponse: unexpected approval fields');
+  }
+  if (!anyPresent) {
+    return {
+      sessionId: expected.sessionId,
+      state,
+      deviceId: expected.deviceId,
+      expiresAtServerMs,
+      androidPolicyKeyId: null,
+      androidPolicyPublicKey: null,
+      policyEpoch: null,
+      initialPolicyRevision: null,
+      initialPolicyDigest: null,
+      sasTranscript: null,
+      initialPolicyEnvelope: null,
+      serverTimeMs,
+      serverTimeProof,
+    };
+  }
+
+  const androidPolicyKeyId = requireKeyIdField(record.androidPolicyKeyId, 'pairingPollResponse.androidPolicyKeyId');
+  const androidPolicyPublicKey = requirePointField(
+    record.androidPolicyPublicKey,
+    'pairingPollResponse.androidPolicyPublicKey',
+  );
+  const policyEpoch = requireUuidField(record.policyEpoch, 'pairingPollResponse.policyEpoch');
+  if (
+    typeof record.initialPolicyRevision !== 'string' ||
+    !/^[0-9]{1,20}$/.test(record.initialPolicyRevision)
+  ) {
+    throw new ResponseSchemaError('pairingPollResponse: invalid initialPolicyRevision');
+  }
+  if (
+    typeof record.initialPolicyDigest !== 'string' ||
+    !SHA256_HEX_RE.test(record.initialPolicyDigest)
+  ) {
+    throw new ResponseSchemaError('pairingPollResponse: invalid initialPolicyDigest');
+  }
+  if (
+    record.initialPolicyEnvelope === null ||
+    typeof record.initialPolicyEnvelope !== 'object' ||
+    Array.isArray(record.initialPolicyEnvelope)
+  ) {
+    throw new ResponseSchemaError('pairingPollResponse: invalid initialPolicyEnvelope');
+  }
+  let sasTranscript: SasTranscript;
+  try {
+    sasTranscript = parseSasTranscript(record.sasTranscript);
+  } catch {
+    throw new ResponseSchemaError('pairingPollResponse: invalid sasTranscript');
+  }
+  return {
+    sessionId: expected.sessionId,
+    state,
+    deviceId: expected.deviceId,
+    expiresAtServerMs,
+    androidPolicyKeyId,
+    androidPolicyPublicKey,
+    policyEpoch,
+    initialPolicyRevision: record.initialPolicyRevision,
+    initialPolicyDigest: record.initialPolicyDigest,
+    sasTranscript,
+    initialPolicyEnvelope: record.initialPolicyEnvelope,
+    serverTimeMs,
+    serverTimeProof,
+  };
+}
+
+export interface PairingCompleteResponse {
+  deviceId: string;
+  state: 'paired';
+  policyEpoch: string;
+  androidPolicyKeyId: string;
+  completedAtServerMs: number;
+  serverTimeMs: number;
+  serverTimeProof: ServerTimeProof;
+}
+
+export interface PairingCompleteExpectation {
+  deviceId: string;
+  requestId: string;
+}
+
+const PAIRING_COMPLETE_KEYS = [
+  'deviceId', 'state', 'policyEpoch', 'androidPolicyKeyId',
+  'completedAtServerMs', 'serverTimeMs', 'serverTimeProof',
+] as const;
+
+export function parsePairingCompleteResponse(
+  value: JsonValue,
+  expected: PairingCompleteExpectation,
+): PairingCompleteResponse {
+  const record = exactObject(value, PAIRING_COMPLETE_KEYS, 'pairingCompleteResponse');
+  if (record.deviceId !== expected.deviceId) {
+    throw new ResponseSchemaError('pairingCompleteResponse: deviceId mismatch');
+  }
+  if (record.state !== 'paired') throw new ResponseSchemaError('pairingCompleteResponse: unexpected state');
+  const policyEpoch = requireUuidField(record.policyEpoch, 'pairingCompleteResponse.policyEpoch');
+  const androidPolicyKeyId = requireKeyIdField(
+    record.androidPolicyKeyId,
+    'pairingCompleteResponse.androidPolicyKeyId',
+  );
+  const completedAtServerMs = requireNonNegativeInt(
+    record.completedAtServerMs,
+    'pairingCompleteResponse.completedAtServerMs',
+  );
+  const serverTimeMs = requireNonNegativeInt(record.serverTimeMs, 'pairingCompleteResponse.serverTimeMs');
+  const serverTimeProof = parseServerTimeProof(record.serverTimeProof, {
+    deviceId: expected.deviceId,
+    requestId: expected.requestId,
+    serverTimeMs,
+  });
+  return {
+    deviceId: expected.deviceId,
+    state: 'paired',
+    policyEpoch,
+    androidPolicyKeyId,
+    completedAtServerMs,
+    serverTimeMs,
+    serverTimeProof,
   };
 }
 

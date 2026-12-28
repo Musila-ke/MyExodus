@@ -229,10 +229,10 @@ stale/delayed-expiry behavior."
 
 ## Open / honest limits
 
-- **Browser-side pairing flow is NOT built (#180).** Sync requires the `policy` store's
-  `enrollment` record; `writePolicyEnrollment` currently has zero production callers
-  (pairing page has no script), so a real browser cannot get past `not_paired` until
-  Step 8/11's browser half lands.
+- **Browser-side pairing flow was NOT built at this step (#180, closed by ADR #370,
+  `app/docs/browser-extension-pairing-flow.md`).** Sync requires the `policy` store's
+  `enrollment` record; the pairing flow now writes it inside its pin transaction, so a
+  real browser can reach `paired` (still no real-browser leg until Step 15).
 - **Alarm get-guard deviation:** the plan says "recreate the 15-minute alarm at every
   runtime startup"; `ensurePeriodicAlarm` only creates when the alarm is absent or its
   period differs (an existing correct-period alarm is left in place). If the browser

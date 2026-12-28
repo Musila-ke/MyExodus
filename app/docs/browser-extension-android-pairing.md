@@ -7,7 +7,8 @@ policy-signing key lifecycle, proof-of-possession public-key registration, QR sc
 eight-digit SAS calculation + comparison + explicit approval, the encrypted initial policy
 envelope, the enrolled-browser list with revoke and pending unpair decisions, and key-epoch
 recovery. It is unit-verified only — no physical X6532 leg yet (Step 15). The browser half of
-pairing (poll → SAS recompute → pin) is not built yet; Step 8 (ADR #366,
+pairing (poll → SAS recompute → pin) is built separately in ADR #370
+(`app/docs/browser-extension-pairing-flow.md`); Step 8 (ADR #366,
 `app/docs/browser-extension-policy-envelope.md`) adds the policy publisher and the browser
 envelope verification module on top of this step's snapshot and envelope builders.
 

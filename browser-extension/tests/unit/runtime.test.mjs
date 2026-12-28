@@ -172,6 +172,55 @@ test('handleRuntimeMessage maps GET_STATUS and SYNC_NOW outcomes', async () => {
   );
 });
 
+test('handleRuntimeMessage routes pairing messages to the pairing flow', async () => {
+  const api = makeApi();
+  const calls = [];
+  const pairing = {
+    snapshot: () => {
+      calls.push('snapshot');
+      return { phase: 'idle' };
+    },
+    start: async (label) => {
+      calls.push(`start:${label}`);
+      return { phase: 'awaiting_scan' };
+    },
+    poll: async () => {
+      calls.push('poll');
+      return { phase: 'approved' };
+    },
+    confirm: async () => {
+      calls.push('confirm');
+      return { phase: 'completed' };
+    },
+    cancel: async () => {
+      calls.push('cancel');
+      return { phase: 'cancelled' };
+    },
+  };
+  assert.equal(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_STATE' }), null);
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_STATE' }, { pairing }), {
+    phase: 'idle',
+  });
+  assert.deepEqual(
+    await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_START', browserLabel: 'Chrome on macOS' }, { pairing }),
+    { phase: 'awaiting_scan' },
+  );
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_POLL' }, { pairing }), {
+    phase: 'approved',
+  });
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_CONFIRM' }, { pairing }), {
+    phase: 'completed',
+  });
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_CANCEL' }, { pairing }), {
+    phase: 'cancelled',
+  });
+  assert.deepEqual(calls, ['snapshot', 'start:Chrome on macOS', 'poll', 'confirm', 'cancel']);
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_START' }), {
+    ok: false,
+    error: 'unknown_message',
+  });
+});
+
 test('parseBrowserVersion maps Chrome and Firefox user agents', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   try {
@@ -312,7 +361,14 @@ test('permission changes trigger a sync', async () => {
 test('runtime messages require the extension sender id and answer GET_STATUS', async () => {
   const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
   const stub = stubCoordinator();
-  runtime.registerRuntime(api, { coordinator: stub.coordinator, nowMs: () => 1_800_000_000_000 });
+  const pairing = {
+    snapshot: () => ({ phase: 'idle' }),
+    start: async () => ({ phase: 'awaiting_scan' }),
+    poll: async () => ({ phase: 'awaiting_scan' }),
+    confirm: async () => ({ phase: 'completed' }),
+    cancel: async () => ({ phase: 'cancelled' }),
+  };
+  runtime.registerRuntime(api, { coordinator: stub.coordinator, pairing, nowMs: () => 1_800_000_000_000 });
   const listener = api.__listeners.message[0];
 
   let returned;
@@ -335,6 +391,12 @@ test('runtime messages require the extension sender id and answer GET_STATUS', a
   assert.equal(returned, true);
   assert.deepEqual(syncResult, { ok: true });
   assert.equal(stub.calls.sync, 1);
+
+  const pairingState = await new Promise((resolve) => {
+    returned = listener({ type: 'MX_PAIRING_STATE' }, { id: 'ext-id-1' }, resolve);
+  });
+  assert.equal(returned, true);
+  assert.deepEqual(pairingState, { phase: 'idle' });
 
   let responded = false;
   const unknownReturn = listener({ type: 'NOT_A_MESSAGE' }, { id: 'ext-id-1' }, () => {

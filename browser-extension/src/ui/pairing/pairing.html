@@ -10,29 +10,69 @@
 </head>
 <body>
   <main class="page">
-    <section class="card pairing-card">
+    <section class="card pairing-card" id="pairing-card" data-phase="idle" aria-live="polite">
       <div class="logo-disc">
         <img src="logo/logo_mark.png" alt="" width="44" height="44">
       </div>
-      <h1 id="pairing-title">No pairing session is active</h1>
+      <h1 id="pairing-title">Pair this browser</h1>
       <p class="summary-detail" id="pairing-detail">
-        Pairing starts here, in the exact browser profile you want protected: this page will show a QR
-        code for your MyExodus Android app to scan directly from this computer. Both screens then show
-        the same eight-digit code, and you approve the browser on your phone. A pairing session expires
-        five minutes after it is created.
+        Pairing starts in the exact browser profile you want protected. This page shows a QR code for
+        your MyExodus Android app to scan directly from this computer screen.
       </p>
-      <ul class="plain-list">
-        <li>Scan the QR code directly from this computer screen, never from a screenshot or a forwarded image.</li>
-        <li>Compare the eight-digit code shown here with the one on your phone before approving.</li>
-        <li>The QR code never contains private keys or account tokens.</li>
-      </ul>
-      <p class="hint">
-        Pairing, the QR code and the eight-digit confirmation are not wired up yet in this build.
-      </p>
-      <div class="actions">
-        <a class="btn btn-secondary" href="options.html">Open settings</a>
+
+      <div class="phase" id="phase-idle">
+        <label class="field-label" for="browser-label">Name for this browser</label>
+        <input class="text-input" id="browser-label" type="text" maxlength="80" autocomplete="off" spellcheck="false">
+        <div class="actions">
+          <button class="btn btn-primary" id="start" type="button">Start pairing</button>
+        </div>
+        <p class="hint" id="idle-status" role="status"></p>
+        <ul class="plain-list">
+          <li>Scan the QR code directly from this computer screen, never from a screenshot or a forwarded image.</li>
+          <li>Compare the eight-digit code shown here with the one on your phone before confirming.</li>
+          <li>The QR code never contains private keys or account tokens.</li>
+          <li>A pairing session expires five minutes after it starts.</li>
+        </ul>
+      </div>
+
+      <div class="phase" id="phase-awaiting_scan" data-hidden="true">
+        <canvas id="qr" class="qr-canvas" width="560" height="560" role="img" aria-label="Pairing QR code"></canvas>
+        <p class="hint">On your phone, open MyExodus and scan this code directly from the screen.</p>
+        <div class="row"><span class="row-label">Signing key fingerprint</span><span class="row-value mono" id="fingerprint">—</span></div>
+        <div class="row"><span class="row-label">Expires in</span><span class="row-value" id="countdown-scan">—</span></div>
+        <div class="actions">
+          <button class="btn btn-secondary" id="cancel-scan" type="button">Cancel pairing</button>
+        </div>
+        <p class="hint" id="scan-status" role="status"></p>
+      </div>
+
+      <div class="phase" id="phase-approved" data-hidden="true">
+        <p class="summary-kicker">Eight-digit confirmation code</p>
+        <p class="sas-code" id="sas-code">—</p>
+        <p class="hint">It must match the code shown on your phone exactly. Confirm here only if both codes match.</p>
+        <div class="row"><span class="row-label">Expires in</span><span class="row-value" id="countdown-approved">—</span></div>
+        <div class="actions">
+          <button class="btn btn-primary" id="confirm" type="button">Confirm pairing</button>
+          <button class="btn btn-secondary" id="cancel-approved" type="button">Cancel</button>
+        </div>
+        <p class="hint" id="confirm-status" role="status"></p>
+      </div>
+
+      <div class="phase" id="phase-completed" data-hidden="true">
+        <p class="summary-detail" id="completed-detail"></p>
+        <div class="actions">
+          <a class="btn btn-primary" href="options.html">Open settings</a>
+        </div>
+      </div>
+
+      <div class="phase" id="phase-terminal" data-hidden="true">
+        <p class="summary-detail" id="terminal-detail"></p>
+        <div class="actions">
+          <button class="btn btn-primary" id="restart" type="button">Start again</button>
+        </div>
       </div>
     </section>
   </main>
+  <script src="pairing.js" defer></script>
 </body>
 </html>

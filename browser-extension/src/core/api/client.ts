@@ -1,7 +1,7 @@
 // The only module permitted to perform network requests (plan §8.1). Implements the
 // §4.10/§8.7 stateless-ticket flow: signed challenge, client-side ticket verification,
 // then the device-signature request over exact JCS bytes. No cookies, no redirects.
-import { utf8Encode, type Bytes } from '../crypto/encoding.ts';
+import { base64UrlToBytes, utf8Encode, type Bytes } from '../crypto/encoding.ts';
 import { canonicalize } from '../crypto/jcs.ts';
 import { parseStrictJson, StrictJsonError, type JsonValue } from '../crypto/json.ts';
 import {
@@ -29,13 +29,20 @@ import {
   parseAckResponse,
   parseChallengeResponse,
   parseErrorResponse,
+  parsePairingCompleteResponse,
+  parsePairingCreateResponse,
+  parsePairingPollResponse,
   parseSyncResponse,
   ResponseSchemaError,
   type AckResponse,
   type ChallengeResponse,
+  type PairingCompleteResponse,
+  type PairingCreateResponse,
+  type PairingPollResponse,
   type ServerTimeProof,
   type SyncResponse,
 } from './schemas.ts';
+import type { BrowserFamily } from '../config.ts';
 import type { Enforcement, HostAccess } from '../status/dimensions.ts';
 
 export const DEFAULT_API_TIMEOUT_MS = 10_000;
@@ -530,6 +537,183 @@ export async function sendAckRequest(input: AckRequestInput): Promise<AckRespons
   } catch (error) {
     if (error instanceof ResponseSchemaError) {
       throw new BrowserApiError('INVALID_RESPONSE', { status: signed.status });
+    }
+    throw error;
+  }
+}
+
+// Exact pairing-session create body field set (backend CREATE_KEYS).
+export type PairingCreateRequestBody = {
+  protocolVersion: string;
+  browserFamily: BrowserFamily;
+  browserVersion: string;
+  browserLabel: string;
+  browserEcdhPublicKey: string;
+  browserSigningPublicKey: string;
+};
+
+// Exact pairing-session complete body field set (backend COMPLETE_KEYS).
+export type PairingCompleteRequestBody = {
+  requestId: string;
+  sasConfirmed: boolean;
+  deviceProof: string;
+};
+
+const PAIRING_SESSION_ID_RE = /^[A-Za-z0-9_-]{32}$/;
+
+function requirePairingSessionId(sessionId: string): string {
+  if (!PAIRING_SESSION_ID_RE.test(sessionId)) throw new BrowserApiError('INVALID_REQUEST');
+  return sessionId;
+}
+
+function requirePairingCapability(pairingCapability: string): string {
+  let bytes: Bytes;
+  try {
+    bytes = base64UrlToBytes(pairingCapability);
+  } catch {
+    throw new BrowserApiError('INVALID_REQUEST');
+  }
+  if (bytes.length !== 32) throw new BrowserApiError('INVALID_REQUEST');
+  return pairingCapability;
+}
+
+export interface CreatePairingSessionInput {
+  apiBaseUrl: string;
+  body: PairingCreateRequestBody;
+  requestId?: string;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export interface CreatePairingSessionResult {
+  requestId: string;
+  response: PairingCreateResponse;
+}
+
+export async function createPairingSession(
+  input: CreatePairingSessionInput,
+): Promise<CreatePairingSessionResult> {
+  const baseUrl = normalizeBaseUrl(input.apiBaseUrl);
+  const fetchImpl = input.fetchImpl ?? defaultFetch;
+  const timeoutMs = input.timeoutMs ?? DEFAULT_API_TIMEOUT_MS;
+  const requestId = input.requestId ?? createRequestId();
+  if (!UUID_RE.test(requestId)) throw new BrowserApiError('INVALID_REQUEST');
+  const bodyBytes = utf8Encode(canonicalize(input.body));
+  const result = await fetchJson(fetchImpl, `${baseUrl}/api/v1/browser/pairing-sessions`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-mx-request-id': requestId,
+    },
+    body: bodyBytes,
+    timeoutMs,
+  });
+  try {
+    const response = parsePairingCreateResponse(result.json, { requestId });
+    return { requestId, response };
+  } catch (error) {
+    if (error instanceof ResponseSchemaError) {
+      throw new BrowserApiError('INVALID_RESPONSE', { status: result.status });
+    }
+    throw error;
+  }
+}
+
+export interface PollPairingSessionInput {
+  apiBaseUrl: string;
+  sessionId: string;
+  pairingCapability: string;
+  deviceId: string;
+  requestId?: string;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export interface PollPairingSessionResult {
+  requestId: string;
+  response: PairingPollResponse;
+}
+
+export async function pollPairingSession(
+  input: PollPairingSessionInput,
+): Promise<PollPairingSessionResult> {
+  const baseUrl = normalizeBaseUrl(input.apiBaseUrl);
+  const fetchImpl = input.fetchImpl ?? defaultFetch;
+  const timeoutMs = input.timeoutMs ?? DEFAULT_API_TIMEOUT_MS;
+  const requestId = input.requestId ?? createRequestId();
+  if (!UUID_RE.test(requestId)) throw new BrowserApiError('INVALID_REQUEST');
+  if (!UUID_RE.test(input.deviceId)) throw new BrowserApiError('INVALID_REQUEST');
+  const sessionId = requirePairingSessionId(input.sessionId);
+  const capability = requirePairingCapability(input.pairingCapability);
+  const result = await fetchJson(fetchImpl, `${baseUrl}/api/v1/browser/pairing-sessions/${sessionId}`, {
+    method: 'GET',
+    headers: {
+      'x-mx-pairing-capability': capability,
+      'x-mx-request-id': requestId,
+    },
+    timeoutMs,
+  });
+  try {
+    const response = parsePairingPollResponse(result.json, {
+      sessionId,
+      deviceId: input.deviceId,
+      requestId,
+    });
+    return { requestId, response };
+  } catch (error) {
+    if (error instanceof ResponseSchemaError) {
+      throw new BrowserApiError('INVALID_RESPONSE', { status: result.status });
+    }
+    throw error;
+  }
+}
+
+export interface CompletePairingSessionInput {
+  apiBaseUrl: string;
+  sessionId: string;
+  pairingCapability: string;
+  deviceId: string;
+  requestId: string;
+  body: PairingCompleteRequestBody;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export async function completePairingSession(
+  input: CompletePairingSessionInput,
+): Promise<PairingCompleteResponse> {
+  const baseUrl = normalizeBaseUrl(input.apiBaseUrl);
+  const fetchImpl = input.fetchImpl ?? defaultFetch;
+  const timeoutMs = input.timeoutMs ?? DEFAULT_API_TIMEOUT_MS;
+  const sessionId = requirePairingSessionId(input.sessionId);
+  const capability = requirePairingCapability(input.pairingCapability);
+  if (!UUID_RE.test(input.requestId) || input.body.requestId !== input.requestId) {
+    throw new BrowserApiError('INVALID_REQUEST');
+  }
+  if (!UUID_RE.test(input.deviceId)) throw new BrowserApiError('INVALID_REQUEST');
+  const bodyBytes = utf8Encode(canonicalize(input.body));
+  const result = await fetchJson(
+    fetchImpl,
+    `${baseUrl}/api/v1/browser/pairing-sessions/${sessionId}/complete`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-mx-pairing-capability': capability,
+        'x-mx-request-id': input.requestId,
+      },
+      body: bodyBytes,
+      timeoutMs,
+    },
+  );
+  try {
+    return parsePairingCompleteResponse(result.json, {
+      deviceId: input.deviceId,
+      requestId: input.requestId,
+    });
+  } catch (error) {
+    if (error instanceof ResponseSchemaError) {
+      throw new BrowserApiError('INVALID_RESPONSE', { status: result.status });
     }
     throw error;
   }
