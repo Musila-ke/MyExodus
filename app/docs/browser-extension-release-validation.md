@@ -57,6 +57,15 @@ deterministic zips (same inputs → byte-identical):
 | `functions` `npm run test:browser-extension-step6` (Firestore emulator) | 6/6 |
 | Android `Browser*` unit tests | 73/73 (re-run 2026-12-29 after ADR #377: `PolicySnapshot` `youtubeRestricted`, digest, publisher test; includes the `Browser*` package) |
 
+**Step 15e wrap security gate (2026-12-29)** — ledger: `security-scans-2026-12-29.md`.
+Opengrep 7 rules / 671 files / 0 findings; Gitleaks history 339 commits / 26.85 MB and tracked
+HEAD export 22.31 MB 0 leaks (allowlist adds `browser-extension/build/` e2e profile and the
+generated `crypto_vectors.json` fixture); Trivy functions + extension lockfiles 0, app lockfile
+47 HIGH/CRITICAL (43H/4C, same tooling-classpath attribution; accepted guava CVE-2026-102554 on
+runtime 33.3.1-android stands); Cloudflare security-audit guidance pass 0 confirmed findings;
+Android lint `:app:lintDebug` alone — BUILD SUCCESSFUL 10m 45s, report "No issues found."
+(0 errors / 0 warnings / 0 hints, baseline restored).
+
 ## 3. Packed-browser validation (§12.4, D7) — all five browsers pass on the pre-SafeSearch 1.0.0 zips
 
 *The legs below ran on the Step 15c 1.0.0 zips (`01bf9f34…` / `6923427d…`). The final 1.0.0 zips were
