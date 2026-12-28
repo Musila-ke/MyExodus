@@ -34,11 +34,19 @@ import {
 } from './schemas.ts';
 
 export const DEFAULT_API_TIMEOUT_MS = 10_000;
+export const DATASET_MANIFEST_TIMEOUT_MS = 10_000;
+export const DATASET_DOWNLOAD_TIMEOUT_MS = 60_000;
+export const DATASET_MANIFEST_PATH = '/api/v1/browser/datasets/current/manifest';
 
 export interface FetchResponseLike {
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
+}
+
+export interface FetchStreamResponseLike extends FetchResponseLike {
+  body: ReadableStream<Uint8Array> | null;
+  arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 export interface FetchRequestInitLike {
@@ -51,8 +59,10 @@ export interface FetchRequestInitLike {
 }
 
 export type FetchLike = (url: string, init: FetchRequestInitLike) => Promise<FetchResponseLike>;
+export type FetchStreamLike = (url: string, init: FetchRequestInitLike) => Promise<FetchStreamResponseLike>;
 
 const defaultFetch: FetchLike = (url, init) => fetch(url, init);
+const defaultStreamFetch: FetchStreamLike = (url, init) => fetch(url, init);
 
 interface JsonHttpResult {
   status: number;
@@ -65,6 +75,35 @@ function parseRetryAfter(header: string | null): number | null {
   if (!/^[0-9]{1,6}$/.test(text)) return null;
   const value = Number(text);
   return value > 0 ? value : null;
+}
+
+function parseJsonResponse(
+  status: number,
+  contentType: string | null,
+  text: string,
+  retryAfterHeader: string | null,
+): { json: JsonValue; retryAfterSeconds: number | null } {
+  const mediaType = (contentType ?? '').split(';')[0].trim().toLowerCase();
+  if (mediaType !== 'application/json') throw new BrowserApiError('INVALID_RESPONSE', { status });
+  let json: JsonValue;
+  try {
+    json = parseStrictJson(text);
+  } catch (error) {
+    if (error instanceof StrictJsonError) throw new BrowserApiError('INVALID_RESPONSE', { status });
+    throw error;
+  }
+  const retryAfterSeconds = parseRetryAfter(retryAfterHeader);
+  if (status < 200 || status >= 300) {
+    let apiError: BrowserApiError;
+    try {
+      apiError = parseErrorResponse(json, status, retryAfterSeconds);
+    } catch (error) {
+      if (error instanceof ResponseSchemaError) throw new BrowserApiError('INVALID_RESPONSE', { status });
+      throw error;
+    }
+    throw apiError;
+  }
+  return { json, retryAfterSeconds };
 }
 
 async function fetchJson(
@@ -97,27 +136,146 @@ async function fetchJson(
   } finally {
     clearTimeout(timer);
   }
-  const mediaType = (contentType ?? '').split(';')[0].trim().toLowerCase();
-  if (mediaType !== 'application/json') throw new BrowserApiError('INVALID_RESPONSE', { status });
-  let json: JsonValue;
-  try {
-    json = parseStrictJson(text);
-  } catch (error) {
-    if (error instanceof StrictJsonError) throw new BrowserApiError('INVALID_RESPONSE', { status });
-    throw error;
-  }
-  const retryAfterSeconds = parseRetryAfter(retryAfterHeader);
-  if (status < 200 || status >= 300) {
-    let apiError: BrowserApiError;
-    try {
-      apiError = parseErrorResponse(json, status, retryAfterSeconds);
-    } catch (error) {
-      if (error instanceof ResponseSchemaError) throw new BrowserApiError('INVALID_RESPONSE', { status });
-      throw error;
-    }
-    throw apiError;
-  }
+  const { json, retryAfterSeconds } = parseJsonResponse(status, contentType, text, retryAfterHeader);
   return { status, json, retryAfterSeconds };
+}
+
+export interface DatasetManifestFetchInput {
+  datasetBaseUrl: string;
+  etag?: string | null;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export type DatasetManifestFetchResult =
+  | { status: 'ok'; manifestText: string }
+  | { status: 'not_modified' };
+
+// Public current-manifest endpoint (plan §8.8): 200 carries the JCS manifest text; 304 means
+// the caller's If-None-Match still matches.
+export async function fetchDatasetCurrentManifest(
+  input: DatasetManifestFetchInput,
+): Promise<DatasetManifestFetchResult> {
+  const baseUrl = normalizeBaseUrl(input.datasetBaseUrl);
+  const fetchImpl = input.fetchImpl ?? defaultFetch;
+  const timeoutMs = input.timeoutMs ?? DATASET_MANIFEST_TIMEOUT_MS;
+  const headers: Record<string, string> = {};
+  if (input.etag !== undefined && input.etag !== null) headers['if-none-match'] = input.etag;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let status: number;
+  let contentType: string | null;
+  let retryAfterHeader: string | null;
+  let text: string;
+  try {
+    const response = await fetchImpl(`${baseUrl}${DATASET_MANIFEST_PATH}`, {
+      method: 'GET',
+      headers,
+      credentials: 'omit',
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    status = response.status;
+    contentType = response.headers.get('content-type');
+    retryAfterHeader = response.headers.get('retry-after');
+    text = await response.text();
+  } catch {
+    if (controller.signal.aborted) throw new BrowserApiError('TIMEOUT', { retryable: true });
+    throw new BrowserApiError('NETWORK_FAILURE', { retryable: true });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (status === 304) {
+    if (input.etag === undefined || input.etag === null) throw new BrowserApiError('INVALID_RESPONSE', { status });
+    return { status: 'not_modified' };
+  }
+  parseJsonResponse(status, contentType, text, retryAfterHeader);
+  return { status: 'ok', manifestText: text };
+}
+
+export interface DatasetPackFetchInput {
+  datasetBaseUrl: string;
+  packPath: string;
+  maxBytes: number;
+  fetchImpl?: FetchStreamLike;
+  timeoutMs?: number;
+}
+
+export type DatasetPackFetchResult = { status: 'ok'; bytes: Bytes } | { status: 'too_large' };
+
+// Bounded streaming pack download (plan §4.12): never buffers past `maxBytes`.
+export async function fetchDatasetPack(input: DatasetPackFetchInput): Promise<DatasetPackFetchResult> {
+  const baseUrl = normalizeBaseUrl(input.datasetBaseUrl);
+  const path = input.packPath;
+  if (
+    !path.startsWith('/api/v1/browser/datasets/') ||
+    path.includes('?') ||
+    path.includes('#') ||
+    path.includes('..') ||
+    !Number.isSafeInteger(input.maxBytes) ||
+    input.maxBytes <= 0
+  ) {
+    throw new BrowserApiError('INVALID_REQUEST');
+  }
+  const fetchImpl = input.fetchImpl ?? defaultStreamFetch;
+  const timeoutMs = input.timeoutMs ?? DATASET_DOWNLOAD_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`${baseUrl}${path}`, {
+      method: 'GET',
+      headers: {},
+      credentials: 'omit',
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    const status = response.status;
+    if (status < 200 || status >= 300) {
+      const text = await response.text();
+      parseJsonResponse(status, response.headers.get('content-type'), text, response.headers.get('retry-after'));
+      throw new BrowserApiError('INVALID_RESPONSE', { status });
+    }
+    const mediaType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    if (mediaType !== 'application/gzip') throw new BrowserApiError('INVALID_RESPONSE', { status });
+    const contentLength = (response.headers.get('content-length') ?? '').trim();
+    if (/^[0-9]{1,15}$/.test(contentLength) && Number(contentLength) > input.maxBytes) {
+      if (response.body !== null) await response.body.cancel();
+      return { status: 'too_large' };
+    }
+    if (response.body === null) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length > input.maxBytes) return { status: 'too_large' };
+      return { status: 'ok', bytes };
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value === undefined) continue;
+      total += value.length;
+      if (total > input.maxBytes) {
+        await reader.cancel();
+        return { status: 'too_large' };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return { status: 'ok', bytes };
+  } catch (error) {
+    if (error instanceof BrowserApiError) throw error;
+    if (controller.signal.aborted) throw new BrowserApiError('TIMEOUT', { retryable: true });
+    throw new BrowserApiError('NETWORK_FAILURE', { retryable: true });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface DeviceSigner {

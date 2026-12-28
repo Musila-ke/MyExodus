@@ -4,6 +4,7 @@ export const META_KEYS = Object.freeze({
   status: 'status',
   hostAccessObserved: 'hostAccessObserved',
   activeRuleState: 'activeRuleState',
+  activeDataset: 'activeDataset',
 });
 
 export interface MetaRecord<T> {
