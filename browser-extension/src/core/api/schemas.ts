@@ -122,6 +122,135 @@ export function parseChallengeResponse(
   return { ticket: record.ticket, expiresAtServerMs, serverTimeMs, serverTimeProof };
 }
 
+export interface SyncResponse {
+  deviceId: string;
+  policyEnvelope: JsonValue | null;
+  datasetManifest: JsonValue | null;
+  presence: 'accepted';
+  policyFreshness: 'current';
+  lastSuccessfulSyncAtServerMs: number;
+  uninstallSignalUrl: string | null;
+  uninstallSignalExpiresAtServerMs: number | null;
+  serverTimeMs: number;
+  serverTimeProof: ServerTimeProof;
+  correlationId: string;
+}
+
+export interface SyncResponseExpectation {
+  deviceId: string;
+  requestId: string;
+}
+
+const SYNC_RESPONSE_KEYS = [
+  'deviceId', 'policyEnvelope', 'datasetManifest', 'presence', 'policyFreshness',
+  'lastSuccessfulSyncAtServerMs', 'uninstallSignalUrl', 'uninstallSignalExpiresAtServerMs',
+  'serverTimeMs', 'serverTimeProof', 'correlationId',
+] as const;
+
+function requireNullableObject(value: JsonValue, what: string): JsonValue | null {
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new ResponseSchemaError(`${what}: expected object or null`);
+  }
+  return value;
+}
+
+export function parseSyncResponse(value: JsonValue, expected: SyncResponseExpectation): SyncResponse {
+  const record = exactObject(value, SYNC_RESPONSE_KEYS, 'syncResponse');
+  if (record.deviceId !== expected.deviceId) throw new ResponseSchemaError('syncResponse: deviceId mismatch');
+  const policyEnvelope = requireNullableObject(record.policyEnvelope, 'syncResponse.policyEnvelope');
+  const datasetManifest = requireNullableObject(record.datasetManifest, 'syncResponse.datasetManifest');
+  if (record.presence !== 'accepted') throw new ResponseSchemaError('syncResponse: unexpected presence');
+  if (record.policyFreshness !== 'current') throw new ResponseSchemaError('syncResponse: unexpected policyFreshness');
+  const lastSuccessfulSyncAtServerMs = requireNonNegativeInt(
+    record.lastSuccessfulSyncAtServerMs,
+    'syncResponse.lastSuccessfulSyncAtServerMs',
+  );
+  if (
+    (record.uninstallSignalUrl !== null && typeof record.uninstallSignalUrl !== 'string') ||
+    (record.uninstallSignalExpiresAtServerMs !== null &&
+      (typeof record.uninstallSignalExpiresAtServerMs !== 'number' ||
+        !Number.isSafeInteger(record.uninstallSignalExpiresAtServerMs) ||
+        record.uninstallSignalExpiresAtServerMs < 0)) ||
+    (record.uninstallSignalUrl === null) !== (record.uninstallSignalExpiresAtServerMs === null)
+  ) {
+    throw new ResponseSchemaError('syncResponse: invalid uninstall signal fields');
+  }
+  const serverTimeMs = requireNonNegativeInt(record.serverTimeMs, 'syncResponse.serverTimeMs');
+  const serverTimeProof = parseServerTimeProof(record.serverTimeProof, {
+    deviceId: expected.deviceId,
+    requestId: expected.requestId,
+    serverTimeMs,
+  });
+  if (typeof record.correlationId !== 'string' || !UUID_RE.test(record.correlationId)) {
+    throw new ResponseSchemaError('syncResponse: invalid correlationId');
+  }
+  return {
+    deviceId: expected.deviceId,
+    policyEnvelope,
+    datasetManifest,
+    presence: 'accepted',
+    policyFreshness: 'current',
+    lastSuccessfulSyncAtServerMs,
+    uninstallSignalUrl: record.uninstallSignalUrl as string | null,
+    uninstallSignalExpiresAtServerMs: record.uninstallSignalExpiresAtServerMs as number | null,
+    serverTimeMs,
+    serverTimeProof,
+    correlationId: record.correlationId,
+  };
+}
+
+export interface AckResponse {
+  deviceId: string;
+  activationId: string;
+  policyEpoch: string;
+  policyRevision: string;
+  datasetVersion: string;
+  acknowledged: true;
+}
+
+export interface AckResponseExpectation {
+  deviceId: string;
+  activationId: string;
+  policyEpoch: string;
+  policyRevision: string;
+  datasetVersion: string;
+}
+
+const ACK_RESPONSE_KEYS = [
+  'deviceId', 'activationId', 'policyEpoch', 'policyRevision', 'datasetVersion', 'acknowledged',
+] as const;
+
+export function parseAckResponse(value: JsonValue, expected: AckResponseExpectation): AckResponse {
+  const record = exactObject(value, ACK_RESPONSE_KEYS, 'ackResponse');
+  if (record.acknowledged !== true) throw new ResponseSchemaError('ackResponse: not acknowledged');
+  if (record.deviceId !== expected.deviceId) throw new ResponseSchemaError('ackResponse: deviceId mismatch');
+  if (record.activationId !== expected.activationId) throw new ResponseSchemaError('ackResponse: activationId mismatch');
+  if (record.policyEpoch !== expected.policyEpoch) throw new ResponseSchemaError('ackResponse: policyEpoch mismatch');
+  if (record.policyRevision !== expected.policyRevision) {
+    throw new ResponseSchemaError('ackResponse: policyRevision mismatch');
+  }
+  if (record.datasetVersion !== expected.datasetVersion) {
+    throw new ResponseSchemaError('ackResponse: datasetVersion mismatch');
+  }
+  if (
+    typeof record.policyRevision !== 'string' || !/^[0-9]{1,20}$/.test(record.policyRevision) ||
+    typeof record.datasetVersion !== 'string' || !/^[0-9]{1,20}$/.test(record.datasetVersion) ||
+    typeof record.policyEpoch !== 'string' || !UUID_RE.test(record.policyEpoch) ||
+    typeof record.activationId !== 'string' || !UUID_RE.test(record.activationId)
+  ) {
+    throw new ResponseSchemaError('ackResponse: invalid field');
+  }
+  return {
+    deviceId: expected.deviceId,
+    activationId: expected.activationId,
+    policyEpoch: expected.policyEpoch,
+    policyRevision: expected.policyRevision,
+    datasetVersion: expected.datasetVersion,
+    acknowledged: true,
+  };
+}
+
 export function parseErrorResponse(
   value: JsonValue,
   status: number,

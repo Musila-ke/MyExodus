@@ -14,6 +14,7 @@ export interface PublicConfig {
   datasetBaseUrl: string;
   canaryBaseUrl: string;
   datasetManifestKey: PinnedKey;
+  controlKey: PinnedKey;
 }
 
 declare const __MX_PUBLIC_CONFIG__: PublicConfig;

@@ -2,7 +2,7 @@
 // recovery. This is the ONLY module allowed to call declarativeNetRequest.updateDynamicRules.
 import type { BrowserFamily } from '../config.ts';
 import { getBrowserApi, type BrowserApiLike } from '../browser.ts';
-import { SHA256_HEX_RE } from '../crypto/schema.ts';
+import { SHA256_HEX_RE, UUID_RE } from '../crypto/schema.ts';
 import { V1_STORES } from '../persistence/migrations.ts';
 import {
   META_KEYS,
@@ -97,6 +97,7 @@ export interface ActivationAcknowledgementDescriptor {
 export interface ActivationRequest {
   report: CompileDnrReport;
   datasetVersion: string;
+  activationId?: string;
   acknowledgement?: ActivationAcknowledgementDescriptor | null;
   statusUpdate?: Partial<StoredStatus> | null;
   commitExtra?: ((tx: IDBTransaction) => void) | null;
@@ -104,6 +105,9 @@ export interface ActivationRequest {
 
 export interface ActivateOptions {
   resolveLatest?: () => Promise<ActivationRequest | null>;
+  // Drift repair (Step 11): compute the delta against the observed DNR rules instead of the
+  // stored snapshot, so a readback mismatch is rewritten by a normal journaled activation.
+  forceReinstall?: boolean;
 }
 
 export type ActivationAckOutcome = 'acknowledged' | 'pending' | 'not_required';
@@ -347,7 +351,7 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
 
   function requestsDiffer(a: ActivationRequest, b: ActivationRequest): boolean {
     if (a === b) return false;
-    if (a.datasetVersion !== b.datasetVersion) return true;
+    if (a.datasetVersion !== b.datasetVersion || a.activationId !== b.activationId) return true;
     const left = a.report;
     const right = b.report;
     if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return true;
@@ -462,6 +466,24 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
         categoryToggles: null,
       }),
     };
+  }
+
+  async function loadObservedPreviousState(db: IDBDatabase): Promise<PreviousState> {
+    let observed: DnrRule[];
+    try {
+      observed = normalizeOwnedRules(await deps.dnr.getDynamicRules());
+    } catch {
+      return { status: 'unverifiable' };
+    }
+    if (observed.length === 0) return { status: 'ok', snapshot: null, side: null };
+    let snapshot: RuleSnapshot;
+    try {
+      snapshot = await snapshotFromObserved(deps.family, observed);
+    } catch {
+      return { status: 'unverifiable' };
+    }
+    const activeState = await readActiveState(db);
+    return { status: 'ok', snapshot, side: previousSideFromActive(snapshot, activeState) };
   }
 
   async function restoreSnapshot(previous: RuleSnapshot | null): Promise<boolean> {
@@ -747,8 +769,14 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
       : { journal: 'rollback_required', acknowledgement: 'none' };
   }
 
-  async function runActivation(db: IDBDatabase, request: ActivationRequest): Promise<ActivationResult> {
+  async function runActivation(
+    db: IDBDatabase,
+    request: ActivationRequest,
+    forceReinstall = false,
+  ): Promise<ActivationResult> {
     if (!isActivatableRequest(request)) return { status: 'rejected', code: 'target_mismatch' };
+    const activationId = request.activationId ?? crypto.randomUUID();
+    if (!UUID_RE.test(activationId)) return { status: 'rejected', code: 'target_mismatch' };
     const report = request.report;
     const capacity = runtimeQuotaRejection(report);
     if (capacity !== null) return { status: 'rejected', code: capacity };
@@ -756,6 +784,7 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
     const activeState = await readActiveState(db);
     const activeSnapshot = await readActiveSnapshotSafe(db);
     if (
+      !forceReinstall &&
       activeState !== null &&
       activeSnapshot.status === 'ok' &&
       activeState.family === deps.family &&
@@ -789,7 +818,7 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
     const ackState = validateAckDescriptor(request.acknowledgement);
     if (ackState === 'invalid') return { status: 'rejected', code: 'target_mismatch' };
 
-    const previousState = await loadPreviousState(db);
+    const previousState = forceReinstall ? await loadObservedPreviousState(db) : await loadPreviousState(db);
     if (previousState.status === 'unverifiable') return { status: 'blocked', reason: 'unverifiable' };
     const previousSnapshot = previousState.snapshot;
     const delta = computeSnapshotDelta(previousSnapshot, targetSnapshot);
@@ -805,7 +834,7 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
     let record: ActivationJournalRecord = {
       id: ACTIVATION_JOURNAL_ID,
       schemaVersion: ACTIVATION_JOURNAL_SCHEMA_VERSION,
-      activationId: crypto.randomUUID(),
+      activationId,
       phase: 'prepared',
       createdAtMs: Date.now(),
       previous: previousState.side,
@@ -1090,7 +1119,8 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
           }
           if (latest !== null && requestsDiffer(latest, request)) effective = latest;
         }
-        return runActivation(db, effective);
+        const forceReinstall = options !== undefined && options !== null && options.forceReinstall === true;
+        return runActivation(db, effective, forceReinstall);
       }),
     recoverOnStartup: () =>
       serialize(async () => {

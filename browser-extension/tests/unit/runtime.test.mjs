@@ -1,0 +1,345 @@
+// Step 11 unit coverage (plan §4.5, §4.6, §4.7, §8.11): background runtime registration —
+// synchronous listener wiring, periodic alarm management, alarm routing, permission and
+// message handling, status building and version parsing, exercised with a coordinator stub.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { IDBFactory } from 'fake-indexeddb';
+
+globalThis.__MX_PUBLIC_CONFIG__ = {
+  browserFamily: 'chromium',
+  apiBaseUrl: 'https://myexodus-53804.web.app',
+  datasetBaseUrl: 'https://dataset.example.test',
+  canaryBaseUrl: 'https://myexodus-53804.web.app',
+  datasetManifestKey: { keyId: 'test-dataset-key-1', spkiBase64: 'AA' },
+  controlKey: { keyId: 'control-key-1', spkiBase64: 'AA' },
+};
+
+const runtime = await import('../../src/core/runtime.ts');
+
+const SYNCED = {
+  status: 'synced',
+  code: null,
+  policy: 'none',
+  policyCode: null,
+  dataset: 'none',
+  datasetCode: null,
+  reconcile: 'none',
+  reconcileCode: null,
+};
+
+function makeApi(options = {}) {
+  const listeners = { installed: [], startup: [], message: [], alarm: [], permAdded: [], permRemoved: [] };
+  const alarms = new Map();
+  for (const [name, period] of options.initialAlarms ?? []) {
+    alarms.set(name, { name, periodInMinutes: period });
+  }
+  const created = [];
+  const cleared = [];
+  const api = {
+    runtime: {
+      id: 'ext-id-1',
+      getURL: (path) => `chrome-extension://ext-id-1/${path}`,
+      getManifest: () => ({ version: options.version ?? '0.1.0', host_permissions: ['<all_urls>'] }),
+      onInstalled: { addListener: (fn) => listeners.installed.push(fn) },
+      onStartup: { addListener: (fn) => listeners.startup.push(fn) },
+      onMessage: { addListener: (fn) => listeners.message.push(fn) },
+      openOptionsPage: async () => undefined,
+      sendMessage: async () => undefined,
+    },
+    permissions: {
+      contains: async () => options.contains ?? true,
+      request: async () => true,
+      getAll: async () => ({ origins: ['<all_urls>'] }),
+      onAdded: { addListener: (fn) => listeners.permAdded.push(fn) },
+      onRemoved: { addListener: (fn) => listeners.permRemoved.push(fn) },
+    },
+    alarms: {
+      create: (name, info) => {
+        created.push({ name, ...info });
+        alarms.set(name, { name, periodInMinutes: info.periodInMinutes, delayInMinutes: info.delayInMinutes });
+      },
+      get: (name) => alarms.get(name),
+      clear: (name) => {
+        cleared.push(name);
+        alarms.delete(name);
+        return true;
+      },
+      onAlarm: { addListener: (fn) => listeners.alarm.push(fn) },
+    },
+    __listeners: listeners,
+    __alarms: alarms,
+    __created: created,
+    __cleared: cleared,
+  };
+  return api;
+}
+
+function stubCoordinator(overrides = {}) {
+  const calls = { sync: 0, startup: 0, cheapCheck: 0, fullReadback: 0, acknowledgeActivation: 0 };
+  const coordinator = {
+    async sync() {
+      calls.sync += 1;
+      return overrides.syncOutcome ?? SYNCED;
+    },
+    async startup() {
+      calls.startup += 1;
+      return overrides.startupOutcome ?? { recovery: null, sync: await coordinator.sync() };
+    },
+    async cheapCheck() {
+      calls.cheapCheck += 1;
+      return overrides.cheapCheckOutcome ?? { status: 'ok', ruleCount: 0 };
+    },
+    async fullReadback() {
+      calls.fullReadback += 1;
+      return overrides.fullReadbackOutcome ?? { status: 'verified', digestHex: 'a'.repeat(64), ruleCount: 0 };
+    },
+    async acknowledgeActivation() {
+      calls.acknowledgeActivation += 1;
+      return true;
+    },
+  };
+  return { coordinator, calls };
+}
+
+async function flushUntil(predicate, tries = 200) {
+  for (let index = 0; index < tries; index += 1) {
+    if (predicate()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.fail('condition was not reached');
+}
+
+test('buildStatus composes a fresh profile with live host access', async () => {
+  globalThis.indexedDB = new IDBFactory();
+  const api = makeApi({ contains: true });
+  const snapshot = await runtime.buildStatus(api, () => 1_800_000_000_000);
+  assert.equal(snapshot.extensionVersion, '0.1.0');
+  assert.equal(snapshot.browserFamily, 'chromium');
+  assert.equal(snapshot.dimensions.hostAccess, 'all_sites');
+  assert.equal(snapshot.dimensions.blockPage, 'redirect_available');
+  assert.equal(snapshot.dimensions.deviceAuthorization, 'unpaired');
+  assert.equal(snapshot.summary, 'not_protecting');
+  assert.equal(snapshot.policyRevision, null);
+  assert.equal(snapshot.presence, 'unknown');
+
+  const restricted = await runtime.buildStatus(makeApi({ contains: false }), () => 1_800_000_000_000);
+  assert.equal(restricted.dimensions.hostAccess, 'missing');
+  assert.equal(restricted.dimensions.blockPage, 'unavailable');
+  assert.equal(restricted.summary, 'not_protecting');
+});
+
+test('handleRuntimeMessage maps GET_STATUS and SYNC_NOW outcomes', async () => {
+  globalThis.indexedDB = new IDBFactory();
+  const api = makeApi();
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'UNKNOWN' }), {
+    ok: false,
+    error: 'unknown_message',
+  });
+  const snapshot = await runtime.handleRuntimeMessage(api, { type: 'MX_GET_STATUS' }, { nowMs: () => 1_800_000_000_000 });
+  assert.equal(snapshot.extensionVersion, '0.1.0');
+
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_SYNC_NOW' }), {
+    ok: false,
+    reason: 'not_available',
+  });
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_SYNC_NOW' }, { coordinator: null }), {
+    ok: false,
+    reason: 'not_available',
+  });
+
+  const okStub = stubCoordinator();
+  assert.deepEqual(
+    await runtime.handleRuntimeMessage(api, { type: 'MX_SYNC_NOW' }, { coordinator: okStub.coordinator }),
+    { ok: true },
+  );
+  assert.equal(okStub.calls.sync, 1);
+
+  const refusedStub = stubCoordinator({ syncOutcome: { ...SYNCED, status: 'retryable_failure', code: 'SERVICE_UNAVAILABLE' } });
+  assert.deepEqual(
+    await runtime.handleRuntimeMessage(api, { type: 'MX_SYNC_NOW' }, { coordinator: refusedStub.coordinator }),
+    { ok: false, reason: 'retryable_failure' },
+  );
+
+  const throwing = {
+    ...stubCoordinator().coordinator,
+    async sync() {
+      throw new Error('boom');
+    },
+  };
+  assert.deepEqual(
+    await runtime.handleRuntimeMessage(api, { type: 'MX_SYNC_NOW' }, { coordinator: throwing }),
+    { ok: false, reason: 'permanent_failure' },
+  );
+});
+
+test('parseBrowserVersion maps Chrome and Firefox user agents', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { userAgent: 'Mozilla/5.0 Chrome/150.0.7871.125 Safari/537.36' },
+      configurable: true,
+    });
+    assert.equal(runtime.parseBrowserVersion(), 'chrome-150.0.7871.125');
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { userAgent: 'Mozilla/5.0 Firefox/162.0' },
+      configurable: true,
+    });
+    assert.equal(runtime.parseBrowserVersion(), 'firefox-162.0');
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'curl/8.7.1' }, configurable: true });
+    assert.equal(runtime.parseBrowserVersion(), 'unknown');
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+  }
+});
+
+test('registerRuntime registers all listeners synchronously and creates the periodic alarms', async () => {
+  const api = makeApi();
+  const stub = stubCoordinator();
+  runtime.registerRuntime(api, { coordinator: stub.coordinator });
+  assert.equal(api.__listeners.installed.length, 1);
+  assert.equal(api.__listeners.startup.length, 1);
+  assert.equal(api.__listeners.message.length, 1);
+  assert.equal(api.__listeners.alarm.length, 1);
+  assert.equal(api.__listeners.permAdded.length, 1);
+  assert.equal(api.__listeners.permRemoved.length, 1);
+  await flushUntil(() => api.__created.length >= 2);
+  const created = api.__created
+    .map((alarm) => ({ name: alarm.name, delay: alarm.delayInMinutes, period: alarm.periodInMinutes }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  assert.deepEqual(created, [
+    { name: 'mx-readback', delay: 360, period: 360 },
+    { name: 'mx-sync', delay: 15, period: 15 },
+  ]);
+});
+
+test('existing alarms with the right period are kept and a wrong period is recreated', async () => {
+  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  runtime.registerRuntime(api, { coordinator: stubCoordinator().coordinator });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(api.__created.length, 0);
+
+  const wrong = makeApi({ initialAlarms: [['mx-sync', 30]] });
+  runtime.registerRuntime(wrong, { coordinator: stubCoordinator().coordinator });
+  await flushUntil(() => wrong.__created.length >= 2);
+  assert.deepEqual(
+    wrong.__created.map((alarm) => ({ name: alarm.name, delay: alarm.delayInMinutes, period: alarm.periodInMinutes })),
+    [
+      { name: 'mx-sync', delay: 15, period: 15 },
+      { name: 'mx-readback', delay: 360, period: 360 },
+    ],
+  );
+});
+
+test('onInstalled and onStartup run recovery startup', async () => {
+  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const stub = stubCoordinator();
+  runtime.registerRuntime(api, { coordinator: stub.coordinator });
+  api.__listeners.installed[0]();
+  await flushUntil(() => stub.calls.startup === 1 && stub.calls.sync === 1);
+  api.__listeners.startup[0]();
+  await flushUntil(() => stub.calls.startup === 2 && stub.calls.sync === 2);
+  assert.equal(api.__created.length, 0);
+});
+
+test('mx-sync alarm runs a cheap check then sync and full readback only on drift', async () => {
+  const healthy = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const okStub = stubCoordinator();
+  runtime.registerRuntime(healthy, { coordinator: okStub.coordinator });
+  healthy.__listeners.alarm[0]({ name: 'mx-sync' });
+  await flushUntil(() => okStub.calls.cheapCheck === 1 && okStub.calls.sync === 1);
+  assert.equal(okStub.calls.fullReadback, 0);
+
+  const drifted = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const mismatchStub = stubCoordinator({
+    cheapCheckOutcome: { status: 'mismatch', expectedRuleCount: 3, observedRuleCount: 1 },
+  });
+  runtime.registerRuntime(drifted, { coordinator: mismatchStub.coordinator });
+  drifted.__listeners.alarm[0]({ name: 'mx-sync' });
+  await flushUntil(() => mismatchStub.calls.fullReadback === 1 && mismatchStub.calls.sync === 1);
+  assert.equal(mismatchStub.calls.cheapCheck, 1);
+
+  const orphaned = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const orphanStub = stubCoordinator({
+    cheapCheckOutcome: { status: 'no_active_snapshot', ownedRuleCount: 0, orphaned: true },
+  });
+  runtime.registerRuntime(orphaned, { coordinator: orphanStub.coordinator });
+  orphaned.__listeners.alarm[0]({ name: 'mx-sync' });
+  await flushUntil(() => orphanStub.calls.fullReadback === 1 && orphanStub.calls.sync === 1);
+  assert.equal(orphanStub.calls.cheapCheck, 1);
+});
+
+test('mx-readback, mx-retry and unknown alarms route to their own tasks only', async () => {
+  const readback = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const readbackStub = stubCoordinator();
+  runtime.registerRuntime(readback, { coordinator: readbackStub.coordinator });
+  readback.__listeners.alarm[0]({ name: 'mx-readback' });
+  await flushUntil(() => readbackStub.calls.fullReadback === 1);
+  assert.equal(readbackStub.calls.sync, 0);
+  assert.equal(readbackStub.calls.cheapCheck, 0);
+
+  const retry = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const retryStub = stubCoordinator();
+  runtime.registerRuntime(retry, { coordinator: retryStub.coordinator });
+  retry.__listeners.alarm[0]({ name: 'mx-retry' });
+  await flushUntil(() => retryStub.calls.sync === 1);
+  assert.equal(retryStub.calls.fullReadback, 0);
+  assert.equal(retryStub.calls.cheapCheck, 0);
+
+  const unknown = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const unknownStub = stubCoordinator();
+  runtime.registerRuntime(unknown, { coordinator: unknownStub.coordinator });
+  unknown.__listeners.alarm[0]({ name: 'mx-other' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(unknownStub.calls, {
+    sync: 0,
+    startup: 0,
+    cheapCheck: 0,
+    fullReadback: 0,
+    acknowledgeActivation: 0,
+  });
+});
+
+test('permission changes trigger a sync', async () => {
+  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const stub = stubCoordinator();
+  runtime.registerRuntime(api, { coordinator: stub.coordinator });
+  api.__listeners.permAdded[0]({ origins: ['<all_urls>'] });
+  await flushUntil(() => stub.calls.sync === 1);
+  api.__listeners.permRemoved[0]({ origins: ['<all_urls>'] });
+  await flushUntil(() => stub.calls.sync === 2);
+});
+
+test('runtime messages require the extension sender id and answer GET_STATUS', async () => {
+  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const stub = stubCoordinator();
+  runtime.registerRuntime(api, { coordinator: stub.coordinator, nowMs: () => 1_800_000_000_000 });
+  const listener = api.__listeners.message[0];
+
+  let returned;
+  const rejected = await new Promise((resolve) => {
+    returned = listener({ type: 'MX_GET_STATUS' }, { id: 'other-extension' }, resolve);
+  });
+  assert.equal(returned, undefined);
+  assert.deepEqual(rejected, { ok: false, error: 'unauthorized_sender' });
+
+  const snapshot = await new Promise((resolve) => {
+    returned = listener({ type: 'MX_GET_STATUS' }, { id: 'ext-id-1' }, resolve);
+  });
+  assert.equal(returned, true);
+  assert.equal(snapshot.extensionVersion, '0.1.0');
+  assert.equal(typeof snapshot.summary, 'string');
+
+  const syncResult = await new Promise((resolve) => {
+    returned = listener({ type: 'MX_SYNC_NOW' }, { id: 'ext-id-1' }, resolve);
+  });
+  assert.equal(returned, true);
+  assert.deepEqual(syncResult, { ok: true });
+  assert.equal(stub.calls.sync, 1);
+
+  let responded = false;
+  const unknownReturn = listener({ type: 'NOT_A_MESSAGE' }, { id: 'ext-id-1' }, () => {
+    responded = true;
+  });
+  assert.equal(unknownReturn, undefined);
+  assert.equal(responded, false);
+});

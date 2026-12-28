@@ -1,3 +1,5 @@
+import type { SyncStatus } from './sync/coordinator.ts';
+
 export const MESSAGE_GET_STATUS = 'MX_GET_STATUS';
 export const MESSAGE_SYNC_NOW = 'MX_SYNC_NOW';
 
@@ -5,9 +7,11 @@ export type RuntimeMessage =
   | { type: typeof MESSAGE_GET_STATUS }
   | { type: typeof MESSAGE_SYNC_NOW };
 
+export type SyncNowReason = SyncStatus | 'not_available';
+
 export interface SyncNowResult {
   ok: boolean;
-  reason?: 'not_paired' | 'not_available';
+  reason?: SyncNowReason;
 }
 
 export function isRuntimeMessage(value: unknown): value is RuntimeMessage {

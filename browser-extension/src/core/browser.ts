@@ -45,9 +45,23 @@ export interface RuntimeApiLike {
   sendMessage(message: unknown): Promise<unknown>;
 }
 
+export interface AlarmLike {
+  name: string;
+  scheduledTime?: number;
+  periodInMinutes?: number;
+}
+
+export interface AlarmsApiLike {
+  create(name: string, alarmInfo: { delayInMinutes?: number; periodInMinutes?: number; when?: number }): Promise<void> | void;
+  get(name: string): Promise<AlarmLike | undefined> | AlarmLike | undefined;
+  clear(name: string): Promise<boolean> | boolean | void;
+  onAlarm: { addListener(listener: (alarm: AlarmLike) => void): void };
+}
+
 export interface BrowserApiLike {
   runtime: RuntimeApiLike;
   permissions: PermissionsApiLike;
+  alarms?: AlarmsApiLike;
 }
 
 interface BrowserGlobals {

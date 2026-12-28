@@ -38,6 +38,11 @@ The Step 10 dataset staging and activation layer (ADR #368,
 `app/docs/browser-extension-dataset-staging.md`) is likewise a pure module with no
 diagnostics rows yet (its closed updater result codes map onto the extension rail at
 Steps 13–14).
+The Step 11 sync coordinator and background runtime (ADR #369,
+`app/docs/browser-extension-policy-sync.md`) return closed `SyncOutcome` codes and log one
+closed-token warning per failed background task (`[myexodus] runtime task failed` +
+error class name) — no diagnostics rows are recorded yet; the extension telemetry rail
+still lands at Steps 13–14.
 The Step 4 dataset publisher (`browser-extension/scripts/publish-dataset.mjs`, ADR #362)
 logs one JSON line per state change to stderr — `dataset_published` /
 `dataset_publish_noop` with dataset version, previous version, chunks, sizes, sha256 and

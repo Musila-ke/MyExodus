@@ -23,7 +23,7 @@ import type {
 } from '../filtering/ruleManager.ts';
 import { readStoredStatus, writeStoredStatus } from '../persistence/repositories.ts';
 import type { DatasetFreshness } from '../status/dimensions.ts';
-import { sanitizeStoredStatus } from '../status/snapshot.ts';
+import { sanitizeStoredStatus, type StoredStatus } from '../status/snapshot.ts';
 import {
   downloadCurrentManifest,
   downloadDatasetPack,
@@ -103,11 +103,22 @@ export type DatasetUpdateResult =
   | { status: 'rollback_failed'; reason: CompensationReason }
   | { status: 'storage_failed'; stage: DatasetStorageStage };
 
+export interface PreparedActivationAcknowledgement {
+  activationId: string;
+  acknowledgement: ActivationAcknowledgementDescriptor;
+}
+
 export interface DatasetUpdateContext {
   policy: PolicySnapshot | null;
   nowServerMs?: number | null;
   extensionBaseUrl?: string | null;
+  activationId?: string;
   acknowledgement?: ActivationAcknowledgementDescriptor | null;
+  prepareAcknowledgement?: (
+    report: CompileDnrReport,
+  ) => PreparedActivationAcknowledgement | Promise<PreparedActivationAcknowledgement>;
+  statusUpdate?: Partial<StoredStatus> | null;
+  commitExtra?: ((tx: IDBTransaction) => void) | null;
   quotas?: RuntimeRuleQuotas | null;
 }
 
@@ -421,11 +432,19 @@ export function createDatasetUpdater(input: DatasetUpdaterDeps): DatasetUpdater 
       throw error;
     }
 
+    let activationId = context.activationId;
+    let acknowledgement = context.acknowledgement ?? null;
+    if (context.prepareAcknowledgement) {
+      const prepared = await context.prepareAcknowledgement(report);
+      activationId = prepared.activationId;
+      acknowledgement = prepared.acknowledgement;
+    }
     const activation = await deps.ruleManager.activate({
       report,
       datasetVersion: manifest.datasetVersion,
-      acknowledgement: context.acknowledgement ?? null,
-      statusUpdate: { datasetFreshness: 'current' },
+      ...(activationId !== undefined ? { activationId } : {}),
+      acknowledgement,
+      statusUpdate: { datasetFreshness: 'current', ...(context.statusUpdate ?? {}) },
       commitExtra: (tx) => {
         commitActiveDatasetInTransaction(tx, {
           manifest,
@@ -433,6 +452,7 @@ export function createDatasetUpdater(input: DatasetUpdaterDeps): DatasetUpdater 
           packBytes: staged.packBytes,
           verifiedAtMs: deps.nowMs(),
         });
+        if (context.commitExtra) context.commitExtra(tx);
       },
     });
 

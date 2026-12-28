@@ -1,62 +1,282 @@
 // Background runtime shared by the Chromium service worker and the Firefox event page.
 // All listeners are registered synchronously from registerRuntime(); no correctness-critical
-// state lives only in globals (plan §4.1, §8.11).
-import { getBrowserApi, type BrowserApiLike, type MessageSenderLike } from './browser.ts';
+// state lives only in globals (plan §4.1, §4.6, §8.11).
+import { getBrowserApi, type AlarmsApiLike, type BrowserApiLike, type MessageSenderLike } from './browser.ts';
+import type { FetchLike } from './api/client.ts';
 import { PUBLIC_CONFIG } from './config.ts';
+import { createDatasetUpdater } from './dataset/updater.ts';
+import { browserDnrApi, createRuleManager } from './filtering/ruleManager.ts';
 import { MESSAGE_GET_STATUS, isRuntimeMessage, type SyncNowResult } from './messages.ts';
 import { getDatabase } from './persistence/database.ts';
 import { META_KEYS, readMeta, readStoredStatus, writeMeta } from './persistence/repositories.ts';
 import { readHostAccess } from './status/permissionHealth.ts';
 import { composeStatusSnapshot, type StatusSnapshot } from './status/snapshot.ts';
+import { createSyncCoordinator, type SyncCoordinator, type SyncOutcome } from './sync/coordinator.ts';
+import { applyLocalElapsedDowngrades, readSyncState } from './sync/state.ts';
+
+export const SYNC_ALARM_NAME = 'mx-sync';
+export const READBACK_ALARM_NAME = 'mx-readback';
+export const RETRY_ALARM_NAME = 'mx-retry';
+export const SYNC_ALARM_PERIOD_MINUTES = 15;
+export const READBACK_ALARM_PERIOD_MINUTES = 6 * 60;
+// Shorter retries use one single-hop timer; alarms keep the 1-minute minimum across browsers.
+export const RETRY_ALARM_MIN_DELAY_MS = 60_000;
 
 interface HostAccessObservation {
   hostAccess: string;
   observedAtMs: number;
 }
 
-export async function buildStatus(api: BrowserApiLike): Promise<StatusSnapshot> {
+export interface RuntimeOptions {
+  coordinator?: SyncCoordinator | null;
+  nowMs?: () => number;
+  fetchImpl?: FetchLike;
+  browserVersion?: string;
+}
+
+export async function buildStatus(
+  api: BrowserApiLike,
+  nowMs: () => number = () => Date.now(),
+): Promise<StatusSnapshot> {
   const db = await getDatabase();
   const stored = await readStoredStatus(db);
+  const syncState = await readSyncState(db);
+  const effective = applyLocalElapsedDowngrades(stored, syncState, nowMs());
   const manifest = api.runtime.getManifest();
   const hostAccess = await readHostAccess(api.permissions, manifest.host_permissions ?? []);
   const previous = await readMeta<HostAccessObservation>(db, META_KEYS.hostAccessObserved);
   if (previous?.hostAccess !== hostAccess) {
     await writeMeta<HostAccessObservation>(db, META_KEYS.hostAccessObserved, {
       hostAccess,
-      observedAtMs: Date.now(),
+      observedAtMs: nowMs(),
     });
   }
   return composeStatusSnapshot({
-    stored,
+    stored: effective,
     hostAccess,
     browserFamily: PUBLIC_CONFIG.browserFamily,
     extensionVersion: manifest.version,
   });
 }
 
-export async function handleRuntimeMessage(api: BrowserApiLike, message: unknown): Promise<unknown> {
+export async function handleRuntimeMessage(
+  api: BrowserApiLike,
+  message: unknown,
+  options: RuntimeOptions = {},
+): Promise<unknown> {
   if (!isRuntimeMessage(message)) return { ok: false, error: 'unknown_message' };
-  if (message.type === MESSAGE_GET_STATUS) return await buildStatus(api);
-  const syncResult: SyncNowResult = { ok: false, reason: 'not_available' };
-  const status = await buildStatus(api);
-  if (status.dimensions.deviceAuthorization !== 'paired') {
-    syncResult.reason = 'not_paired';
+  if (message.type === MESSAGE_GET_STATUS) return await buildStatus(api, options.nowMs);
+  const coordinator = options.coordinator ?? null;
+  if (coordinator === null) {
+    const unavailable: SyncNowResult = { ok: false, reason: 'not_available' };
+    return unavailable;
   }
-  return syncResult;
+  let outcome: SyncOutcome;
+  try {
+    outcome = await coordinator.sync();
+  } catch {
+    const failed: SyncNowResult = { ok: false, reason: 'permanent_failure' };
+    return failed;
+  }
+  if (outcome.status === 'synced') {
+    const ok: SyncNowResult = { ok: true };
+    return ok;
+  }
+  const refused: SyncNowResult = { ok: false, reason: outcome.status };
+  return refused;
 }
 
-export function registerRuntime(api: BrowserApiLike = getBrowserApi()): void {
+export function parseBrowserVersion(): string {
+  const userAgent = typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string' ? navigator.userAgent : '';
+  const chrome = /Chrome\/([0-9]+(?:\.[0-9]+){0,3})/.exec(userAgent);
+  if (chrome !== null) return `chrome-${chrome[1]}`;
+  const firefox = /Firefox\/([0-9]+(?:\.[0-9]+)?)/.exec(userAgent);
+  if (firefox !== null) return `firefox-${firefox[1]}`;
+  return 'unknown';
+}
+
+// Recreating an existing alarm on every worker wake would postpone it; only create when
+// absent or carrying the wrong period.
+async function ensurePeriodicAlarm(alarms: AlarmsApiLike, name: string, periodInMinutes: number): Promise<void> {
+  const existing = await Promise.resolve(alarms.get(name));
+  if (existing !== undefined && existing !== null && existing.periodInMinutes === periodInMinutes) return;
+  await Promise.resolve(alarms.create(name, { delayInMinutes: periodInMinutes, periodInMinutes }));
+}
+
+function createDefaultCoordinator(
+  api: BrowserApiLike,
+  options: RuntimeOptions,
+  hooks: { scheduleRetry: (delayMs: number) => void; clearRetry: () => void },
+): SyncCoordinator | null {
+  let dnr;
+  try {
+    dnr = browserDnrApi(api);
+  } catch {
+    return null;
+  }
+  const manifest = api.runtime.getManifest();
+  let coordinator: SyncCoordinator | null = null;
+  const ruleManager = createRuleManager({
+    openDb: getDatabase,
+    dnr,
+    family: PUBLIC_CONFIG.browserFamily,
+    acknowledge: (record) =>
+      coordinator === null ? Promise.resolve(false) : coordinator.acknowledgeActivation(record),
+  });
+  const datasetUpdater = createDatasetUpdater({
+    openDb: getDatabase,
+    ruleManager,
+    family: PUBLIC_CONFIG.browserFamily,
+    manifestKey: PUBLIC_CONFIG.datasetManifestKey,
+    datasetBaseUrl: PUBLIC_CONFIG.datasetBaseUrl,
+  });
+  coordinator = createSyncCoordinator({
+    openDb: getDatabase,
+    ruleManager,
+    datasetUpdater,
+    family: PUBLIC_CONFIG.browserFamily,
+    apiBaseUrl: PUBLIC_CONFIG.apiBaseUrl,
+    controlKey: PUBLIC_CONFIG.controlKey,
+    extensionBaseUrl: PUBLIC_CONFIG.browserFamily === 'firefox' ? api.runtime.getURL('') : null,
+    browserVersion: options.browserVersion ?? parseBrowserVersion(),
+    extensionVersion: manifest.version,
+    readHostAccess: () => readHostAccess(api.permissions, manifest.host_permissions ?? []),
+    ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
+    scheduleRetry: hooks.scheduleRetry,
+    clearRetry: hooks.clearRetry,
+  });
+  return coordinator;
+}
+
+export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: RuntimeOptions = {}): void {
+  const nowMs = options.nowMs ?? (() => Date.now());
   const logFailure = (error: unknown): void => {
-    console.warn('[myexodus] status refresh failed', error instanceof Error ? error.name : 'Error');
-  };
-  const refresh = (): void => {
-    void buildStatus(api).catch(logFailure);
+    console.warn('[myexodus] runtime task failed', error instanceof Error ? error.name : 'Error');
   };
 
-  api.runtime.onInstalled?.addListener(() => refresh());
-  api.runtime.onStartup?.addListener(() => refresh());
-  api.permissions.onAdded?.addListener(() => refresh());
-  api.permissions.onRemoved?.addListener(() => refresh());
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearRetryTimer = (): void => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  let coordinator: SyncCoordinator | null = null;
+  const refresh = (): void => {
+    void buildStatus(api, nowMs).catch(logFailure);
+  };
+  const runSync = (): Promise<void> =>
+    coordinator === null ? Promise.resolve() : coordinator.sync().then(() => refresh(), logFailure);
+
+  const scheduleRetry = (delayMs: number): void => {
+    if (delayMs < RETRY_ALARM_MIN_DELAY_MS) {
+      clearRetryTimer();
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void runSync();
+      }, delayMs);
+      return;
+    }
+    if (api.alarms !== undefined) {
+      const alarms = api.alarms;
+      void Promise.resolve(alarms.create(RETRY_ALARM_NAME, { delayInMinutes: delayMs / 60_000 })).catch(logFailure);
+    }
+  };
+  const clearRetry = (): void => {
+    clearRetryTimer();
+    if (api.alarms !== undefined) {
+      void Promise.resolve(api.alarms.clear(RETRY_ALARM_NAME)).catch(logFailure);
+    }
+  };
+
+  coordinator =
+    options.coordinator !== undefined
+      ? options.coordinator
+      : createDefaultCoordinator(api, options, { scheduleRetry, clearRetry });
+
+  const ensureAlarms = (): void => {
+    const alarms = api.alarms;
+    if (alarms === undefined) return;
+    void (async () => {
+      await ensurePeriodicAlarm(alarms, SYNC_ALARM_NAME, SYNC_ALARM_PERIOD_MINUTES);
+      await ensurePeriodicAlarm(alarms, READBACK_ALARM_NAME, READBACK_ALARM_PERIOD_MINUTES);
+    })().catch(logFailure);
+  };
+
+  const startup = (): void => {
+    if (coordinator === null) {
+      refresh();
+      return;
+    }
+    void coordinator.startup().then(() => refresh(), logFailure);
+  };
+
+  const onPeriodicSync = async (): Promise<void> => {
+    try {
+      if (coordinator === null) return;
+      const cheap = await coordinator.cheapCheck().catch(() => null);
+      if (cheap !== null && (cheap.status === 'mismatch' || (cheap.status === 'no_active_snapshot' && cheap.orphaned))) {
+        await coordinator.fullReadback().catch(logFailure);
+      }
+      await coordinator.sync();
+    } catch (error) {
+      logFailure(error);
+    } finally {
+      refresh();
+    }
+  };
+
+  const onReadback = async (): Promise<void> => {
+    try {
+      if (coordinator !== null) await coordinator.fullReadback();
+    } catch (error) {
+      logFailure(error);
+    } finally {
+      refresh();
+    }
+  };
+
+  api.runtime.onInstalled?.addListener(() => {
+    ensureAlarms();
+    startup();
+  });
+  api.runtime.onStartup?.addListener(() => {
+    ensureAlarms();
+    startup();
+  });
+  api.permissions.onAdded?.addListener(() => {
+    refresh();
+    void runSync();
+  });
+  api.permissions.onRemoved?.addListener(() => {
+    refresh();
+    void runSync();
+  });
+  api.alarms?.onAlarm.addListener((alarm) => {
+    if (alarm?.name === SYNC_ALARM_NAME) {
+      void onPeriodicSync();
+      return;
+    }
+    if (alarm?.name === READBACK_ALARM_NAME) {
+      void onReadback();
+      return;
+    }
+    if (alarm?.name === RETRY_ALARM_NAME) {
+      void runSync();
+    }
+  });
+
+  const eventTarget = globalThis as unknown as { addEventListener?: (type: string, listener: () => void) => void };
+  if (typeof eventTarget.addEventListener === 'function') {
+    eventTarget.addEventListener('online', () => {
+      void runSync();
+    });
+    eventTarget.addEventListener('offline', () => {
+      refresh();
+    });
+  }
 
   api.runtime.onMessage.addListener((message, sender: MessageSenderLike, sendResponse) => {
     if (!isRuntimeMessage(message)) return undefined;
@@ -64,7 +284,11 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi()): void {
       sendResponse({ ok: false, error: 'unauthorized_sender' });
       return undefined;
     }
-    void handleRuntimeMessage(api, message).then(sendResponse, (error: unknown) => {
+    const context: RuntimeOptions = {
+      ...(coordinator !== null ? { coordinator } : {}),
+      nowMs,
+    };
+    void handleRuntimeMessage(api, message, context).then(sendResponse, (error: unknown) => {
       logFailure(error);
       sendResponse({ ok: false, error: 'internal_error' });
     });
@@ -72,4 +296,5 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi()): void {
   });
 
   refresh();
+  ensureAlarms();
 }

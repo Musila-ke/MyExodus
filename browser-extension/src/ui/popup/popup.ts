@@ -1,5 +1,10 @@
 import { getBrowserApi } from '../../core/browser.ts';
-import { MESSAGE_GET_STATUS, MESSAGE_SYNC_NOW, type SyncNowResult } from '../../core/messages.ts';
+import {
+  MESSAGE_GET_STATUS,
+  MESSAGE_SYNC_NOW,
+  type SyncNowReason,
+  type SyncNowResult,
+} from '../../core/messages.ts';
 import type { SummaryLabel } from '../../core/status/deriveSummary.ts';
 import type { StatusSnapshot } from '../../core/status/snapshot.ts';
 
@@ -9,6 +14,17 @@ const SUMMARY_TEXT: Record<SummaryLabel, string> = {
   protected: 'Protected',
   not_protecting: 'Not protecting',
   unknown: 'Unknown',
+};
+
+const SYNC_ERROR_TEXT: Record<SyncNowReason, string> = {
+  synced: 'Sync complete.',
+  not_paired: 'Pair this browser before syncing.',
+  recovery_required: 'Sync stopped because this browser needs pairing again. Open settings to pair it.',
+  revoked: 'This browser was removed from your account. Open settings to pair it again.',
+  time_proof_invalid: 'Sync could not verify the server time, so nothing was applied. Try again in a few minutes.',
+  retryable_failure: 'MyExodus is unreachable right now. The browser will retry automatically.',
+  permanent_failure: 'Sync failed because the server rejected the request. Open settings, then try again.',
+  not_available: 'Sync is not available yet.',
 };
 
 const HOST_ACCESS_TEXT = {
@@ -132,10 +148,8 @@ document.getElementById('sync')?.addEventListener('click', () => {
       if (result?.ok) {
         setText('action-status', 'Sync complete.');
         await load();
-      } else if (result?.reason === 'not_paired') {
-        setText('action-status', 'Pair this browser before syncing.');
       } else {
-        setText('action-status', 'Sync is not available yet.');
+        setText('action-status', SYNC_ERROR_TEXT[result?.reason ?? 'not_available']);
       }
     } catch {
       setText('action-status', 'Could not reach the MyExodus background. Reopen this popup and try again.');

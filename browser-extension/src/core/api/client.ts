@@ -26,17 +26,47 @@ import {
   type TicketScope,
 } from './requestTicket.ts';
 import {
+  parseAckResponse,
   parseChallengeResponse,
   parseErrorResponse,
+  parseSyncResponse,
   ResponseSchemaError,
+  type AckResponse,
   type ChallengeResponse,
   type ServerTimeProof,
+  type SyncResponse,
 } from './schemas.ts';
+import type { Enforcement, HostAccess } from '../status/dimensions.ts';
 
 export const DEFAULT_API_TIMEOUT_MS = 10_000;
 export const DATASET_MANIFEST_TIMEOUT_MS = 10_000;
 export const DATASET_DOWNLOAD_TIMEOUT_MS = 60_000;
 export const DATASET_MANIFEST_PATH = '/api/v1/browser/datasets/current/manifest';
+
+// Exact /sync request body field set (backend SYNC_KEYS). Type aliases (not interfaces) so
+// the objects stay assignable to JsonValue.
+export type SyncRequestBody = {
+  lastPolicyEpoch: string | null;
+  lastPolicyRevision: string | null;
+  activeDatasetVersion: string | null;
+  activeRuleDigest: string | null;
+  activeRuleCount: number;
+  browserVersion: string;
+  extensionVersion: string;
+  hostAccess: HostAccess;
+  privateWindowCoverage: 'unsupported';
+  enforcement: Enforcement;
+};
+
+// Exact /ack request body field set (backend ACK_KEYS).
+export type AckRequestBody = {
+  policyEpoch: string;
+  policyRevision: string;
+  datasetVersion: string;
+  activeRuleDigest: string;
+  activeRuleCount: number;
+  activationId: string;
+};
 
 export interface FetchResponseLike {
   status: number;
@@ -426,6 +456,81 @@ export async function sendSignedRequest(input: SignedRequestInput): Promise<Sign
   } catch (error) {
     const code = error instanceof BrowserApiError ? error.code : 'UNEXPECTED';
     console.warn('[myexodus] device request failed', code);
+    throw error;
+  }
+}
+
+export interface SyncRequestInput {
+  apiBaseUrl: string;
+  deviceKey: DeviceSigner;
+  body: SyncRequestBody;
+  requestId?: string;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export interface SyncRequestResult {
+  requestId: string;
+  response: SyncResponse;
+}
+
+export async function sendSyncRequest(input: SyncRequestInput): Promise<SyncRequestResult> {
+  const signed = await sendSignedRequest({
+    apiBaseUrl: input.apiBaseUrl,
+    deviceKey: input.deviceKey,
+    method: 'POST',
+    path: `/api/v1/browser/devices/${input.deviceKey.deviceId}/sync`,
+    body: input.body,
+    ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  try {
+    const response = parseSyncResponse(signed.json, {
+      deviceId: input.deviceKey.deviceId,
+      requestId: signed.requestId,
+    });
+    return { requestId: signed.requestId, response };
+  } catch (error) {
+    if (error instanceof ResponseSchemaError) {
+      throw new BrowserApiError('INVALID_RESPONSE', { status: signed.status });
+    }
+    throw error;
+  }
+}
+
+export interface AckRequestInput {
+  apiBaseUrl: string;
+  deviceKey: DeviceSigner;
+  requestId: string;
+  body: AckRequestBody;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export async function sendAckRequest(input: AckRequestInput): Promise<AckResponse> {
+  const signed = await sendSignedRequest({
+    apiBaseUrl: input.apiBaseUrl,
+    deviceKey: input.deviceKey,
+    method: 'POST',
+    path: `/api/v1/browser/devices/${input.deviceKey.deviceId}/ack`,
+    body: input.body,
+    requestId: input.requestId,
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  try {
+    return parseAckResponse(signed.json, {
+      deviceId: input.deviceKey.deviceId,
+      activationId: input.body.activationId,
+      policyEpoch: input.body.policyEpoch,
+      policyRevision: input.body.policyRevision,
+      datasetVersion: input.body.datasetVersion,
+    });
+  } catch (error) {
+    if (error instanceof ResponseSchemaError) {
+      throw new BrowserApiError('INVALID_RESPONSE', { status: signed.status });
+    }
     throw error;
   }
 }

@@ -10,6 +10,13 @@ export const DEFAULT_PUBLIC_CONFIG = Object.freeze({
     spkiBase64:
       'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaa1aZ+jWHEFes9uwb5BNq3i5HGhTsym2XlQZaVAZ5l76Bu+i045aTm0/Slb7tyPUJUqqyQFZvNF5w0boRzuWAw==',
   }),
+  // ADR #369: VPS control-signing public key (time proofs; revocation receipts at Step 12).
+  // Paired with scripts/browser-control-keygen.sh; the private key stays on the VPS.
+  controlKey: Object.freeze({
+    keyId: 'control-key-2026-12-28',
+    spkiBase64:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1nPN3Cst4Nsim6mYblb6zDhTeqb9nXoSQhlLOIjDnxibLbm4q08+Wc10A51SYU5zqjQfqZYQw/eRyeF4hmXQkg==',
+  }),
 });
 
 function parseBaseUrl(name, value) {
@@ -39,6 +46,10 @@ export function resolvePublicConfig(env, browserFamily) {
     datasetManifestKey: {
       keyId: env.MX_DATASET_MANIFEST_KEY_ID ?? DEFAULT_PUBLIC_CONFIG.datasetManifestKey.keyId,
       spkiBase64: env.MX_DATASET_MANIFEST_KEY_SPKI_B64 ?? DEFAULT_PUBLIC_CONFIG.datasetManifestKey.spkiBase64,
+    },
+    controlKey: {
+      keyId: env.MX_CONTROL_KEY_ID ?? DEFAULT_PUBLIC_CONFIG.controlKey.keyId,
+      spkiBase64: env.MX_CONTROL_KEY_SPKI_B64 ?? DEFAULT_PUBLIC_CONFIG.controlKey.spkiBase64,
     },
   };
 }
