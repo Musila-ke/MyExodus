@@ -405,3 +405,80 @@ test('runtime messages require the extension sender id and answer GET_STATUS', a
   assert.equal(unknownReturn, undefined);
   assert.equal(responded, false);
 });
+
+test('handleRuntimeMessage maps MX_UNPAIR_REQUEST outcomes and guards missing coordinators', async () => {
+  globalThis.indexedDB = new IDBFactory();
+  const api = makeApi();
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_UNPAIR_REQUEST' }), {
+    ok: false,
+    reason: 'not_available',
+  });
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_UNPAIR_REQUEST' }, { coordinator: null }), {
+    ok: false,
+    reason: 'not_available',
+  });
+  assert.deepEqual(
+    await runtime.handleRuntimeMessage(api, { type: 'MX_UNPAIR_REQUEST' }, { coordinator: stubCoordinator().coordinator }),
+    { ok: false, reason: 'not_available' },
+  );
+
+  let unpairCalls = 0;
+  const requestId = '11111111-2222-4333-8444-555555555555';
+  const coordinator = {
+    ...stubCoordinator().coordinator,
+    async requestUnpair() {
+      unpairCalls += 1;
+      return { ok: true, requestId };
+    },
+  };
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_UNPAIR_REQUEST' }, { coordinator }), {
+    ok: true,
+    requestId,
+  });
+  assert.equal(unpairCalls, 1);
+
+  const failed = {
+    ...stubCoordinator().coordinator,
+    async requestUnpair() {
+      return { ok: false, reason: 'retryable_failure' };
+    },
+  };
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_UNPAIR_REQUEST' }, { coordinator: failed }), {
+    ok: false,
+    reason: 'retryable_failure',
+  });
+
+  const throwing = {
+    ...stubCoordinator().coordinator,
+    async requestUnpair() {
+      throw new Error('boom');
+    },
+  };
+  assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_UNPAIR_REQUEST' }, { coordinator: throwing }), {
+    ok: false,
+    reason: 'permanent_failure',
+  });
+});
+
+test('runtime message listener routes MX_UNPAIR_REQUEST to coordinator.requestUnpair', async () => {
+  globalThis.indexedDB = new IDBFactory();
+  const requestId = '11111111-2222-4333-8444-555555555555';
+  let unpairCalls = 0;
+  const coordinator = {
+    ...stubCoordinator().coordinator,
+    async requestUnpair() {
+      unpairCalls += 1;
+      return { ok: true, requestId };
+    },
+  };
+  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  runtime.registerRuntime(api, { coordinator, nowMs: () => 1_800_000_000_000 });
+  const listener = api.__listeners.message[0];
+  let returned;
+  const result = await new Promise((resolve) => {
+    returned = listener({ type: 'MX_UNPAIR_REQUEST' }, { id: 'ext-id-1' }, resolve);
+  });
+  assert.equal(returned, true);
+  assert.deepEqual(result, { ok: true, requestId });
+  assert.equal(unpairCalls, 1);
+});

@@ -172,7 +172,7 @@ reconcileCode}`. `status` is one of `synced`, `not_paired`, `recovery_required`,
 `time_proof_invalid`, `retryable_failure`, `permanent_failure`.
 
 - `DEVICE_REVOKED` (410): status `deviceAuthorization: 'revoked'`, retry cleared,
-  outcome `revoked` (cleanup rides Step 12).
+  outcome `revoked` (cleanup itself is Step 12, ADR #371, `browser-extension-revocation-unpair.md`).
 - `TICKET_INVALID` / `DEVICE_STATE_CONFLICT`: `deviceAuthorization: 'recovery_required'`,
   retry cleared, outcome `recovery_required`.
 - Retryable transport/5xx (`retryable: true` — 429/503, network, timeout): attempt =
@@ -247,5 +247,6 @@ stale/delayed-expiry behavior."
 - **D5 SafeSearch addendum missing** — no `PolicySnapshot` v1 field; nothing to sync.
 - **No browser leg yet** — all coverage is Node + fake-indexeddb + in-process protocol
   peer; the packed Chrome 150 / Firefox 162 legs and the X6532 leg are Step 15 (D7).
-- `uninstallSignalUrl` / `uninstallSignalExpiresAtServerMs` are parsed and ignored here;
-  they are Step 12 work.
+- `uninstallSignalUrl` / `uninstallSignalExpiresAtServerMs` were parsed and ignored here;
+  Step 12 (ADR #371) now validates, stores and applies them
+  (`app/docs/browser-extension-revocation-unpair.md`).

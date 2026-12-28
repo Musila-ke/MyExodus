@@ -7,6 +7,7 @@ export const MESSAGE_PAIRING_START = 'MX_PAIRING_START';
 export const MESSAGE_PAIRING_POLL = 'MX_PAIRING_POLL';
 export const MESSAGE_PAIRING_CONFIRM = 'MX_PAIRING_CONFIRM';
 export const MESSAGE_PAIRING_CANCEL = 'MX_PAIRING_CANCEL';
+export const MESSAGE_UNPAIR_REQUEST = 'MX_UNPAIR_REQUEST';
 
 export type RuntimeMessage =
   | { type: typeof MESSAGE_GET_STATUS }
@@ -15,7 +16,8 @@ export type RuntimeMessage =
   | { type: typeof MESSAGE_PAIRING_START; browserLabel: string }
   | { type: typeof MESSAGE_PAIRING_POLL }
   | { type: typeof MESSAGE_PAIRING_CONFIRM }
-  | { type: typeof MESSAGE_PAIRING_CANCEL };
+  | { type: typeof MESSAGE_PAIRING_CANCEL }
+  | { type: typeof MESSAGE_UNPAIR_REQUEST };
 
 export type SyncNowReason = SyncStatus | 'not_available';
 
@@ -33,5 +35,6 @@ export function isRuntimeMessage(value: unknown): value is RuntimeMessage {
     record.type === MESSAGE_PAIRING_STATE ||
     record.type === MESSAGE_PAIRING_POLL ||
     record.type === MESSAGE_PAIRING_CONFIRM ||
-    record.type === MESSAGE_PAIRING_CANCEL;
+    record.type === MESSAGE_PAIRING_CANCEL ||
+    record.type === MESSAGE_UNPAIR_REQUEST;
 }

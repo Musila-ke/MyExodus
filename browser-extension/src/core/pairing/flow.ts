@@ -32,6 +32,7 @@ import {
   type VerifiedPolicyRecord,
 } from '../policy/store.ts';
 import { verifyPolicyEnvelope, type PolicyEnrollment, type PolicyVerifyResult } from '../policy/verify.ts';
+import { CLEANUP_PENDING_STORE } from '../revocation/cleanup.ts';
 import type { SyncStatus } from '../sync/coordinator.ts';
 import {
   isSafeBrowserLabel,
@@ -412,15 +413,20 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
     } catch {
       stored = null;
     }
-    const tx = db.transaction([POLICY_STORE, DEVICE_KEYS_STORE, 'meta'], 'readwrite');
+    const tx = db.transaction([POLICY_STORE, DEVICE_KEYS_STORE, 'meta', CLEANUP_PENDING_STORE], 'readwrite');
     const policyStore = tx.objectStore(POLICY_STORE);
     const deviceStore = tx.objectStore(DEVICE_KEYS_STORE);
+    // A new pairing supersedes any prior device's revocation tombstone, pending unpair
+    // request and uninstall capability.
+    tx.objectStore(CLEANUP_PENDING_STORE).clear();
     policyStore.put(enrollment);
     policyStore.delete(POLICY_PREVIOUS_ID);
     policyStore.delete(POLICY_CURRENT_ID);
     putVerifiedPolicyInTransaction(tx, verifiedRecord);
     const metaStore = tx.objectStore('meta');
     metaStore.put({ key: META_KEYS.policyIntegrity, value: null });
+    metaStore.delete(META_KEYS.unpairRequest);
+    metaStore.delete(META_KEYS.uninstallSignal);
     if (stored !== null) metaStore.put({ key: META_KEYS.status, value: { ...stored, deviceAuthorization: 'paired' } });
     for (const record of existingKeys) {
       if (record.deviceId !== deviceKeyRecord.deviceId && record.state === 'active') {

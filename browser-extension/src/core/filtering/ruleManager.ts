@@ -175,6 +175,16 @@ export type AcknowledgePendingResult =
   | { status: 'acknowledged' }
   | { status: 'pending' };
 
+// Revocation cleanup result (plan §4.14, §8.10): owned rules removed and readback shows
+// none remain, or the failure that kept them from being fully removed.
+export type RemoveOwnedRulesResult =
+  | { status: 'removed'; removedRuleCount: number; remainingOwnedRuleCount: 0 }
+  | {
+      status: 'failed';
+      code: 'read_failed' | 'apply_failed' | 'readback_failed' | 'rules_remaining';
+      remainingOwnedRuleCount: number | null;
+    };
+
 export interface RuleManagerDeps {
   openDb: () => Promise<IDBDatabase>;
   dnr: DnrApi;
@@ -188,6 +198,7 @@ export interface RuleManager {
   fullReadback(): Promise<FullReadbackResult>;
   cheapRuleCheck(): Promise<CheapCheckResult>;
   acknowledgePending(): Promise<AcknowledgePendingResult>;
+  removeAllOwnedRules(): Promise<RemoveOwnedRulesResult>;
 }
 
 interface SideMeta {
@@ -1093,6 +1104,35 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
     return { status: 'none' };
   }
 
+  // Removes every MyExodus-owned dynamic rule and reads back to verify none remain. Never
+  // adds rules; a failed or incomplete removal reports the failure for retry.
+  async function removeAllOwnedRulesInternal(): Promise<RemoveOwnedRulesResult> {
+    let observed: DnrRule[];
+    try {
+      observed = normalizeOwnedRules(await deps.dnr.getDynamicRules());
+    } catch {
+      return { status: 'failed', code: 'read_failed', remainingOwnedRuleCount: null };
+    }
+    if (observed.length === 0) {
+      return { status: 'removed', removedRuleCount: 0, remainingOwnedRuleCount: 0 };
+    }
+    try {
+      await deps.dnr.updateDynamicRules({ removeRuleIds: observed.map((rule) => rule.id) });
+    } catch {
+      return { status: 'failed', code: 'apply_failed', remainingOwnedRuleCount: null };
+    }
+    let readback: DnrRule[];
+    try {
+      readback = normalizeOwnedRules(await deps.dnr.getDynamicRules());
+    } catch {
+      return { status: 'failed', code: 'readback_failed', remainingOwnedRuleCount: null };
+    }
+    if (readback.length > 0) {
+      return { status: 'failed', code: 'rules_remaining', remainingOwnedRuleCount: readback.length };
+    }
+    return { status: 'removed', removedRuleCount: observed.length, remainingOwnedRuleCount: 0 };
+  }
+
   return {
     activate: (request, options) =>
       serialize(async () => {
@@ -1142,5 +1182,7 @@ export function createRuleManager(deps: RuleManagerDeps): RuleManager {
         const db = await deps.openDb();
         return acknowledgePendingInternal(db);
       }),
+    removeAllOwnedRules: () =>
+      serialize(async () => removeAllOwnedRulesInternal()),
   };
 }

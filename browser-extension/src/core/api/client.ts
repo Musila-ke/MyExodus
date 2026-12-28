@@ -32,15 +32,19 @@ import {
   parsePairingCompleteResponse,
   parsePairingCreateResponse,
   parsePairingPollResponse,
+  parseRevocationAckResponse,
   parseSyncResponse,
+  parseUnpairRequestResponse,
   ResponseSchemaError,
   type AckResponse,
   type ChallengeResponse,
   type PairingCompleteResponse,
   type PairingCreateResponse,
   type PairingPollResponse,
+  type RevocationAckResponse,
   type ServerTimeProof,
   type SyncResponse,
+  type UnpairRequestResponse,
 } from './schemas.ts';
 import type { BrowserFamily } from '../config.ts';
 import type { Enforcement, HostAccess } from '../status/dimensions.ts';
@@ -551,6 +555,128 @@ export type PairingCreateRequestBody = {
   browserEcdhPublicKey: string;
   browserSigningPublicKey: string;
 };
+
+// Exact revocation-ack request body field set (backend REVOCATION_ACK_KEYS).
+export type RevocationAckRequestBody = {
+  receiptId: string;
+  cleanupVerified: true;
+  remainingOwnedDynamicRuleCount: 0;
+  requestId: string;
+};
+
+export interface RevocationReceiptRequestInput {
+  apiBaseUrl: string;
+  deviceKey: DeviceSigner;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export interface RevocationReceiptRequestResult {
+  requestId: string;
+  json: JsonValue;
+}
+
+export async function sendRevocationReceiptRequest(
+  input: RevocationReceiptRequestInput,
+): Promise<RevocationReceiptRequestResult> {
+  const signed = await sendSignedRequest({
+    apiBaseUrl: input.apiBaseUrl,
+    deviceKey: input.deviceKey,
+    method: 'GET',
+    path: `/api/v1/browser/devices/${input.deviceKey.deviceId}/revocation-receipt`,
+    scope: 'revocation',
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  return { requestId: signed.requestId, json: signed.json };
+}
+
+export interface RevocationAckRequestInput {
+  apiBaseUrl: string;
+  deviceKey: DeviceSigner;
+  requestId: string;
+  receiptId: string;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export async function sendRevocationAckRequest(input: RevocationAckRequestInput): Promise<RevocationAckResponse> {
+  if (!UUID_RE.test(input.requestId) || !UUID_RE.test(input.receiptId)) {
+    throw new BrowserApiError('INVALID_REQUEST');
+  }
+  const body: RevocationAckRequestBody = {
+    receiptId: input.receiptId,
+    cleanupVerified: true,
+    remainingOwnedDynamicRuleCount: 0,
+    requestId: input.requestId,
+  };
+  const signed = await sendSignedRequest({
+    apiBaseUrl: input.apiBaseUrl,
+    deviceKey: input.deviceKey,
+    method: 'POST',
+    path: `/api/v1/browser/devices/${input.deviceKey.deviceId}/revocation-ack`,
+    body,
+    scope: 'revocation',
+    requestId: input.requestId,
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  try {
+    return parseRevocationAckResponse(signed.json, {
+      deviceId: input.deviceKey.deviceId,
+      receiptId: input.receiptId,
+    });
+  } catch (error) {
+    if (error instanceof ResponseSchemaError) {
+      throw new BrowserApiError('INVALID_RESPONSE', { status: signed.status });
+    }
+    throw error;
+  }
+}
+
+// Exact unpair-request body field set (backend UNPAIR_KEYS).
+export type UnpairRequestBody = {
+  requestId: string;
+  reasonCode: 'user_requested';
+};
+
+export interface UnpairRequestInput {
+  apiBaseUrl: string;
+  deviceKey: DeviceSigner;
+  requestId?: string;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export interface UnpairRequestCallResult {
+  requestId: string;
+  response: UnpairRequestResponse;
+}
+
+export async function sendUnpairRequest(input: UnpairRequestInput): Promise<UnpairRequestCallResult> {
+  const requestId = input.requestId ?? createRequestId();
+  if (!UUID_RE.test(requestId)) throw new BrowserApiError('INVALID_REQUEST');
+  const body: UnpairRequestBody = { requestId, reasonCode: 'user_requested' };
+  const signed = await sendSignedRequest({
+    apiBaseUrl: input.apiBaseUrl,
+    deviceKey: input.deviceKey,
+    method: 'POST',
+    path: `/api/v1/browser/devices/${input.deviceKey.deviceId}/unpair-request`,
+    body,
+    requestId,
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  try {
+    const response = parseUnpairRequestResponse(signed.json, { requestId });
+    return { requestId: signed.requestId, response };
+  } catch (error) {
+    if (error instanceof ResponseSchemaError) {
+      throw new BrowserApiError('INVALID_RESPONSE', { status: signed.status });
+    }
+    throw error;
+  }
+}
 
 // Exact pairing-session complete body field set (backend COMPLETE_KEYS).
 export type PairingCompleteRequestBody = {

@@ -252,6 +252,76 @@ export function parseAckResponse(value: JsonValue, expected: AckResponseExpectat
   };
 }
 
+export interface RevocationAckResponse {
+  deviceId: string;
+  receiptId: string;
+  cleanupAcknowledged: true;
+  remainingOwnedDynamicRuleCount: number;
+}
+
+export interface RevocationAckExpectation {
+  deviceId: string;
+  receiptId: string;
+}
+
+const REVOCATION_ACK_RESPONSE_KEYS = [
+  'deviceId', 'receiptId', 'cleanupAcknowledged', 'remainingOwnedDynamicRuleCount',
+] as const;
+
+export function parseRevocationAckResponse(
+  value: JsonValue,
+  expected: RevocationAckExpectation,
+): RevocationAckResponse {
+  const record = exactObject(value, REVOCATION_ACK_RESPONSE_KEYS, 'revocationAckResponse');
+  if (record.cleanupAcknowledged !== true) {
+    throw new ResponseSchemaError('revocationAckResponse: not acknowledged');
+  }
+  if (record.deviceId !== expected.deviceId) throw new ResponseSchemaError('revocationAckResponse: deviceId mismatch');
+  if (typeof record.receiptId !== 'string' || !UUID_RE.test(record.receiptId)) {
+    throw new ResponseSchemaError('revocationAckResponse: invalid receiptId');
+  }
+  if (record.receiptId !== expected.receiptId) throw new ResponseSchemaError('revocationAckResponse: receiptId mismatch');
+  const remaining = requireNonNegativeInt(
+    record.remainingOwnedDynamicRuleCount,
+    'revocationAckResponse.remainingOwnedDynamicRuleCount',
+  );
+  if (remaining !== 0) throw new ResponseSchemaError('revocationAckResponse: rules remaining');
+  return {
+    deviceId: expected.deviceId,
+    receiptId: expected.receiptId,
+    cleanupAcknowledged: true,
+    remainingOwnedDynamicRuleCount: 0,
+  };
+}
+
+export interface UnpairRequestResponse {
+  status: 'pending_android_approval';
+  requestId: string;
+}
+
+export interface UnpairRequestExpectation {
+  requestId: string;
+}
+
+const UNPAIR_REQUEST_RESPONSE_KEYS = ['status', 'requestId'] as const;
+
+export function parseUnpairRequestResponse(
+  value: JsonValue,
+  expected: UnpairRequestExpectation,
+): UnpairRequestResponse {
+  const record = exactObject(value, UNPAIR_REQUEST_RESPONSE_KEYS, 'unpairRequestResponse');
+  if (record.status !== 'pending_android_approval') {
+    throw new ResponseSchemaError('unpairRequestResponse: unexpected status');
+  }
+  if (typeof record.requestId !== 'string' || !UUID_RE.test(record.requestId)) {
+    throw new ResponseSchemaError('unpairRequestResponse: invalid requestId');
+  }
+  if (record.requestId !== expected.requestId) {
+    throw new ResponseSchemaError('unpairRequestResponse: requestId mismatch');
+  }
+  return { status: 'pending_android_approval', requestId: expected.requestId };
+}
+
 function requireBase64UrlOfLength(value: JsonValue, what: string, expectedLength: number): string {
   if (typeof value !== 'string') throw new ResponseSchemaError(`${what}: expected base64url string`);
   let bytes;

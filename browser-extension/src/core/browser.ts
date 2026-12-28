@@ -43,6 +43,7 @@ export interface RuntimeApiLike {
   };
   openOptionsPage(): Promise<void> | void;
   sendMessage(message: unknown): Promise<unknown>;
+  setUninstallURL?(url: string): Promise<void> | void;
 }
 
 export interface AlarmLike {

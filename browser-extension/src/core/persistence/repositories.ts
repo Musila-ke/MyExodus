@@ -7,6 +7,8 @@ export const META_KEYS = Object.freeze({
   activeDataset: 'activeDataset',
   syncState: 'syncState',
   policyIntegrity: 'policyIntegrity',
+  uninstallSignal: 'uninstallSignal',
+  unpairRequest: 'unpairRequest',
 });
 
 export interface MetaRecord<T> {

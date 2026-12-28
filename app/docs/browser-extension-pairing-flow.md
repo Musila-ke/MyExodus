@@ -100,14 +100,17 @@ browser-extension/
   the transcript — before anything is persisted. Every failure finishes `failed` with the
   verify code (`enrollment_mismatch`, `decrypt_failed`, `signature_invalid`,
   `policy_binding_mismatch`, `initial_policy_mismatch`, …) and leaves the database untouched.
-- `pinRecords` writes, in ONE readwrite transaction over `policy`, `deviceKeys` and `meta`:
-  the enrollment record (`accountUid`, `deviceId`, `policyEpoch`, `androidPolicyKeyId`,
-  `androidPolicyPublicKey`, `initialRevision`, `initialPolicyDigestHex`, `pinnedAtMs`), the
+- `pinRecords` writes, in ONE readwrite transaction over `policy`, `deviceKeys`, `meta` and
+  `cleanupPending` (Step 12, ADR #371): the enrollment record (`accountUid`, `deviceId`,
+  `policyEpoch`, `androidPolicyKeyId`, `androidPolicyPublicKey`, `initialRevision`,
+  `initialPolicyDigestHex`, `pinnedAtMs`), the
   verified current policy record (previous/current cleared first), clears
   `meta.policyIntegrity` to `null`, patches the stored status `deviceAuthorization: 'paired'`,
-  demotes any other `active` device key record to `recovery_required`, and stores the new
-  active `DeviceKeyRecord` (private `CryptoKey`s included). `storage_unavailable` keeps the
-  session pending so the next `confirm()` replays the same completion and re-attempts the pin.
+  clears any stale `cleanupPending` revocation tombstone and deletes the
+  `unpairRequest`/`uninstallSignal` meta keys, demotes any other `active` device key record to
+  `recovery_required`, and stores the new active `DeviceKeyRecord` (private `CryptoKey`s
+  included). `storage_unavailable` keeps the session pending so the next `confirm()` replays
+  the same completion and re-attempts the pin.
 - On success the phase is `completed`; `onPaired` runs the sync coordinator and its
   `SyncStatus` is exposed on the snapshot (`syncStatus`).
 
@@ -204,6 +207,7 @@ re-verification of the device proof over the JCS-only transcript digest, replay 
   poll alarm exists.
 - **No diagnostics rows yet.** Pairing outcomes are returned as closed error codes but are not
   recorded on the extension telemetry rail (Steps 13–14).
-- **`uninstallSignalUrl` / `uninstallSignalExpiresAtServerMs` remain parsed-and-ignored** until
-  Step 12.
+- **`uninstallSignalUrl` / `uninstallSignalExpiresAtServerMs`** were parsed-and-ignored at this
+  step; Step 12 (ADR #371) now validates, stores and applies them, and the pin transaction
+  clears `cleanupPending` + the `unpairRequest`/`uninstallSignal` meta keys.
 - D5 SafeSearch addendum still missing (no PolicySnapshot v1 field).

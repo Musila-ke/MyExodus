@@ -4,7 +4,7 @@
 // against verified server time, repairs DNR drift, and persists server-time anchors, freshness,
 // quota downgrades and retry backoff. The local wall clock never upgrades freshness or expiry.
 import type { FetchLike, SyncRequestBody } from '../api/client.ts';
-import { sendAckRequest, sendSyncRequest } from '../api/client.ts';
+import { sendAckRequest, sendSyncRequest, sendUnpairRequest } from '../api/client.ts';
 import { BrowserApiError } from '../api/errors.ts';
 import type { SyncResponse } from '../api/schemas.ts';
 import { verifyServerTimeProof } from '../api/timeProof.ts';
@@ -30,6 +30,7 @@ import {
   readMeta,
   readStoredStatus,
   transactionDone,
+  writeMeta,
   writeStoredStatus,
 } from '../persistence/repositories.ts';
 import {
@@ -43,6 +44,8 @@ import {
   type PolicyEnrollmentRecord,
   type VerifiedPolicyRecord,
 } from '../policy/store.ts';
+import { isRevocationPending } from '../revocation/cleanup.ts';
+import { createRevocationCleanup } from '../revocation/flow.ts';
 import { HOST_ACCESS_VALUES, type HostAccess } from '../status/dimensions.ts';
 import { sanitizeStoredStatus, type StoredStatus } from '../status/snapshot.ts';
 import { ackBodyFromJournal, prepareAcknowledgement } from './ack.ts';
@@ -50,6 +53,7 @@ import { applyPolicyEnvelope } from './policy.ts';
 import { recompileActiveDataset } from './recompile.ts';
 import { computeRetryDelayMs } from './retry.ts';
 import { readSyncState, writeSyncState, type SyncStateRecord } from './state.ts';
+import { parseUninstallSignal, validateUninstallSignal } from './uninstall.ts';
 
 const UINT64_DECIMAL_RE = /^[0-9]{1,20}$/;
 const TOKEN_CONTROL_RE = /[\u0000-\u001f\u007f]/g;
@@ -79,6 +83,12 @@ export interface StartupOutcome {
   sync: SyncOutcome;
 }
 
+export interface UnpairRequestResult {
+  ok: boolean;
+  reason?: string;
+  requestId?: string;
+}
+
 export interface SyncCoordinatorDeps {
   openDb: () => Promise<IDBDatabase>;
   ruleManager: RuleManager;
@@ -95,6 +105,7 @@ export interface SyncCoordinatorDeps {
   random?: () => number;
   scheduleRetry?: (delayMs: number) => Promise<void> | void;
   clearRetry?: () => Promise<void> | void;
+  setUninstallUrl?: (url: string) => Promise<void> | void;
 }
 
 export interface SyncCoordinator {
@@ -103,6 +114,7 @@ export interface SyncCoordinator {
   cheapCheck(): Promise<CheapCheckResult>;
   fullReadback(): Promise<FullReadbackResult>;
   acknowledgeActivation(record: ActivationJournalRecord): Promise<boolean>;
+  requestUnpair(): Promise<UnpairRequestResult>;
 }
 
 function baseOutcome(status: SyncStatus, code: string | null = null): SyncOutcome {
@@ -192,6 +204,53 @@ async function persistPolicyRecords(
 export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinator {
   const nowMs = input.nowMs ?? (() => Date.now());
   const random = input.random ?? Math.random;
+  const revocationCleanup = createRevocationCleanup({
+    openDb: input.openDb,
+    ruleManager: input.ruleManager,
+    apiBaseUrl: input.apiBaseUrl,
+    controlKey: input.controlKey,
+    nowMs,
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+  });
+
+  async function applyUninstallUrl(url: string): Promise<void> {
+    if (!input.setUninstallUrl) return;
+    try {
+      await input.setUninstallUrl(url);
+    } catch {
+      // setUninstallURL is best effort; the stored capability is re-applied on the next sync.
+    }
+  }
+
+  async function applyUninstallFromResponse(
+    db: IDBDatabase,
+    url: string | null,
+    expiresAtServerMs: number | null,
+  ): Promise<void> {
+    const signal = validateUninstallSignal(url, expiresAtServerMs, input.apiBaseUrl);
+    if (signal === null) return;
+    try {
+      await writeMeta(db, META_KEYS.uninstallSignal, signal);
+    } catch {
+      // Best effort; the URL from this response is still applied below.
+    }
+    await applyUninstallUrl(signal.url);
+  }
+
+  async function reapplyStoredUninstallUrl(db: IDBDatabase): Promise<void> {
+    if (!input.setUninstallUrl) return;
+    let stored: unknown;
+    try {
+      stored = await readMeta<unknown>(db, META_KEYS.uninstallSignal);
+    } catch {
+      return;
+    }
+    const parsed = parseUninstallSignal(stored);
+    if (parsed === null) return;
+    const signal = validateUninstallSignal(parsed.url, parsed.expiresAtServerMs, input.apiBaseUrl);
+    if (signal === null) return;
+    await applyUninstallUrl(signal.url);
+  }
 
   async function writeStateSafe(db: IDBDatabase, state: SyncStateRecord): Promise<void> {
     try {
@@ -231,6 +290,11 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
         await patchStatus(db, { deviceAuthorization: 'revoked' });
         await writeStateSafe(db, { ...state, retry: null });
         await callClearRetry();
+        try {
+          await revocationCleanup.attempt();
+        } catch {
+          // Cleanup is retried from the revocation-pending path on the next sync.
+        }
         return baseOutcome('revoked', code);
       }
       if (error.code === 'TICKET_INVALID' || error.code === 'DEVICE_STATE_CONFLICT') {
@@ -288,6 +352,19 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
     } catch {
       return baseOutcome('permanent_failure', 'storage_unavailable');
     }
+
+    // Plan §4.14, §8.10: a revoked or cleanup-pending device retries cleanup instead of
+    // syncing, and never re-enables rules.
+    let pendingRevocation = false;
+    try {
+      pendingRevocation = await isRevocationPending(db);
+    } catch {
+      pendingRevocation = false;
+    }
+    if (pendingRevocation) {
+      return baseOutcome('revoked', await revocationCleanup.attempt());
+    }
+    await reapplyStoredUninstallUrl(db);
 
     let keys: DeviceKeyLoadResult;
     try {
@@ -415,6 +492,7 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
       deviceAuthorization: 'paired',
       lastSyncAtServerMs: response.lastSuccessfulSyncAtServerMs,
     });
+    await applyUninstallFromResponse(db, response.uninstallSignalUrl, response.uninstallSignalExpiresAtServerMs);
 
     let existingPolicy: VerifiedPolicyRecord | null;
     try {
@@ -692,17 +770,28 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
 
   async function startup(): Promise<StartupOutcome> {
     let recovery: RecoveryOutcome | null = null;
+    // Plan §4.14: rule recovery must not run for a revoked or cleanup-pending device, or it
+    // could re-enable rules; the sync below retries cleanup instead.
+    let pendingRevocation = false;
     try {
-      recovery = await input.ruleManager.recoverOnStartup();
+      const db = await input.openDb();
+      pendingRevocation = await isRevocationPending(db);
     } catch {
-      recovery = null;
+      pendingRevocation = false;
     }
-    if (recovery !== null) {
+    if (!pendingRevocation) {
       try {
-        const db = await input.openDb();
-        await setDrift(db, driftWorthyReadback(recovery.verification));
+        recovery = await input.ruleManager.recoverOnStartup();
       } catch {
-        // Drift state is rewritten by the sync's own readback path.
+        recovery = null;
+      }
+      if (recovery !== null) {
+        try {
+          const db = await input.openDb();
+          await setDrift(db, driftWorthyReadback(recovery.verification));
+        } catch {
+          // Drift state is rewritten by the sync's own readback path.
+        }
       }
     }
     return { recovery, sync: await sync() };
@@ -744,5 +833,68 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
     return result;
   }
 
-  return { sync, startup, cheapCheck, fullReadback, acknowledgeActivation };
+  async function requestUnpair(): Promise<UnpairRequestResult> {
+    let db: IDBDatabase;
+    try {
+      db = await input.openDb();
+    } catch {
+      return { ok: false, reason: 'storage_unavailable' };
+    }
+    try {
+      if (await isRevocationPending(db)) return { ok: false, reason: 'revoked' };
+    } catch {
+      // Fall through to the key and enrollment checks.
+    }
+    let keys: DeviceKeyLoadResult;
+    try {
+      keys = await loadActiveDeviceKeys(db);
+    } catch {
+      return { ok: false, reason: 'storage_unavailable' };
+    }
+    if (keys.state === 'unpaired') return { ok: false, reason: 'not_paired' };
+    if (keys.state === 'recovery_required') return { ok: false, reason: 'recovery_required' };
+    const deviceKey = keys.record;
+    let enrollment: PolicyEnrollmentRecord | null;
+    try {
+      enrollment = await readPolicyEnrollment(db);
+    } catch {
+      enrollment = null;
+    }
+    if (enrollment === null) return { ok: false, reason: 'not_paired' };
+    if (enrollment.deviceId !== deviceKey.deviceId || enrollment.policyEpoch !== deviceKey.policyEpoch) {
+      return { ok: false, reason: 'recovery_required' };
+    }
+    try {
+      const result = await sendUnpairRequest({
+        apiBaseUrl: input.apiBaseUrl,
+        deviceKey: { deviceId: deviceKey.deviceId, signingPrivateKey: deviceKey.signingPrivateKey },
+        ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+      });
+      try {
+        await writeMeta(db, META_KEYS.unpairRequest, {
+          requestId: result.requestId,
+          requestedAtLocalMs: nowMs(),
+        });
+      } catch {
+        // The request is recorded server-side; the local marker is advisory for the UI.
+      }
+      return { ok: true, requestId: result.requestId };
+    } catch (error) {
+      if (error instanceof BrowserApiError) {
+        if (error.code === 'DEVICE_REVOKED') {
+          await patchStatus(db, { deviceAuthorization: 'revoked' });
+          return { ok: false, reason: 'revoked' };
+        }
+        if (error.code === 'DEVICE_STATE_CONFLICT') return { ok: false, reason: 'not_paired' };
+        if (error.code === 'TICKET_INVALID' || error.code === 'NOT_FOUND') {
+          return { ok: false, reason: 'recovery_required' };
+        }
+        if (error.retryable) return { ok: false, reason: 'retryable_failure' };
+        return { ok: false, reason: error.code };
+      }
+      return { ok: false, reason: 'permanent_failure' };
+    }
+  }
+
+  return { sync, startup, cheapCheck, fullReadback, acknowledgeActivation, requestUnpair };
 }

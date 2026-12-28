@@ -6,13 +6,13 @@ import type { FetchLike } from './api/client.ts';
 import { PUBLIC_CONFIG } from './config.ts';
 import { createDatasetUpdater } from './dataset/updater.ts';
 import { browserDnrApi, createRuleManager } from './filtering/ruleManager.ts';
-import { MESSAGE_GET_STATUS, isRuntimeMessage, MESSAGE_PAIRING_CANCEL, MESSAGE_PAIRING_CONFIRM, MESSAGE_PAIRING_POLL, MESSAGE_PAIRING_START, MESSAGE_PAIRING_STATE, type SyncNowResult } from './messages.ts';
+import { MESSAGE_GET_STATUS, isRuntimeMessage, MESSAGE_PAIRING_CANCEL, MESSAGE_PAIRING_CONFIRM, MESSAGE_PAIRING_POLL, MESSAGE_PAIRING_START, MESSAGE_PAIRING_STATE, MESSAGE_UNPAIR_REQUEST, type SyncNowResult } from './messages.ts';
 import { createPairingFlow, type PairingFlow } from './pairing/flow.ts';
 import { getDatabase } from './persistence/database.ts';
 import { META_KEYS, readMeta, readStoredStatus, writeMeta } from './persistence/repositories.ts';
 import { readHostAccess } from './status/permissionHealth.ts';
 import { composeStatusSnapshot, type StatusSnapshot } from './status/snapshot.ts';
-import { createSyncCoordinator, type SyncCoordinator, type SyncOutcome } from './sync/coordinator.ts';
+import { createSyncCoordinator, type SyncCoordinator, type SyncOutcome, type UnpairRequestResult } from './sync/coordinator.ts';
 import { applyLocalElapsedDowngrades, readSyncState } from './sync/state.ts';
 
 export const SYNC_ALARM_NAME = 'mx-sync';
@@ -83,6 +83,19 @@ export async function handleRuntimeMessage(
     if (message.type === MESSAGE_PAIRING_CONFIRM) return await pairing.confirm();
     return await pairing.cancel();
   }
+  if (message.type === MESSAGE_UNPAIR_REQUEST) {
+    const coordinator = options.coordinator ?? null;
+    if (coordinator === null || typeof coordinator.requestUnpair !== 'function') {
+      const unavailable: UnpairRequestResult = { ok: false, reason: 'not_available' };
+      return unavailable;
+    }
+    try {
+      return await coordinator.requestUnpair();
+    } catch {
+      const failed: UnpairRequestResult = { ok: false, reason: 'permanent_failure' };
+      return failed;
+    }
+  }
   const coordinator = options.coordinator ?? null;
   if (coordinator === null) {
     const unavailable: SyncNowResult = { ok: false, reason: 'not_available' };
@@ -132,6 +145,7 @@ function createDefaultCoordinator(
     return null;
   }
   const manifest = api.runtime.getManifest();
+  const setUninstallURL = api.runtime.setUninstallURL;
   let coordinator: SyncCoordinator | null = null;
   const ruleManager = createRuleManager({
     openDb: getDatabase,
@@ -162,6 +176,9 @@ function createDefaultCoordinator(
     ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
     scheduleRetry: hooks.scheduleRetry,
     clearRetry: hooks.clearRetry,
+    ...(typeof setUninstallURL === 'function'
+      ? { setUninstallUrl: (url: string) => setUninstallURL.call(api.runtime, url) }
+      : {}),
   });
   return coordinator;
 }
