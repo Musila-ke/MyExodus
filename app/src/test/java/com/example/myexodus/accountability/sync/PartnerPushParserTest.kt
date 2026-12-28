@@ -472,6 +472,90 @@ class PartnerPushParserTest {
     }
 
     @Test
+    fun browserAlertWake_parsesUninstallSignalAndPermissionKinds() {
+        // #187 (ADR #378): the uninstall removal signal and the closed permission-loss kinds.
+        assertEquals(
+            PartnerPushWake.BrowserAlert(
+                MESSAGE_ID, PartnerPushParser.KIND_BROWSER_UNINSTALL, PAIR_ID,
+            ),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_UNINSTALL_SIGNAL", "id" to MESSAGE_ID,
+                    "pairId" to PAIR_ID,
+                ),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.BrowserAlert(MESSAGE_ID, PartnerPushParser.KIND_BROWSER_UNINSTALL),
+            PartnerPushParser.parse(
+                mapOf("v" to "1", "type" to "PARTNER_UNINSTALL_SIGNAL", "id" to MESSAGE_ID),
+            ),
+        )
+        for (kind in listOf(
+            PartnerPushParser.KIND_HOST_ACCESS_LOST,
+            PartnerPushParser.KIND_PRIVATE_WINDOW_LOST,
+        )) {
+            assertEquals(
+                PartnerPushWake.BrowserAlert(MESSAGE_ID, kind, PAIR_ID),
+                PartnerPushParser.parse(
+                    mapOf(
+                        "v" to "1", "type" to "PARTNER_BROWSER_ALERT", "id" to MESSAGE_ID,
+                        "kind" to kind, "pairId" to PAIR_ID,
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun browserAlertWake_withAnUnknownKindOrBadId_isIgnored() {
+        // The alert type carries only the two permission kinds; UNINSTALL rides its own type.
+        for (kind in listOf("UNINSTALL", "host_access_lost", "", "FREE TEXT")) {
+            assertEquals(
+                "kind=$kind",
+                PartnerPushWake.Ignored,
+                PartnerPushParser.parse(
+                    mapOf(
+                        "v" to "1", "type" to "PARTNER_BROWSER_ALERT", "id" to MESSAGE_ID,
+                        "kind" to kind,
+                    ),
+                ),
+            )
+        }
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(
+                mapOf("v" to "1", "type" to "PARTNER_BROWSER_ALERT", "kind" to "HOST_ACCESS_LOST"),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_BROWSER_ALERT", "id" to "has space",
+                    "kind" to "HOST_ACCESS_LOST",
+                ),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(mapOf("v" to "1", "type" to "PARTNER_UNINSTALL_SIGNAL")),
+        )
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(
+                mapOf("v" to "1", "type" to "PARTNER_UNINSTALL_SIGNAL", "id" to "has space"),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(
+                mapOf("v" to "2", "type" to "PARTNER_UNINSTALL_SIGNAL", "id" to MESSAGE_ID),
+            ),
+        )
+    }
+
+    @Test
     fun unknownOrAbsentType_isIgnored() {
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(emptyMap()))
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(mapOf("v" to "1")))

@@ -60,6 +60,16 @@ internal sealed interface PartnerPushWake {
         val cause: String? = null,
     ) : PartnerPushWake
 
+    /** #187 (ADR #378): a desktop browser reported a removal signal (PARTNER_UNINSTALL_SIGNAL,
+     *  plan §14.3 exact wording) or lost an important permission (PARTNER_BROWSER_ALERT,
+     *  closed [kind] vocabulary from /sync transitions). Opaque [notificationId]; [pairId]
+     *  routes the tap to that pair's reports page. */
+    data class BrowserAlert(
+        val notificationId: String,
+        val kind: String,
+        val pairId: String? = null,
+    ) : PartnerPushWake
+
     /** Not ours, an unknown schema version, or a malformed id. */
     object Ignored : PartnerPushWake
 }
@@ -127,6 +137,17 @@ internal object PartnerPushParser {
         CAUSE_DNS_LOOP_DOWN,
         CAUSE_FILTER_DATA,
     )
+
+    /** #187 (ADR #378): functions/browser-extension/browser-alerts.js buildWakeData —
+     *  `{v, type, id, pairId}` for the uninstall removal signal (plan §14.3 exact wording)
+     *  and `{v, type, id, kind, pairId}` for a permission loss; no device or account data. */
+    const val TYPE_PARTNER_UNINSTALL_SIGNAL = "PARTNER_UNINSTALL_SIGNAL"
+    const val TYPE_PARTNER_BROWSER_ALERT = "PARTNER_BROWSER_ALERT"
+    const val KEY_KIND = "kind"
+    const val KIND_BROWSER_UNINSTALL = "UNINSTALL"
+    const val KIND_HOST_ACCESS_LOST = "HOST_ACCESS_LOST"
+    const val KIND_PRIVATE_WINDOW_LOST = "PRIVATE_WINDOW_LOST"
+    private val PERMISSION_ALERT_KINDS = setOf(KIND_HOST_ACCESS_LOST, KIND_PRIVATE_WINDOW_LOST)
 
     /** The notice types `functions/dms-processor.js` dispatches — the app picks the copy. */
     const val NOTICE_AVAILABILITY_6H = "AVAILABILITY_6H"
@@ -228,6 +249,27 @@ internal object PartnerPushParser {
                     }
                     PartnerPushWake.ProtectionUpdate(
                         id, state, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]), cause,
+                    )
+                } else {
+                    PartnerPushWake.Ignored
+                }
+            }
+            TYPE_PARTNER_UNINSTALL_SIGNAL -> {
+                val id = data[KEY_ID]
+                if (id != null && MESSAGE_ID.matches(id)) {
+                    PartnerPushWake.BrowserAlert(
+                        id, KIND_BROWSER_UNINSTALL, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]),
+                    )
+                } else {
+                    PartnerPushWake.Ignored
+                }
+            }
+            TYPE_PARTNER_BROWSER_ALERT -> {
+                val id = data[KEY_ID]
+                val kind = data[KEY_KIND]?.takeIf { it in PERMISSION_ALERT_KINDS }
+                if (id != null && MESSAGE_ID.matches(id) && kind != null) {
+                    PartnerPushWake.BrowserAlert(
+                        id, kind, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]),
                     )
                 } else {
                     PartnerPushWake.Ignored

@@ -414,3 +414,46 @@ test('depsFromEnv: parses a complete environment and rejects malformed pieces', 
   const wrongCurve = Buffer.from(p384.privateKey.export({ type: 'pkcs8', format: 'der' })).toString('base64');
   assert.strictEqual(depsFromEnv({ ...good, MX_BROWSER_CONTROL_KEY_PKCS8_B64: wrongCurve }), null);
 });
+
+// --- permission-loss transitions (#187, ADR #378) ------------------------------------------
+
+test('permissionLossKinds: closed loss-transition matrix — unknown sides and non-loss moves never fire', () => {
+  const { permissionLossKinds, KIND_HOST_ACCESS_LOST, KIND_PRIVATE_WINDOW_LOST } =
+    require('../browser-extension/browser-alerts');
+  assert.deepStrictEqual(
+    permissionLossKinds(
+      { hostAccess: 'all_sites', privateWindowCoverage: 'covered' },
+      { hostAccess: 'restricted', privateWindowCoverage: 'not_covered' },
+    ),
+    [KIND_HOST_ACCESS_LOST, KIND_PRIVATE_WINDOW_LOST],
+  );
+  assert.deepStrictEqual(
+    permissionLossKinds({ hostAccess: 'all_sites' }, { hostAccess: 'missing' }),
+    [KIND_HOST_ACCESS_LOST],
+  );
+  const noFire = [
+    // paired 'unknown' baseline and unknown on either side
+    [{ hostAccess: 'unknown', privateWindowCoverage: 'unknown' },
+      { hostAccess: 'restricted', privateWindowCoverage: 'not_covered' }],
+    [{ hostAccess: 'all_sites', privateWindowCoverage: 'covered' },
+      { hostAccess: 'unknown', privateWindowCoverage: 'unknown' }],
+    // regain and unchanged
+    [{ hostAccess: 'restricted', privateWindowCoverage: 'not_covered' },
+      { hostAccess: 'all_sites', privateWindowCoverage: 'covered' }],
+    [{ hostAccess: 'missing', privateWindowCoverage: 'covered' },
+      { hostAccess: 'all_sites', privateWindowCoverage: 'covered' }],
+    [{ hostAccess: 'all_sites', privateWindowCoverage: 'covered' },
+      { hostAccess: 'all_sites', privateWindowCoverage: 'covered' }],
+    // restricted → missing is not a further loss transition (already alerted)
+    [{ hostAccess: 'restricted' }, { hostAccess: 'missing' }],
+    // enforcement changes never alert (plan §14.3)
+    [{ hostAccess: 'all_sites', enforcement: 'active' },
+      { hostAccess: 'all_sites', enforcement: 'unavailable' }],
+  ];
+  for (const [previous, next] of noFire) {
+    assert.deepStrictEqual(
+      permissionLossKinds(previous, next), [],
+      `${JSON.stringify(previous)} → ${JSON.stringify(next)}`,
+    );
+  }
+});

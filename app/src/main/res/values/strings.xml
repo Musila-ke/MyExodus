@@ -1046,6 +1046,19 @@
     <string name="partner_protection_update_text_degraded_loop_named">%1$s’s phone last reported website blocking is limited because its DNS filter stopped running. Some blocks may not run. Tap to review.</string>
     <string name="partner_protection_update_text_degraded_filter_data">The phone’s last report says website blocking is limited because its website filter data isn’t ready. Some blocks may not run. Tap to review.</string>
     <string name="partner_protection_update_text_degraded_filter_data_named">%1$s’s phone last reported website blocking is limited because its website filter data isn’t ready. Some blocks may not run. Tap to review.</string>
+    <!-- #187 (ADR #378): browser partner alerts — the uninstall removal signal and lost
+         permissions (closed kind vocabulary from /sync transitions). Plan §14.3: the
+         uninstall body is the exact sentence "A desktop browser reported a removal signal."
+         (named or not); never say disablement was detected or that all uninstallations are
+         detected. The unlocked title names the partner from the local pairing label (D16),
+         the lockscreen public copy stays generic. -->
+    <string name="partner_browser_alert_title">Browser protection alert</string>
+    <string name="partner_browser_alert_title_named">Browser alert from %1$s</string>
+    <string name="partner_browser_alert_uninstall">A desktop browser reported a removal signal.</string>
+    <string name="partner_browser_alert_host_access_lost">A desktop browser last reported that its access to websites was turned off. Tap to review.</string>
+    <string name="partner_browser_alert_host_access_lost_named">%1$s’s desktop browser last reported that its access to websites was turned off. Tap to review.</string>
+    <string name="partner_browser_alert_private_window_lost">A desktop browser last reported that blocking in private windows is off. Tap to review.</string>
+    <string name="partner_browser_alert_private_window_lost_named">%1$s’s desktop browser last reported that blocking in private windows is off. Tap to review.</string>
     <string name="partner_reports_sharing_title">What is shared with you</string>
     <string name="partner_reports_sharing_categories_none">No category reports are shared with you right now.</string>
     <string name="partner_reports_protection_sharing_row">Website blocking status</string>

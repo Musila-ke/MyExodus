@@ -127,6 +127,15 @@ On a valid signal the coordinator stores it in `META_KEYS.uninstallSignal` and c
 (`reapplyStoredUninstallUrl`) so a worker restart keeps the capability, and a pairing pin
 clears both meta keys along with the cleanup tombstone.
 
+#187 (ADR #378, Rev 2.3): on the server the consumed signal now queues its closed wake
+`{v:'1', type:'PARTNER_UNINSTALL_SIGNAL', id, pairId}` only to active pairs
+protection-visible to the account (`protectionVisibleForPair` on
+`categorySharingConsent/{uid}` — the browser-rule partner selection, ADR #286); no active
+pair → job `CANCELLED` (`RELATION_REVOKED`), active pairs but none protection-visible →
+`CANCELLED` (`NO_BROWSER_PARTNER`). The extension side is unchanged. The Android phone
+renders the wake locally with the plan §14.3 exact sentence "A desktop browser reported a
+removal signal." Production deploy of this backend change is owner-gated.
+
 ## 6. Presence
 
 No new route or field: presence is updated by the combined `/sync` request (the 15-minute

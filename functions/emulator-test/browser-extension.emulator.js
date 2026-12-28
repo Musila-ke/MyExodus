@@ -26,6 +26,11 @@ const { hashForLog } = require('../browser-extension/observe');
 const { COL, HOUR_MS, DAY_MS, idempotencyDocId, IDEMPOTENCY_RETENTION_MS } = require('../browser-extension/store');
 const { ipRateSuffix } = require('../browser-extension/auth');
 const { runUninstallNotify, runUninstallNotifySweep } = require('../browser-extension/uninstall');
+const {
+  runPermissionNotify, runPermissionNotifySweep,
+  KIND_HOST_ACCESS_LOST, KIND_PRIVATE_WINDOW_LOST,
+  WAKE_TYPE_BROWSER_ALERT, WAKE_TYPE_UNINSTALL,
+} = require('../browser-extension/browser-alerts');
 
 const PROJECT_ID = 'demo-myexodus-browser-extension';
 const UID_OWNER = 'uid-owner-1';
@@ -76,7 +81,7 @@ beforeEach(async () => {
     warn: (event, fields) => logLines.push({ level: 'warn', event, ...fields }),
     error: (event, fields) => logLines.push({ level: 'error', event, ...fields }),
   };
-  for (const collection of [...Object.values(COL), 'pairings', 'users', 'deletionJobs']) {
+  for (const collection of [...Object.values(COL), 'pairings', 'users', 'deletionJobs', 'categorySharingConsent']) {
     await db.recursiveDelete(db.collection(collection));
   }
   for (const uid of [UID_OWNER, UID_PARTNER, UID_OTHER]) {
@@ -2438,6 +2443,9 @@ test('uninstall signal: expired capability returns the landing page but records 
 
 test('uninstall notify: closed wake token to active partners, one send per job, sweep cancels and retries', async () => {
   await db.doc('pairings/pair-1').set({ status: 'active', members: [UID_OWNER, UID_PARTNER] });
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({
+    protectionSharing: true, protectionPairIds: ['pair-1'],
+  });
   await db.doc(`users/${UID_PARTNER}/push_installations/inst-1`).set({
     provider: 'fcm', token: 'partner-fcm-token-1', stale: false, pushEligible: true,
   });
@@ -2510,6 +2518,252 @@ test('uninstall notify: closed wake token to active partners, one send per job, 
   assert.strictEqual(sweepCalls[0].wakeData.pairId, 'pair-1');
   assert.strictEqual((await db.doc(`${COL.uninstallNotifications}/dev-d`).get()).get('status'), 'SENT');
   assert.strictEqual((await db.doc(`${COL.uninstallNotifications}/dev-e`).get()).get('status'), 'CANCELLED');
+});
+
+test('uninstall notify: browser-rule partner only — protectionPairIds filters, legacy consent keeps all active pairs, no-browser-partner cancels', async () => {
+  // #187 (ADR #378): the wake follows the phone-published protection selection, never every
+  // active pair. pair-1 is the browser-rule partner; pair-2 is active but not selected.
+  await db.doc('pairings/pair-1').set({ status: 'active', members: [UID_OWNER, UID_PARTNER] });
+  await db.doc('pairings/pair-2').set({ status: 'active', members: [UID_OWNER, UID_OTHER] });
+  await db.doc(`users/${UID_PARTNER}/push_installations/inst-p`).set({
+    provider: 'fcm', token: 'partner-token', stale: false, pushEligible: true,
+  });
+  await db.doc(`users/${UID_OTHER}/push_installations/inst-o`).set({
+    provider: 'fcm', token: 'other-token', stale: false, pushEligible: true,
+  });
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({
+    protectionSharing: true, protectionPairIds: ['pair-1'],
+  });
+  const notificationId = nodeCrypto.randomUUID();
+  await db.doc(`${COL.uninstallNotifications}/dev-browser`).set({
+    deviceId: 'dev-browser', accountUid: UID_OWNER, notificationId,
+    status: 'PENDING', attempts: 0, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const calls = [];
+  const outcome = await runUninstallNotify({
+    db, deviceId: 'dev-browser',
+    send: async (installation, wakeData) => { calls.push({ installation, wakeData }); },
+    now: () => NOW,
+  });
+  assert.deepStrictEqual(outcome, { status: 'SENT', sent: 1 });
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].installation.id, 'inst-p');
+  assert.deepStrictEqual(calls[0].wakeData, {
+    v: '1', type: WAKE_TYPE_UNINSTALL, id: notificationId, pairId: 'pair-1',
+  });
+
+  // Legacy consent doc without protectionPairIds: all active pairs stay valid (old clients).
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({ protectionSharing: true });
+  const legacyCalls = [];
+  await db.doc(`${COL.uninstallNotifications}/dev-legacy`).set({
+    deviceId: 'dev-legacy', accountUid: UID_OWNER, notificationId: nodeCrypto.randomUUID(),
+    status: 'PENDING', attempts: 0, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const legacy = await runUninstallNotify({
+    db, deviceId: 'dev-legacy',
+    send: async (installation, wakeData) => { legacyCalls.push({ installation, wakeData }); },
+    now: () => NOW,
+  });
+  assert.deepStrictEqual(legacy, { status: 'SENT', sent: 2 });
+  assert.deepStrictEqual(legacyCalls.map((c) => c.wakeData.pairId).sort(), ['pair-1', 'pair-2']);
+
+  // Active pair exists but no live browser-rule partner: cancelled with its own reason.
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({
+    protectionSharing: true, protectionPairIds: ['some-other-pair'],
+  });
+  await db.doc(`${COL.uninstallNotifications}/dev-noweb`).set({
+    deviceId: 'dev-noweb', accountUid: UID_OWNER, notificationId: nodeCrypto.randomUUID(),
+    status: 'PENDING', attempts: 0, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const noBrowser = await runUninstallNotify({ db, deviceId: 'dev-noweb', send: async () => {}, now: () => NOW });
+  assert.deepStrictEqual(noBrowser, { status: 'CANCELLED' });
+  const noBrowserJob = await db.doc(`${COL.uninstallNotifications}/dev-noweb`).get();
+  assert.strictEqual(noBrowserJob.get('cancelReason'), 'NO_BROWSER_PARTNER');
+
+  // Protection sharing off: nobody is eligible, still not a revoked relation.
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({
+    protectionSharing: false, protectionPairIds: ['pair-1'],
+  });
+  await db.doc(`${COL.uninstallNotifications}/dev-off`).set({
+    deviceId: 'dev-off', accountUid: UID_OWNER, notificationId: nodeCrypto.randomUUID(),
+    status: 'PENDING', attempts: 0, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const off = await runUninstallNotify({ db, deviceId: 'dev-off', send: async () => {}, now: () => NOW });
+  assert.deepStrictEqual(off, { status: 'CANCELLED' });
+  assert.strictEqual(
+    (await db.doc(`${COL.uninstallNotifications}/dev-off`).get()).get('cancelReason'),
+    'NO_BROWSER_PARTNER',
+  );
+});
+
+test('sync permission loss: real transitions queue one alert job per kind; neutral, unknown and enforcement changes never do', async () => {
+  const device = await pairedDevice();
+  const { deviceId, browserSigning } = device;
+  const sync = async (overrides) => {
+    const res = await deviceRequest({
+      deviceId, signingKey: browserSigning, method: 'POST',
+      path: `/api/v1/browser/devices/${deviceId}/sync`, body: syncBodyOf(overrides),
+    });
+    assert.strictEqual(res.res.status, 200, res.res.body.toString());
+  };
+  const jobs = async () => (await db.collection(COL.permissionNotifications).get()).docs
+    .map((doc) => ({ id: doc.id, ...doc.data() }));
+
+  // First sync reports all_sites/covered from the paired 'unknown' baseline: no alert.
+  await sync({});
+  assert.deepStrictEqual(await jobs(), []);
+
+  // Host access dropped from all_sites to restricted: one HOST_ACCESS_LOST job.
+  await sync({ hostAccess: 'restricted' });
+  let rows = await jobs();
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].kind, KIND_HOST_ACCESS_LOST);
+  assert.strictEqual(rows[0].deviceId, deviceId);
+  assert.strictEqual(rows[0].accountUid, UID_OWNER);
+  assert.strictEqual(rows[0].status, 'PENDING');
+  assert.strictEqual(rows[0].attempts, 0);
+  assert.strictEqual(rows[0].createdAtServerMs, NOW);
+  assert.match(rows[0].id, /^[0-9a-f-]{36}$/);
+
+  // The same restricted value on the next sync is not a new transition.
+  await sync({ hostAccess: 'restricted' });
+  assert.strictEqual((await jobs()).length, 1);
+
+  // Regaining access and losing it again is a new loss event.
+  await sync({ hostAccess: 'all_sites' });
+  assert.strictEqual((await jobs()).length, 1);
+  await sync({ hostAccess: 'missing' });
+  assert.strictEqual((await jobs()).length, 2);
+
+  // Unknown on either side never fires.
+  await sync({ hostAccess: 'all_sites' });
+  await sync({ hostAccess: 'unknown' });
+  await sync({ hostAccess: 'all_sites' });
+  assert.strictEqual((await jobs()).length, 2);
+
+  // Enforcement changes never alert (plan §14.3: never infer disablement).
+  await sync({ enforcement: 'unavailable' });
+  await sync({ enforcement: 'partial' });
+  await sync({ enforcement: 'active' });
+  assert.strictEqual((await jobs()).length, 2);
+
+  // Private-window coverage covered → not_covered is its own kind.
+  await sync({ privateWindowCoverage: 'not_covered' });
+  rows = await jobs();
+  assert.strictEqual(rows.length, 3);
+  assert.strictEqual(rows.filter((row) => row.kind === KIND_PRIVATE_WINDOW_LOST).length, 1);
+
+  // Both losses reported in one sync queue both kinds.
+  await sync({ privateWindowCoverage: 'covered', hostAccess: 'all_sites' });
+  await sync({ hostAccess: 'restricted', privateWindowCoverage: 'not_covered' });
+  rows = await jobs();
+  assert.strictEqual(rows.length, 5);
+  assert.strictEqual(rows.filter((row) => row.kind === KIND_HOST_ACCESS_LOST).length, 3);
+  assert.strictEqual(rows.filter((row) => row.kind === KIND_PRIVATE_WINDOW_LOST).length, 2);
+
+  // The existing permission-change event still logs alongside the queued alert.
+  assert.ok(logLines.some((line) => line.event === 'device_permission_changed'));
+  assert.ok(logLines.some((line) => line.event === 'permission_alert_queued' && line.kind === KIND_HOST_ACCESS_LOST));
+});
+
+test('permission alert notify: closed browser-alert wake to browser-rule partners, sweep cancels and retries', async () => {
+  await db.doc('pairings/pair-1').set({ status: 'active', members: [UID_OWNER, UID_PARTNER] });
+  await db.doc('pairings/pair-2').set({ status: 'active', members: [UID_OWNER, UID_OTHER] });
+  await db.doc(`users/${UID_PARTNER}/push_installations/inst-1`).set({
+    provider: 'fcm', token: 'partner-fcm-token-1', stale: false, pushEligible: true,
+  });
+  await db.doc(`users/${UID_OTHER}/push_installations/inst-2`).set({
+    provider: 'fcm', token: 'other-fcm-token-2', stale: false, pushEligible: true,
+  });
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({
+    protectionSharing: true, protectionPairIds: ['pair-1'],
+  });
+
+  const alertId = nodeCrypto.randomUUID();
+  await db.doc(`${COL.permissionNotifications}/${alertId}`).set({
+    deviceId: 'dev-p1', accountUid: UID_OWNER, kind: KIND_HOST_ACCESS_LOST,
+    status: 'PENDING', attempts: 0, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const calls = [];
+  const outcome = await runPermissionNotify({
+    db, notificationId: alertId,
+    send: async (installation, wakeData) => { calls.push({ installation, wakeData }); },
+    now: () => NOW,
+  });
+  assert.deepStrictEqual(outcome, { status: 'SENT', sent: 1 });
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].installation.id, 'inst-1');
+  assert.deepStrictEqual(calls[0].wakeData, {
+    v: '1', type: WAKE_TYPE_BROWSER_ALERT, id: alertId, kind: KIND_HOST_ACCESS_LOST, pairId: 'pair-1',
+  });
+  const sentJob = await db.doc(`${COL.permissionNotifications}/${alertId}`).get();
+  assert.strictEqual(sentJob.get('status'), 'SENT');
+  assert.strictEqual(sentJob.get('attempts'), 1);
+  assert.strictEqual(sentJob.get('lastSentAtMs'), NOW);
+  const again = await runPermissionNotify({ db, notificationId: alertId, send: async () => {}, now: () => NOW });
+  assert.deepStrictEqual(again, { status: 'SENT' });
+
+  // No browser-rule partner (protectionPairIds misses every active pair): cancelled, not sent.
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({
+    protectionSharing: true, protectionPairIds: [],
+  });
+  const noPartnerId = nodeCrypto.randomUUID();
+  await db.doc(`${COL.permissionNotifications}/${noPartnerId}`).set({
+    deviceId: 'dev-p2', accountUid: UID_OWNER, kind: KIND_PRIVATE_WINDOW_LOST,
+    status: 'PENDING', attempts: 0, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const cancelled = await runPermissionNotify({
+    db, notificationId: noPartnerId, send: async () => {}, now: () => NOW,
+  });
+  assert.deepStrictEqual(cancelled, { status: 'CANCELLED' });
+  const cancelledJob = await db.doc(`${COL.permissionNotifications}/${noPartnerId}`).get();
+  assert.strictEqual(cancelledJob.get('status'), 'CANCELLED');
+  assert.strictEqual(cancelledJob.get('cancelReason'), 'NO_BROWSER_PARTNER');
+
+  // No active pairing at all: RELATION_REVOKED.
+  const revokedId = nodeCrypto.randomUUID();
+  await db.doc(`${COL.permissionNotifications}/${revokedId}`).set({
+    deviceId: 'dev-p3', accountUid: 'uid-lonely', kind: KIND_HOST_ACCESS_LOST,
+    status: 'PENDING', attempts: 0, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const revoked = await runPermissionNotify({ db, notificationId: revokedId, send: async () => {}, now: () => NOW });
+  assert.deepStrictEqual(revoked, { status: 'CANCELLED' });
+  assert.strictEqual(
+    (await db.doc(`${COL.permissionNotifications}/${revokedId}`).get()).get('cancelReason'),
+    'RELATION_REVOKED',
+  );
+
+  // Retry budget: the 5th failed attempt is terminal; the sweep processes PENDING rows.
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({
+    protectionSharing: true, protectionPairIds: ['pair-1'],
+  });
+  const failId = nodeCrypto.randomUUID();
+  await db.doc(`${COL.permissionNotifications}/${failId}`).set({
+    deviceId: 'dev-p4', accountUid: UID_OWNER, kind: KIND_HOST_ACCESS_LOST,
+    status: 'PENDING', attempts: 4, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const failingSend = async () => { const e = new Error('send failed'); e.code = 'UNAVAILABLE'; throw e; };
+  const failed = await runPermissionNotify({ db, notificationId: failId, send: failingSend, now: () => NOW });
+  assert.deepStrictEqual(failed, { status: 'FAILED', sent: 0 });
+  assert.strictEqual((await db.doc(`${COL.permissionNotifications}/${failId}`).get()).get('status'), 'FAILED');
+
+  const sweepId = nodeCrypto.randomUUID();
+  await db.doc(`${COL.permissionNotifications}/${sweepId}`).set({
+    deviceId: 'dev-p5', accountUid: UID_OWNER, kind: KIND_PRIVATE_WINDOW_LOST,
+    status: 'PENDING', attempts: 0, createdAtServerMs: NOW, updatedAtMs: NOW,
+  });
+  const sweepCalls = [];
+  const sweep = await runPermissionNotifySweep({
+    db,
+    send: async (installation, wakeData) => { sweepCalls.push({ installation, wakeData }); },
+    now: () => NOW,
+  });
+  assert.deepStrictEqual(sweep, { examined: 1, sent: 1 });
+  assert.strictEqual(sweepCalls.length, 1);
+  assert.deepStrictEqual(sweepCalls[0].wakeData, {
+    v: '1', type: WAKE_TYPE_BROWSER_ALERT, id: sweepId, kind: KIND_PRIVATE_WINDOW_LOST, pairId: 'pair-1',
+  });
+  assert.strictEqual((await db.doc(`${COL.permissionNotifications}/${sweepId}`).get()).get('status'), 'SENT');
 });
 
 // --- rate limits ---------------------------------------------------------------------------

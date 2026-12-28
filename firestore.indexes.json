@@ -106,6 +106,14 @@
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "attempts", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "browserPermissionNotifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "attempts", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

@@ -1,8 +1,8 @@
 'use strict';
 // Deployment entry for the browser extension API (plan §4.11, §8.7): environment-derived
 // dependencies (control signing key, HMAC ticket keys, allowed Chromium extension IDs), the
-// transport-neutral handler, the Cloud Functions HTTP adapter and the uninstall wake
-// trigger/sweep.
+// transport-neutral handler, the Cloud Functions HTTP adapter and the uninstall and
+// permission-alert wake triggers/sweeps.
 
 const nodeCrypto = require('node:crypto');
 const { randomUUID } = require('node:crypto');
@@ -20,6 +20,12 @@ const {
   createUninstallNotifyTrigger,
   createUninstallNotifySweep,
 } = require('./uninstall');
+const {
+  runPermissionNotify,
+  runPermissionNotifySweep,
+  createPermissionNotifyTrigger,
+  createPermissionNotifySweep,
+} = require('./browser-alerts');
 
 const DEFAULT_PUBLIC_BASE_URL = 'https://myexodus-53804.web.app';
 const CHROMIUM_ID_RE = /^[a-p]{32}$/;
@@ -162,4 +168,8 @@ module.exports = {
   runUninstallNotifySweep,
   createUninstallNotifyTrigger,
   createUninstallNotifySweep,
+  runPermissionNotify,
+  runPermissionNotifySweep,
+  createPermissionNotifyTrigger,
+  createPermissionNotifySweep,
 };

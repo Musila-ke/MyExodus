@@ -47,6 +47,7 @@ const {
   isDeviceIdHeader,
 } = require('./auth');
 const { issueUninstallCapability } = require('./uninstall');
+const { permissionLossKinds } = require('./browser-alerts');
 
 const CHALLENGE_KEYS = ['method', 'path', 'requestId', 'bodySha256', 'scope', 'clientNonce'];
 const SYNC_KEYS = [
@@ -261,11 +262,26 @@ async function syncDevice(ctx) {
 
     const permissionChanged = patch.hostAccess !== undefined || patch.enforcement !== undefined ||
       patch.privateWindowCoverage !== undefined;
+    // #187 (ADR #378): a real loss transition queues one durable partner-alert job per kind
+    // in the same transaction, so a reported loss can never commit without its notification.
+    const permissionLosses = permissionLossKinds(fresh, body);
+    for (const kind of permissionLosses) {
+      tx.set(ctx.db.doc(`${COL.permissionNotifications}/${randomUUID()}`), {
+        deviceId,
+        accountUid: fresh.accountUid,
+        kind,
+        status: 'PENDING',
+        attempts: 0,
+        createdAtServerMs: nowMs,
+        updatedAtMs: nowMs,
+      });
+    }
     if (Object.keys(patch).length > 0) tx.set(deviceRef, patch, { merge: true });
     return {
       policyEnvelope,
       datasetManifest,
       permissionChanged,
+      permissionLosses,
       uninstallSignalUrl: issued
         ? `${ctx.deps.publicBaseUrl}/api/v1/browser/uninstall-signal/${issued.capability}`
         : null,
@@ -281,6 +297,9 @@ async function syncDevice(ctx) {
       enforcement: body.enforcement,
       privateWindowCoverage: body.privateWindowCoverage,
     });
+  }
+  for (const kind of outcome.permissionLosses) {
+    logEvent(ctx.deps, 'info', 'permission_alert_queued', { device: hashForLog(deviceId), kind });
   }
   return {
     status: 200,

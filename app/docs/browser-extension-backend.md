@@ -11,24 +11,28 @@ HTTP rewrite `/api/v1/**` → `mxBrowserApi`, see `firebase.json`). Verified 202
 - No challenge-nonce collection and no per-poll durable nonce record exist (asserted by exact
   `listCollections` in emulator test 1; challenge is stateless — same `requestId` twice succeeds,
   test 20).
+- #187 browser partner alerts (ADR #378, Rev 2.3), verified 2026-12-29: `npm test` 335/335,
+  `npm run test:browser-extension` 35/35 (uninstall recipient routing + cancel reasons, /sync
+  loss-transition matrix, permission-alert dispatch + sweep); production deploy OWNER-GATED.
 
 ## 1. Code map
 
 | File | Responsibility |
 |---|---|
 | `http.js` | Strict route table (20 routes), CORS transport policy, exact-JCS body parsing, request-ID rules, response shaping, error contract, central request/rejection logging |
-| `index.js` | Env-derived deps (`MX_BROWSER_CONTROL_KEY_*`, `MX_BROWSER_TICKET_KEYS`, `MX_BROWSER_CHROMIUM_EXTENSION_IDS`, `MX_PUBLIC_BASE_URL`), Cloud Functions adapter, uninstall trigger/sweep wiring |
+| `index.js` | Env-derived deps (`MX_BROWSER_CONTROL_KEY_*`, `MX_BROWSER_TICKET_KEYS`, `MX_BROWSER_CHROMIUM_EXTENSION_IDS`, `MX_PUBLIC_BASE_URL`), Cloud Functions adapter, uninstall + permission-alert trigger/sweep wiring |
 | `errors.js` | Closed error catalogue `{ code → [status, message] }`, `retryable = status 429/503` |
 | `auth.js` | `authenticateAndroid` (Firebase ID token, revocation check, active profile), `verifyDeviceRequest` (ticket + device signature), fixed-window rate limits, time proofs |
 | `protocol.js` / `crypto.js` | HMAC tickets, signing messages, time proofs, revocation receipts, P-256/JCS helpers (Step 2 — Android + extension mirrors share the same vectors) |
 | `store.js` | Collections, constants, idempotency doc-id/record/replay, account-timezone day/hour buckets, device list item, cursor codec, revocation builder |
 | `routes-public.js` | Pairing create/poll/complete, dataset manifest/pack, uninstall landing callback |
-| `routes-device.js` | Device challenge, sync, ack, unpair-request, revocation-receipt, revocation-ack |
+| `routes-device.js` | Device challenge, sync (queues browser permission-loss alert jobs, #187), ack, unpair-request, revocation-receipt, revocation-ack |
 | `routes-telemetry.js` | Approximate category telemetry ingestion |
 | `routes-android-pairing.js` | Policy-key registration/rotation, pairing approval |
 | `routes-android-devices.js` | Device list, policy publish, revoke, unpair decision |
 | `routes-partner.js` | Partner category summary |
-| `uninstall.js` | Uninstall capability issue/consume, notify job, sweep, triggers |
+| `browser-alerts.js` | #187 browser partner alerts: recipient selection (`eligiblePartnersOf` via `protectionVisibleForPair`), `permissionLossKinds` transition matrix, shared `dispatchToPartners`, permission-alert job notify/sweep, trigger/sweep wiring |
+| `uninstall.js` | Uninstall capability issue/consume, notify job (routed through `browser-alerts`), sweep, triggers |
 | `observe.js` | `hashForLog` (sha256 hex slice 0..12) and `logEvent` (structured closed-token logs; `deps.log` injectable) |
 | `validators.js` / `json.js` | Exact-key set checks, JCS canonicalization, strict JSON parser |
 
@@ -163,15 +167,17 @@ IP buckets key on `sha256Hex(ip).slice(0, 24)` (raw IP never stored). All return
 | `browserTelemetryDeviceDaily` | `<deviceId>__<day>` | `{deviceId, accountUid, day, counts, updatedAtServerMs}` (cap 2,000 per category per device-day) |
 | `browserTelemetryAccountDaily` | `<accountUid>__<day>` | `{accountUid, day, counts, updatedAtServerMs}` + `telemetryIncomplete: true` when a daily cap was hit — the partner summary reads this doc |
 | `browserUninstallCapabilities` | `<sha256(capability)>` | `{deviceId, accountUid, createdAtServerMs, expiresAtServerMs, consumedAtServerMs}` (90-day lifetime, rotated by sync below 14 days; raw capability never stored) |
-| `browserUninstallNotifications` | `<deviceId>` (one job per device) | `{deviceId, accountUid, notificationId, status: PENDING\|SENT\|FAILED\|CANCELLED, attempts, createdAtServerMs, updatedAtMs, lastSentAtMs?, cancelReason?}` |
+| `browserUninstallNotifications` | `<deviceId>` (one job per device) | `{deviceId, accountUid, notificationId, status: PENDING\|SENT\|FAILED\|CANCELLED, attempts, createdAtServerMs, updatedAtMs, lastSentAtMs?, cancelReason?}`; recipients = active pairs protection-visible to this account (#187) |
+| `browserPermissionNotifications` | `<uuid>` (one job per loss kind per transition, #187) | `{deviceId, accountUid, kind: HOST_ACCESS_LOST\|PRIVATE_WINDOW_LOST, status: PENDING\|SENT\|FAILED\|CANCELLED, attempts, createdAtServerMs, updatedAtMs, lastSentAtMs?, cancelReason?}` |
 | `browserDatasetCurrent` | `current` | `{manifest, datasetVersion, manifestText, etag}` |
 | `browserDatasetPacks` | `<version>` | `{chunks, compressedBytes, sha256}` |
 | `browserDatasetPackChunks` | `<version>__<index>` | `{dataBase64}` |
 | `rate-limits` | `browserPairing*_*`, `browserChallenge*_*` | fixed-window counters |
 
 `browserDevices` has index `(accountUid ASC, createdAtServerMs ASC, deviceId ASC)` for the
-opaque cursor pagination (50/page). `browserUninstallNotifications` has index
-`(status ASC, attempts ASC)` for the sweep. The three `browserDataset*` documents are
+opaque cursor pagination (50/page). `browserUninstallNotifications` and
+`browserPermissionNotifications` each have index `(status ASC, attempts ASC)` for the sweep.
+The three `browserDataset*` documents are
 written only by the Step 4 dataset publisher (`app/docs/browser-extension-dataset-publisher.md`);
 the API only reads them for the manifest and pack routes.
 
@@ -213,6 +219,11 @@ the API only reads them for the manifest and pack routes.
   1 h, rotates the uninstall capability when missing/under 14 days, returns the stored policy
   envelope when the browser is behind the current epoch/revision, returns the dataset manifest
   when the browser is behind the current dataset version, and returns `serverTimeProof`.
+  #187: a real permission-loss transition (`hostAccess` `all_sites` → `restricted`|`missing`
+  = `HOST_ACCESS_LOST`; `privateWindowCoverage` `covered` → `not_covered` =
+  `PRIVATE_WINDOW_LOST`) writes one `browserPermissionNotifications/{uuid}` job per kind in
+  the same transaction as the device patch. `unknown` on either side never fires; regain,
+  `restricted` → `missing`, unchanged values and enforcement changes never fire.
 - **Telemetry.** One batch = 1–4 unique categories with `countDelta` 1..500
   (> 500 → 422 `TELEMETRY_BATCH_TOO_LARGE`). Buckets are account-local (`timeZone` on the
   account doc): hourly cap 20 per device/category → 429 + `retry-after` seconds to the next
@@ -238,10 +249,18 @@ the API only reads them for the manifest and pack routes.
   capability, records `uninstallSignalReceivedAtServerMs` (first time), and creates one
   notification job (`browserUninstallNotifications/<deviceId>`). The `onDocumentCreated`
   trigger and the 5-minute sweep dispatch a closed wake `{v:'1', type:
-  'PARTNER_UNINSTALL_SIGNAL', id, pairId}` to each active partner's eligible FCM
-  installations (≤20 checked per partner; failed sends increment attempts, invalid tokens are
-  marked stale); no active partner → `CANCELLED` (`RELATION_REVOKED`); 5 attempts without a
-  send → `FAILED`.
+  'PARTNER_UNINSTALL_SIGNAL', id, pairId}` to each **protection-visible** active partner's
+  eligible FCM installations (#187: filtered by `protectionVisibleForPair` on
+  `categorySharingConsent/{accountUid}` — `protectionSharing === true` and pairId in
+  `protectionPairIds`; a legacy doc without the array keeps all active pairs; ≤20
+  installations checked per partner; failed sends increment attempts, invalid tokens are
+  marked stale); no active pair → `CANCELLED` (`RELATION_REVOKED`); active pairs but none
+  protection-visible → `CANCELLED` (`NO_BROWSER_PARTNER`); 5 attempts without a send →
+  `FAILED`.
+- **Browser permission alerts (#187).** `browserPermissionNotifications/{uuid}` jobs use the
+  same `eligiblePartnersOf` filter, trigger and 5-minute sweep; wake `{v:'1', type:
+  'PARTNER_BROWSER_ALERT', id, kind, pairId}` (`kind` closed set `HOST_ACCESS_LOST` |
+  `PRIVATE_WINDOW_LOST`); same cancel reasons and attempt limit as uninstall.
 
 ## 9. Idempotency
 
@@ -287,10 +306,16 @@ carries its capability in the URL), capabilities, tickets, tokens, nonces or req
 | `uninstall_wake_failed` | warn | `reason` (closed token) |
 | `uninstall_sweep` | info | `examined`, `sent` |
 | `uninstall_sweep_entry_failed` | warn | `reason` (class name) |
+| `permission_alert_queued` | info | `device`, `kind` (#187: one per loss job written on /sync) |
+| `permission_alert_notify` | info | `device`, `kind`, `status`, `sent` |
+| `permission_alert_wake_failed` | warn | `reason` (closed token) |
+| `permission_alert_sweep` | info | `examined`, `sent` |
+| `permission_alert_sweep_entry_failed` | warn | `reason` (class name) |
 
 Rate limits and rejections surface through `request_rejected` (`code` + `route`); the
 unexpected-exception path is `request_failed`. Emulator test 32 asserts these tokens, the
-hashed identifiers and the absence of secrets in logs.
+hashed identifiers and the absence of secrets in logs; the #187 permission-alert tests assert
+`permission_alert_queued` / `permission_alert_notify`.
 
 ## 11. Configuration
 
@@ -348,3 +373,13 @@ limits: tests 5, 20, 23, 29. Error contract: `assertError` in every test. Observ
 10. **Partner summary count metric** is `reported_block_page_displays` with `approximate:
     true`; the account time zone defaults to `Africa/Nairobi` when the account doc has no
     valid IANA zone.
+11. **Browser partner alerts (#187, ADR #378, Rev 2.3).** Recipient selection reuses the
+    existing protection-sharing selection instead of a new client flag: active pairs
+    protection-visible via `protectionVisibleForPair(categorySharingConsent/{uid}, pairId)`
+    (published by Android `CategoryRecipients.compute`, ADR #286). Cancel reasons are
+    distinguished (`RELATION_REVOKED` = no active pairs; `NO_BROWSER_PARTNER` = active pairs
+    but none protection-visible). Permission alerts fire only on real loss transitions
+    (`HOST_ACCESS_LOST`, `PRIVATE_WINDOW_LOST`); `unknown` sides, regain and enforcement
+    changes never fire (plan §14.3). Both alert families share `browser-alerts.js`
+    (`eligiblePartnersOf`, `dispatchToPartners`). Deployed backend keeps pre-#187 routing
+    until the owner-gated deploy runs.

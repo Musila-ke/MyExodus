@@ -122,6 +122,11 @@ object PartnerNotifications {
     /** ADR #350: one tray entry per protection-state change, keyed by the event's opaque id
      *  (an FCM retry replaces instead of stacking). */
     const val NOTIF_PROTECTION_UPDATE = 2011
+
+    /** #187 (ADR #378): one tray entry per browser alert — the uninstall removal signal
+     *  (plan §14.3 exact wording) or a lost permission — keyed by the job's opaque id
+     *  (an FCM retry replaces instead of stacking). */
+    const val NOTIF_BROWSER_ALERT = 2012
     private const val REGISTRATION_PAUSED_TAG = "partner-registration-paused"
 
     /** Retired 2026-10-28 (owner ruling): the server no longer asks the user to check in.
@@ -812,6 +817,48 @@ object PartnerNotifications {
             namedText = partnerName?.let { context.getString(namedRes, it) },
             publicText = context.getString(textRes),
             tag = partnerTag("protection-update", notificationId),
+            openPartnerView = VIEW_REPORTS,
+            openPairId = pairId,
+        )
+    }
+
+    /** #187 (ADR #378): a desktop browser reported a removal signal (plan §14.3 exact wording
+     *  — the body stays that exact sentence named or not, never "uninstalled" or "disabled")
+     *  or lost an important permission (closed kind vocabulary from /sync transitions). The
+     *  unlocked title names the partner when this phone has a local label (D16 pattern), the
+     *  lockscreen public version stays generic. [pairId] routes the tap to that pair's
+     *  reports page. The stable per-event tag makes an FCM retry replace instead of stacking
+     *  a duplicate. */
+    fun notifyBrowserAlert(
+        context: Context,
+        notificationId: String,
+        kind: String,
+        pairId: String? = null,
+        partnerName: String? = null,
+    ) {
+        val (textRes, namedRes) = when (kind) {
+            PartnerPushParser.KIND_BROWSER_UNINSTALL ->
+                R.string.partner_browser_alert_uninstall to R.string.partner_browser_alert_uninstall
+            PartnerPushParser.KIND_PRIVATE_WINDOW_LOST ->
+                R.string.partner_browser_alert_private_window_lost to
+                    R.string.partner_browser_alert_private_window_lost_named
+            else -> R.string.partner_browser_alert_host_access_lost to
+                R.string.partner_browser_alert_host_access_lost_named
+        }
+        post(
+            context,
+            CHANNEL_ACCOUNTABILITY_EVENTS,
+            context.getString(R.string.partner_channel_activity_name),
+            NotificationManager.IMPORTANCE_HIGH,
+            NOTIF_BROWSER_ALERT,
+            R.string.partner_browser_alert_title,
+            textRes,
+            namedTitle = partnerName?.let {
+                context.getString(R.string.partner_browser_alert_title_named, it)
+            },
+            namedText = partnerName?.let { context.getString(namedRes, it) },
+            publicText = context.getString(textRes),
+            tag = partnerTag("browser-alert", notificationId),
             openPartnerView = VIEW_REPORTS,
             openPairId = pairId,
         )

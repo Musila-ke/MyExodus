@@ -22,6 +22,7 @@ const COL = Object.freeze({
   telemetryAccountDaily: 'browserTelemetryAccountDaily',
   uninstallCapabilities: 'browserUninstallCapabilities',
   uninstallNotifications: 'browserUninstallNotifications',
+  permissionNotifications: 'browserPermissionNotifications',
   datasetCurrent: 'browserDatasetCurrent',
   datasetPacks: 'browserDatasetPacks',
   datasetPackChunks: 'browserDatasetPackChunks',

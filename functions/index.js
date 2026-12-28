@@ -542,9 +542,10 @@ exports.mxCanaryHealth = canaryHealth;
 exports.mxCanaryProbe = canaryProbe;
 
 // Desktop browser extension API (browser extension plan §4.11, §8.7, §7 Step 3): one HTTP
-// function behind the Hosting rewrite /api/v1/** → mxBrowserApi, plus the uninstall wake
-// trigger and sweep. `_depsFromEnv` / `_createBrowserApiHandler` / `_run*` are the emulator
-// suite's seams, same pattern as the callables above.
+// function behind the Hosting rewrite /api/v1/** → mxBrowserApi, plus the uninstall and
+// permission-alert wake triggers/sweeps (#187, ADR #378). `_depsFromEnv` /
+// `_createBrowserApiHandler` / `_run*` are the emulator suite's seams, same pattern as the
+// callables above.
 const { getAuth } = require('firebase-admin/auth');
 const browserExtension = require('./browser-extension');
 exports.mxBrowserApi = onRequest(
@@ -553,7 +554,11 @@ exports.mxBrowserApi = onRequest(
 );
 exports.browserUninstallNotifyTrigger = browserExtension.createUninstallNotifyTrigger({ db });
 exports.browserUninstallNotifySweep = browserExtension.createUninstallNotifySweep({ db });
+exports.browserPermissionNotifyTrigger = browserExtension.createPermissionNotifyTrigger({ db });
+exports.browserPermissionNotifySweep = browserExtension.createPermissionNotifySweep({ db });
 exports._depsFromEnv = browserExtension.depsFromEnv;
 exports._createBrowserApiHandler = browserExtension.createBrowserApiHandler;
 exports._runBrowserUninstallNotify = browserExtension.runUninstallNotify;
 exports._runBrowserUninstallNotifySweep = browserExtension.runUninstallNotifySweep;
+exports._runBrowserPermissionNotify = browserExtension.runPermissionNotify;
+exports._runBrowserPermissionNotifySweep = browserExtension.runPermissionNotifySweep;

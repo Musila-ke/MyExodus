@@ -836,6 +836,113 @@ class PartnerNotificationsTest {
         )
     }
 
+    /** #187 (ADR #378): the uninstall removal signal — plan §14.3 exact wording stays the
+     *  body named or not; the unlocked title names the partner, the tap routes to that
+     *  pair's reports page, the lockscreen public version is generic, and a redelivery
+     *  replaces instead of stacking. */
+    @Test
+    fun browserAlertUninstall_keepsExactWording_namesThePartner_andRedeliveryReplaces() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifyBrowserAlert(
+            context, NOTIFICATION_ID, PartnerPushParser.KIND_BROWSER_UNINSTALL, PAIR_ID, PARTNER_NAME,
+        )
+        val posted = manager.activeNotifications.single()
+        val notification = posted.notification
+        assertEquals(PartnerNotifications.CHANNEL_ACCOUNTABILITY_EVENTS, notification.channelId)
+        assertEquals(PartnerNotifications.NOTIF_BROWSER_ALERT, posted.id)
+        assertEquals(PartnerNotifications.partnerTag("browser-alert", NOTIFICATION_ID), posted.tag)
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_title_named, PARTNER_NAME),
+            notification.extras.getString(Notification.EXTRA_TITLE),
+        )
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_uninstall),
+            notification.extras.getString(Notification.EXTRA_TEXT),
+        )
+        val tap = shadowOf(notification.contentIntent).savedIntent
+        assertEquals(MainActivity.TAB_PARTNER, tap.getStringExtra(MainActivity.EXTRA_START_TAB))
+        assertEquals(VIEW_REPORTS, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
+        assertEquals(PAIR_ID, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER))
+        assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_title),
+            notification.publicVersion!!.extras.getString(Notification.EXTRA_TITLE),
+        )
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_uninstall),
+            notification.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        PartnerNotifications.notifyBrowserAlert(
+            context, NOTIFICATION_ID, PartnerPushParser.KIND_BROWSER_UNINSTALL, PAIR_ID, PARTNER_NAME,
+        )
+        assertEquals("a redelivery replaces, never stacks", 1, manager.activeNotifications.size)
+
+        PartnerNotifications.notifyBrowserAlert(
+            context, "second-alert-id", PartnerPushParser.KIND_BROWSER_UNINSTALL,
+        )
+        assertEquals("a different alert keeps its own entry", 2, manager.activeNotifications.size)
+        val generic = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("browser-alert", "second-alert-id")
+        }.notification
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_title),
+            generic.extras.getString(Notification.EXTRA_TITLE),
+        )
+    }
+
+    /** #187 (ADR #378): a lost permission picks its closed-kind copy; the unlocked body names
+     *  the partner from the local pairing label, the lockscreen public version stays generic. */
+    @Test
+    fun browserAlertPermissionKinds_useKindCopy_publicStaysGeneric() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifyBrowserAlert(
+            context, "host-loss", PartnerPushParser.KIND_HOST_ACCESS_LOST, PAIR_ID, PARTNER_NAME,
+        )
+        val host = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("browser-alert", "host-loss")
+        }.notification
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_host_access_lost_named, PARTNER_NAME),
+            host.extras.getString(Notification.EXTRA_TEXT),
+        )
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_host_access_lost),
+            host.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        PartnerNotifications.notifyBrowserAlert(
+            context, "private-window-loss", PartnerPushParser.KIND_PRIVATE_WINDOW_LOST, PAIR_ID,
+            PARTNER_NAME,
+        )
+        val privateWindow = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("browser-alert", "private-window-loss")
+        }.notification
+        assertEquals(
+            context.getString(
+                R.string.partner_browser_alert_private_window_lost_named, PARTNER_NAME,
+            ),
+            privateWindow.extras.getString(Notification.EXTRA_TEXT),
+        )
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_private_window_lost),
+            privateWindow.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        PartnerNotifications.notifyBrowserAlert(
+            context, "host-loss-generic", PartnerPushParser.KIND_HOST_ACCESS_LOST,
+        )
+        val generic = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("browser-alert", "host-loss-generic")
+        }.notification
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_host_access_lost),
+            generic.extras.getString(Notification.EXTRA_TEXT),
+        )
+    }
+
     @Test
     fun syncStatusChannel_isLowImportance() {
         // Unit tests run the debug variant (BuildConfig.DEBUG = true), so the debug gate

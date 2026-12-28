@@ -45,6 +45,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - `PARTNER_PROTECTION_UPDATE` (ADR #350): the phone's protection turned off (STOPPED) or
  *   stayed limited past the server's debounce (DEGRADED); the announced episode ended is
  *   RECOVERED and DEGRADED carries a closed cause token (ADR #355).
+ * - `PARTNER_UNINSTALL_SIGNAL` / `PARTNER_BROWSER_ALERT` (#187, ADR #378): a desktop browser
+ *   reported a removal signal (plan §14.3 exact wording) or lost an important permission;
+ *   the wake carries a closed kind token and the routing pair id, and the copy renders here.
  *
  * All other callbacks enqueue the same one-time partner-sync work rather than doing work
  * inline: the service's execution window is short. The work is EXPEDITED (owner ruling
@@ -167,6 +170,20 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.pairId,
                     partnerNameFor(wake.pairId),
                     wake.cause,
+                )
+            }
+            // #187 (ADR #378): a desktop browser removal signal or permission loss on the
+            // owner's own browser — rendered locally with closed kind vocabulary; the tap
+            // opens the pair's reports page.
+            is PartnerPushWake.BrowserAlert -> {
+                Log.i(TAG, "browser alert wake — ${wake.kind}")
+                diagnostics?.record(DiagnosticArea.PARTNER, "browser_alert_push", wake.kind)
+                PartnerNotifications.notifyBrowserAlert(
+                    this,
+                    wake.notificationId,
+                    wake.kind,
+                    wake.pairId,
+                    partnerNameFor(wake.pairId),
                 )
             }
             PartnerPushWake.Ignored -> {
