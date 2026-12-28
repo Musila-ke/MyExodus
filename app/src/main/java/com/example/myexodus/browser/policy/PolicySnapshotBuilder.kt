@@ -1,6 +1,10 @@
 package com.example.myexodus.browser.policy
 
 import com.example.myexodus.browser.crypto.CategoryToggles
+import com.example.myexodus.browser.crypto.Hex
+import com.example.myexodus.browser.crypto.Hkdf
+import com.example.myexodus.browser.crypto.Jcs
+import com.example.myexodus.browser.crypto.JsonValue
 import com.example.myexodus.browser.crypto.PersonalRestriction
 import com.example.myexodus.browser.crypto.PolicySnapshot
 import com.example.myexodus.data.db.AppRulesStoreFactory
@@ -8,6 +12,7 @@ import com.example.myexodus.data.db.entity.GlobalCategoryPreference
 import com.example.myexodus.data.db.entity.RestrictionRule
 import com.example.myexodus.data.db.entity.isExpiredAt
 import com.example.myexodus.domainintel.CategoryTaxonomy
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
@@ -59,42 +64,75 @@ class RoomBrowserPolicySource @Inject constructor(
     }
 }
 
-object InitialPolicySnapshotBuilder {
+object PolicySnapshotBuilder {
     const val INITIAL_REVISION = "1"
+    private const val CONTENT_PLACEHOLDER = "content-digest"
+    private const val CONTENT_EPOCH = "1970-01-01T00:00:00Z"
 
     fun build(
         accountUid: String,
         deviceId: String,
         policyEpoch: String,
+        revision: String,
         issuedAtUtc: String,
         input: BrowserPolicyInput,
-    ): PolicySnapshot = PolicySnapshot(
-        schemaVersion = PolicySnapshot.SCHEMA_VERSION,
-        accountUid = accountUid,
-        deviceId = deviceId,
-        policyEpoch = policyEpoch,
-        revision = INITIAL_REVISION,
-        issuedAtUtc = issuedAtUtc,
-        categoryToggles = CategoryToggles(
-            adult = input.adult,
-            gambling = input.gambling,
-            social = input.social,
-        ),
-        personalRestrictions = input.rules
-            .sortedBy { it.ruleId }
-            .map { rule ->
-                PersonalRestriction(
-                    ruleId = rule.ruleId,
-                    domain = rule.domain,
-                    expiresAtUtc = if (rule.expiresAtMs > 0) {
-                        Instant.ofEpochMilli(rule.expiresAtMs).truncatedTo(ChronoUnit.SECONDS).toString()
-                    } else {
-                        null
-                    },
-                )
-            },
-        allowList = emptyList(),
+    ): PolicySnapshot {
+        Hkdf.parseRevision(revision)
+        return PolicySnapshot(
+            schemaVersion = PolicySnapshot.SCHEMA_VERSION,
+            accountUid = accountUid,
+            deviceId = deviceId,
+            policyEpoch = policyEpoch,
+            revision = revision,
+            issuedAtUtc = issuedAtUtc,
+            categoryToggles = CategoryToggles(
+                adult = input.adult,
+                gambling = input.gambling,
+                social = input.social,
+            ),
+            personalRestrictions = input.rules
+                .sortedBy { it.ruleId }
+                .map { rule ->
+                    PersonalRestriction(
+                        ruleId = rule.ruleId,
+                        domain = rule.domain,
+                        expiresAtUtc = if (rule.expiresAtMs > 0) {
+                            Instant.ofEpochMilli(rule.expiresAtMs).truncatedTo(ChronoUnit.SECONDS).toString()
+                        } else {
+                            null
+                        },
+                    )
+                },
+            allowList = emptyList(),
+        )
+    }
+
+    /** Content-only digest (category toggles + personal restrictions + allow list, without the
+     *  device/revision/time fields): the publisher compares it against the last published
+     *  content so a write that leaves the browser policy unchanged allocates no revision. */
+    fun contentDigestHex(input: BrowserPolicyInput): String = contentDigestHex(
+        build(
+            accountUid = CONTENT_PLACEHOLDER,
+            deviceId = CONTENT_PLACEHOLDER,
+            policyEpoch = CONTENT_PLACEHOLDER,
+            revision = INITIAL_REVISION,
+            issuedAtUtc = CONTENT_EPOCH,
+            input = input,
+        )
     )
+
+    fun contentDigestHex(snapshot: PolicySnapshot): String {
+        val fields = snapshot.toJson().value
+        val content = JsonValue.Obj(
+            linkedMapOf(
+                "categoryToggles" to fields.getValue("categoryToggles"),
+                "personalRestrictions" to fields.getValue("personalRestrictions"),
+                "allowList" to fields.getValue("allowList"),
+            )
+        )
+        val bytes = Jcs.canonicalize(content).toByteArray(Charsets.UTF_8)
+        return Hex.encode(MessageDigest.getInstance("SHA-256").digest(bytes))
+    }
 
     fun issuedAtUtc(nowMs: Long): String =
         Instant.ofEpochMilli(nowMs).truncatedTo(ChronoUnit.SECONDS).toString()

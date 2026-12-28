@@ -6,6 +6,7 @@ import com.example.myexodus.browser.api.BrowserApiException
 import com.example.myexodus.browser.api.BrowserDeviceItem
 import com.example.myexodus.browser.api.RevokeDeviceRequest
 import com.example.myexodus.browser.api.UnpairDecisionRequest
+import com.example.myexodus.browser.policy.EnrolledBrowserDeviceStore
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.util.UUID
@@ -28,6 +29,7 @@ sealed interface DeviceActionOutcome {
 class BrowserDevicesRepository @Inject constructor(
     private val api: BrowserApi,
     private val auth: BrowserAuth,
+    private val enrolledDevices: EnrolledBrowserDeviceStore,
     private val diagnostics: DiagnosticsRecorder,
 ) {
     suspend fun list(): DevicesOutcome {
@@ -57,6 +59,7 @@ class BrowserDevicesRepository @Inject constructor(
         val token = auth.current() ?: return DeviceActionOutcome.Failed("NOT_SIGNED_IN")
         return try {
             api.revokeDevice(token, deviceId, RevokeDeviceRequest(UUID.randomUUID().toString(), "android_revoked"))
+            enrolledDevices.remove(token.uid, deviceId)
             diagnostics.record(DiagnosticArea.BROWSER, "device_revoked")
             DeviceActionOutcome.Done
         } catch (e: BrowserApiException) {
@@ -70,6 +73,7 @@ class BrowserDevicesRepository @Inject constructor(
         val decision = if (approve) "approve" else "deny"
         return try {
             api.decideUnpair(token, deviceId, UnpairDecisionRequest(UUID.randomUUID().toString(), unpairRequestId, decision))
+            if (approve) enrolledDevices.remove(token.uid, deviceId)
             diagnostics.record(DiagnosticArea.BROWSER, "unpair_decided", decision)
             DeviceActionOutcome.Done
         } catch (e: BrowserApiException) {

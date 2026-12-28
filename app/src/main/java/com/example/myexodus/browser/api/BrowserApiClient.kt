@@ -232,6 +232,49 @@ class BrowserApiClient(
         }
     }
 
+    override suspend fun publishDevicePolicy(
+        token: BrowserAuthToken,
+        deviceId: String,
+        body: DevicePolicyPublishRequest,
+    ): DevicePolicyPublishResult {
+        val request = JsonValue.Obj(
+            linkedMapOf(
+                "requestId" to JsonValue.Str(body.requestId),
+                "policyEpoch" to JsonValue.Str(body.policyEpoch),
+                "policyRevision" to JsonValue.Str(body.policyRevision),
+                "issuedAtUtc" to JsonValue.Str(body.issuedAtUtc),
+                "androidPolicyKeyId" to JsonValue.Str(body.androidPolicyKeyId),
+                "envelope" to body.envelope,
+            )
+        )
+        val response = send(
+            "POST", "/api/v1/android/browser-devices/$deviceId/policy",
+            token = token, requestId = body.requestId, requestBody = request,
+        )
+        return parseSuccess(response) { value ->
+            val fields = requireExactObject(value, POLICY_PUBLISH_RESPONSE_KEYS, "policy publication")
+            val resultDeviceId = requireUuid(fields.getValue("deviceId"), "policy publication.deviceId")
+            val policyEpoch = requireUuid(fields.getValue("policyEpoch"), "policy publication.policyEpoch")
+            val policyRevision = requireStringField(
+                fields.getValue("policyRevision"),
+                "policy publication.policyRevision",
+            )
+            Hkdf.parseRevision(policyRevision)
+            val envelopeStored = requireBooleanField(
+                fields.getValue("envelopeStored"),
+                "policy publication.envelopeStored",
+            )
+            val requestId = requireUuid(fields.getValue("requestId"), "policy publication.requestId")
+            if (!envelopeStored) throw CryptoFormatException("policy publication: envelope not stored")
+            if (resultDeviceId != deviceId || policyEpoch != body.policyEpoch ||
+                policyRevision != body.policyRevision || requestId != body.requestId
+            ) {
+                throw CryptoFormatException("policy publication: echo mismatch")
+            }
+            DevicePolicyPublishResult(resultDeviceId, policyEpoch, policyRevision, envelopeStored, requestId)
+        }
+    }
+
     private data class RawResponse(val status: Int, val body: String, val retryAfter: String?)
 
     private fun send(
@@ -508,6 +551,9 @@ class BrowserApiClient(
         )
         private val UNPAIR_DENY_KEYS = listOf(
             "deviceId", "unpairRequestId", "decision", "deviceStatus", "receiptId",
+        )
+        private val POLICY_PUBLISH_RESPONSE_KEYS = listOf(
+            "deviceId", "policyEpoch", "policyRevision", "envelopeStored", "requestId",
         )
         private val ERROR_KEYS = listOf("code", "message", "retryable", "correlationId")
         private val TIME_PROOF_KEYS = listOf(

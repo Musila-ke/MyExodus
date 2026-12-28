@@ -25,6 +25,12 @@ object Hkdf {
         return value
     }
 
+    /** Next canonical revision for the §8.9 revision allocator, or null at the uint64 ceiling. */
+    fun nextRevision(revision: String): String? {
+        val next = parseRevision(revision).add(BigInteger.ONE)
+        return if (next > UINT64_MAX) null else next.toString()
+    }
+
     fun revisionToUint64Be(revision: String): ByteArray {
         var value = parseRevision(revision)
         val out = ByteArray(8)

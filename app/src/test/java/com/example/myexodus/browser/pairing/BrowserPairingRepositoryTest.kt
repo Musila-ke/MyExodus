@@ -9,6 +9,8 @@ import com.example.myexodus.browser.api.BrowserApiException
 import com.example.myexodus.browser.api.BrowserAuthToken
 import com.example.myexodus.browser.api.BrowserDeviceItem
 import com.example.myexodus.browser.api.BrowserDeviceList
+import com.example.myexodus.browser.api.DevicePolicyPublishRequest
+import com.example.myexodus.browser.api.DevicePolicyPublishResult
 import com.example.myexodus.browser.api.PairingApprovalRequest
 import com.example.myexodus.browser.api.PairingApprovalResult
 import com.example.myexodus.browser.api.PairingSessionSnapshot
@@ -30,8 +32,10 @@ import com.example.myexodus.browser.crypto.SasTranscript
 import com.example.myexodus.browser.keystore.PolicyKeyStore
 import com.example.myexodus.browser.policy.BrowserPolicyInput
 import com.example.myexodus.browser.policy.BrowserPolicySource
-import com.example.myexodus.browser.policy.InitialPolicySnapshotBuilder
+import com.example.myexodus.browser.policy.EnrolledBrowserDeviceStore
+import com.example.myexodus.browser.policy.PolicyPublishStore
 import com.example.myexodus.browser.policy.PolicyRuleInput
+import com.example.myexodus.browser.policy.PolicySnapshotBuilder
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
@@ -52,6 +56,8 @@ class BrowserPairingRepositoryTest {
     private var keySeq = 0
     private var epochSeq = 0
     private val diagnostics = DiagnosticsRecorder(context, CrashReporting(context))
+    private val enrolledDevices = EnrolledBrowserDeviceStore(context)
+    private val publishStore = PolicyPublishStore(context)
 
     private val api = FakeBrowserApi()
 
@@ -79,6 +85,8 @@ class BrowserPairingRepositoryTest {
         auth = auth,
         policyKeyStore = keyStore(),
         policySource = BrowserPolicySource { policyInput },
+        enrolledDevices = enrolledDevices,
+        publishStore = publishStore,
         diagnostics = diagnostics,
     )
 
@@ -124,7 +132,7 @@ class BrowserPairingRepositoryTest {
         assertEquals(prepared.record.policyEpoch, prepared.transcript.policyEpoch)
         val androidPublicKey = Base64Url.encode(backend.publicPoint(prepared.record.alias))
         assertEquals(androidPublicKey, prepared.transcript.androidPolicyPublicKey)
-        assertEquals(InitialPolicySnapshotBuilder.INITIAL_REVISION, prepared.transcript.initialPolicyRevision)
+        assertEquals(PolicySnapshotBuilder.INITIAL_REVISION, prepared.transcript.initialPolicyRevision)
         assertEquals(prepared.snapshot.digestHex(), prepared.transcript.initialPolicyDigest)
 
         assertEquals("2023-11-14T22:13:20Z", prepared.snapshot.issuedAtUtc)
@@ -363,6 +371,37 @@ class BrowserPairingRepositoryTest {
         assertNotEquals(first.sas.digestHex, second.sas.digestHex)
     }
 
+    @Test
+    fun recordCompletedEnrollmentStoresTheDeviceAndNotesTheInitialContentDigest() = runTest {
+        val repo = repository()
+        val prepared = (repo.prepare(qrText(), NOW) as PrepareOutcome.Prepared).pairing
+        repo.recordCompletedEnrollment(prepared, NOW + 500)
+
+        val stored = enrolledDevices.list(ACCOUNT_UID)
+        assertEquals(1, stored.size)
+        assertEquals(DEVICE_ID, stored[0].deviceId)
+        assertEquals(BROWSER_ECDH, stored[0].browserEcdhPublicKey)
+        assertEquals("chromium", stored[0].browserFamily)
+        assertEquals("Chrome on MacBook", stored[0].browserLabel)
+        assertEquals(prepared.record.policyEpoch, stored[0].policyEpoch)
+        assertEquals(NOW + 500, stored[0].pairedAtMs)
+
+        val record = publishStore.read(ACCOUNT_UID)!!
+        assertEquals(prepared.record.policyEpoch, record.policyEpoch)
+        assertEquals(prepared.record.keyId, record.androidPolicyKeyId)
+        assertEquals(PolicySnapshotBuilder.contentDigestHex(prepared.snapshot), record.lastContentDigest)
+        assertEquals(null, record.lastRevision)
+        assertEquals(null, record.pending)
+        assertTrue(diagnostics.entries().any { it.code == "device_enrolled" && it.detail == "chromium" })
+
+        val relabeled = (repo.prepare(qrText(label = "Chrome on Work Laptop"), NOW) as PrepareOutcome.Prepared).pairing
+        repo.recordCompletedEnrollment(relabeled, NOW + 1_000)
+        val replaced = enrolledDevices.list(ACCOUNT_UID)
+        assertEquals(1, replaced.size)
+        assertEquals("Chrome on Work Laptop", replaced[0].browserLabel)
+        assertEquals(NOW + 1_000, replaced[0].pairedAtMs)
+    }
+
     private fun flipFirstHexChar(hex: String): String =
         (if (hex[0] == '0') "1" else "0") + hex.drop(1)
 
@@ -437,6 +476,12 @@ class BrowserPairingRepositoryTest {
             deviceId: String,
             body: UnpairDecisionRequest,
         ): UnpairDecisionResult = error("unused")
+
+        override suspend fun publishDevicePolicy(
+            token: BrowserAuthToken,
+            deviceId: String,
+            body: DevicePolicyPublishRequest,
+        ): DevicePolicyPublishResult = error("unused")
 
         @Suppress("unused")
         private fun unusedDevice(): BrowserDeviceItem = error("unused")

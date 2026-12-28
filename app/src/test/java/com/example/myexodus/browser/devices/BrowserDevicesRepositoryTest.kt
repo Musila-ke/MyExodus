@@ -8,6 +8,8 @@ import com.example.myexodus.browser.api.BrowserApiException
 import com.example.myexodus.browser.api.BrowserAuthToken
 import com.example.myexodus.browser.api.BrowserDeviceItem
 import com.example.myexodus.browser.api.BrowserDeviceList
+import com.example.myexodus.browser.api.DevicePolicyPublishRequest
+import com.example.myexodus.browser.api.DevicePolicyPublishResult
 import com.example.myexodus.browser.api.PairingApprovalRequest
 import com.example.myexodus.browser.api.PairingApprovalResult
 import com.example.myexodus.browser.api.PairingSessionSnapshot
@@ -17,6 +19,8 @@ import com.example.myexodus.browser.api.RevokeDeviceRequest
 import com.example.myexodus.browser.api.RevokeDeviceResult
 import com.example.myexodus.browser.api.UnpairDecisionRequest
 import com.example.myexodus.browser.api.UnpairDecisionResult
+import com.example.myexodus.browser.policy.EnrolledBrowserDevice
+import com.example.myexodus.browser.policy.EnrolledBrowserDeviceStore
 import com.example.myexodus.telemetry.CrashReporting
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticEntry
@@ -37,10 +41,11 @@ class BrowserDevicesRepositoryTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val diagnostics = DiagnosticsRecorder(context, CrashReporting(context))
     private val api = FakeBrowserApi()
+    private val enrolledDevices = EnrolledBrowserDeviceStore(context)
     private val token = BrowserAuthToken(ACCOUNT_UID, "id-token")
 
     private fun repository(auth: BrowserAuth = BrowserAuth { token }): BrowserDevicesRepository =
-        BrowserDevicesRepository(api = api, auth = auth, diagnostics = diagnostics)
+        BrowserDevicesRepository(api = api, auth = auth, enrolledDevices = enrolledDevices, diagnostics = diagnostics)
 
     private fun browserRows(): List<DiagnosticEntry> =
         diagnostics.entries().filter { it.area == DiagnosticArea.BROWSER.wire }
@@ -174,6 +179,42 @@ class BrowserDevicesRepositoryTest {
         assertTrue(browserRows().isEmpty())
     }
 
+    @Test
+    fun revokeAndApprovedUnpairDropTheLocalEnrollmentWhileDenyAndFailureKeepIt() = runTest {
+        fun enroll(deviceId: String) = enrolledDevices.record(
+            ACCOUNT_UID,
+            EnrolledBrowserDevice(
+                deviceId = deviceId,
+                browserEcdhPublicKey = BROWSER_ECDH,
+                browserFamily = "chromium",
+                browserLabel = "Chrome on MacBook",
+                policyEpoch = EPOCH,
+                pairedAtMs = NOW,
+            ),
+        )
+        enroll(DEVICE_A)
+        enroll(DEVICE_B)
+        enroll(DEVICE_C)
+        val repo = repository()
+
+        assertEquals(DeviceActionOutcome.Done, repo.revoke(DEVICE_A))
+        assertEquals(listOf(DEVICE_B, DEVICE_C), enrolledDevices.list(ACCOUNT_UID).map { it.deviceId })
+
+        assertEquals(DeviceActionOutcome.Done, repo.decideUnpair(DEVICE_B, UNPAIR_ID, approve = true))
+        assertEquals(listOf(DEVICE_C), enrolledDevices.list(ACCOUNT_UID).map { it.deviceId })
+
+        assertEquals(DeviceActionOutcome.Done, repo.decideUnpair(DEVICE_C, UNPAIR_ID, approve = false))
+        assertEquals(listOf(DEVICE_C), enrolledDevices.list(ACCOUNT_UID).map { it.deviceId })
+
+        enroll(DEVICE_A)
+        api.onDecide = { _, _ -> throw BrowserApiException("IDEMPOTENCY_CONFLICT", 409, false) }
+        assertEquals(
+            DeviceActionOutcome.Failed("IDEMPOTENCY_CONFLICT"),
+            repo.decideUnpair(DEVICE_A, UNPAIR_ID, approve = true),
+        )
+        assertEquals(listOf(DEVICE_C, DEVICE_A), enrolledDevices.list(ACCOUNT_UID).map { it.deviceId })
+    }
+
     private class FakeBrowserApi : BrowserApi {
         val listCalls = ArrayList<Triple<String?, BrowserAuthToken, String>>()
         val revokeCalls = ArrayList<Pair<String, RevokeDeviceRequest>>()
@@ -235,6 +276,12 @@ class BrowserDevicesRepositoryTest {
             decideCalls += deviceId to body
             return onDecide(deviceId, body)
         }
+
+        override suspend fun publishDevicePolicy(
+            token: BrowserAuthToken,
+            deviceId: String,
+            body: DevicePolicyPublishRequest,
+        ): DevicePolicyPublishResult = error("unused")
     }
 
     private companion object {
@@ -246,5 +293,7 @@ class BrowserDevicesRepositoryTest {
         const val EPOCH = "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f"
         const val UNPAIR_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
         const val RECEIPT_ID = "11111111-2222-4333-8444-555555555555"
+        const val BROWSER_ECDH =
+            "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg"
     }
 }

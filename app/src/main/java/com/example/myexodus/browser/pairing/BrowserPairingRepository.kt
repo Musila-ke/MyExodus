@@ -17,8 +17,11 @@ import com.example.myexodus.browser.crypto.SasTranscript
 import com.example.myexodus.browser.keystore.PolicyKeyRecord
 import com.example.myexodus.browser.keystore.PolicyKeyStore
 import com.example.myexodus.browser.policy.BrowserPolicySource
-import com.example.myexodus.browser.policy.InitialPolicySnapshotBuilder
+import com.example.myexodus.browser.policy.EnrolledBrowserDevice
+import com.example.myexodus.browser.policy.EnrolledBrowserDeviceStore
 import com.example.myexodus.browser.policy.PolicyEnvelopeBuilder
+import com.example.myexodus.browser.policy.PolicyPublishStore
+import com.example.myexodus.browser.policy.PolicySnapshotBuilder
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import java.util.UUID
@@ -79,6 +82,8 @@ class BrowserPairingRepository @Inject constructor(
     private val auth: BrowserAuth,
     private val policyKeyStore: PolicyKeyStore,
     private val policySource: BrowserPolicySource,
+    private val enrolledDevices: EnrolledBrowserDeviceStore,
+    private val publishStore: PolicyPublishStore,
     private val diagnostics: DiagnosticsRecorder,
 ) {
     private val recordedSessionEvents = ConcurrentHashMap.newKeySet<String>()
@@ -107,11 +112,12 @@ class BrowserPairingRepository @Inject constructor(
             is KeyRegistrationOutcome.Failed -> return PrepareOutcome.Failed(registration.code)
         }
         val input = policySource.load(nowMs)
-        val snapshot = InitialPolicySnapshotBuilder.build(
+        val snapshot = PolicySnapshotBuilder.build(
             accountUid = token.uid,
             deviceId = qr.deviceId,
             policyEpoch = record.policyEpoch,
-            issuedAtUtc = InitialPolicySnapshotBuilder.issuedAtUtc(nowMs),
+            revision = PolicySnapshotBuilder.INITIAL_REVISION,
+            issuedAtUtc = PolicySnapshotBuilder.issuedAtUtc(nowMs),
             input = input,
         )
         val androidPolicyPublicKey = policyKeyStore.publicPointB64u(record)
@@ -218,6 +224,34 @@ class BrowserPairingRepository @Inject constructor(
         } catch (e: CryptoFormatException) {
             false
         }
+    }
+
+    /**
+     * Records a completed pairing locally: the device list route carries no browser key, so the
+     * ECDH public key from the scanned QR is what later per-device policy envelopes encrypt to
+     * (§8.9). The paired content digest is also noted so the publisher can tell drift from a
+     * no-op: what this device actually holds is its initial snapshot (revision 1).
+     */
+    fun recordCompletedEnrollment(prepared: PreparedPairing, nowMs: Long = System.currentTimeMillis()) {
+        val accountUid = prepared.transcript.accountUid
+        enrolledDevices.record(
+            accountUid,
+            EnrolledBrowserDevice(
+                deviceId = prepared.qr.deviceId,
+                browserEcdhPublicKey = prepared.qr.browserEcdhPublicKey,
+                browserFamily = prepared.qr.browserFamily,
+                browserLabel = prepared.qr.browserLabel,
+                policyEpoch = prepared.record.policyEpoch,
+                pairedAtMs = nowMs,
+            ),
+        )
+        publishStore.noteInitialContent(
+            accountUid = accountUid,
+            policyEpoch = prepared.record.policyEpoch,
+            androidPolicyKeyId = prepared.record.keyId,
+            contentDigestHex = PolicySnapshotBuilder.contentDigestHex(prepared.snapshot),
+        )
+        diagnostics.record(DiagnosticArea.BROWSER, "device_enrolled", prepared.qr.browserFamily)
     }
 
     private suspend fun register(

@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.util.Log
 import com.example.myexodus.BuildConfig
 import com.example.myexodus.blocking.RulesSnapshotPublisher
+import com.example.myexodus.browser.policy.enqueueBrowserPolicyPublishNow
 import com.example.myexodus.contentprotection.SafeSearchSettings
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.domainusage.PublicSuffixList
@@ -469,6 +470,7 @@ class DomainIntelRuntime @Inject constructor(
                 now = System.currentTimeMillis(),
             )
         } != null
+        if (ok) enqueueBrowserPolicyPublishNow(context)
         withContext(Dispatchers.IO) { rebuildOnce() }
         return ok
     }

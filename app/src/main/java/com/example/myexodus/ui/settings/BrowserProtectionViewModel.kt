@@ -13,6 +13,7 @@ import com.example.myexodus.browser.pairing.BrowserPairingRepository
 import com.example.myexodus.browser.pairing.PollOutcome
 import com.example.myexodus.browser.pairing.PrepareOutcome
 import com.example.myexodus.browser.pairing.PreparedPairing
+import com.example.myexodus.browser.policy.enqueueBrowserPolicyPublishNow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -168,6 +169,10 @@ class BrowserProtectionViewModel @Inject constructor(
                                 if (!pairingRepository.verifyApprovedSnapshot(prepared, snapshot)) {
                                     finishWaiting(prepared, PairingUi.Failed("SAS_MISMATCH"))
                                 } else {
+                                    pairingRepository.recordCompletedEnrollment(prepared)
+                                    // Policy may have changed while the pairing was in flight —
+                                    // a pass now publishes a newer revision only if it drifted.
+                                    enqueueBrowserPolicyPublishNow(context)
                                     BrowserDeviceNotifications.notifyDevicePaired(
                                         context,
                                         prepared.qr.browserLabel,

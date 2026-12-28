@@ -108,8 +108,26 @@ data class UnpairDecisionResult(
     val alreadyRevoked: Boolean?,
 )
 
+data class DevicePolicyPublishRequest(
+    val requestId: String,
+    val policyEpoch: String,
+    val policyRevision: String,
+    val issuedAtUtc: String,
+    val androidPolicyKeyId: String,
+    val envelope: JsonValue,
+)
+
+data class DevicePolicyPublishResult(
+    val deviceId: String,
+    val policyEpoch: String,
+    val policyRevision: String,
+    val envelopeStored: Boolean,
+    val requestId: String,
+)
+
 /** The Android browser-management API surface (plan §4.11): key registration, pairing
- *  approval, session polling, device list and the revoke / unpair-decision actions. */
+ *  approval, session polling, device list, the revoke / unpair-decision actions and the §8.9
+ *  per-device policy publication. */
 interface BrowserApi {
     suspend fun registerPolicyKey(
         token: BrowserAuthToken,
@@ -141,4 +159,10 @@ interface BrowserApi {
         deviceId: String,
         body: UnpairDecisionRequest,
     ): UnpairDecisionResult
+
+    suspend fun publishDevicePolicy(
+        token: BrowserAuthToken,
+        deviceId: String,
+        body: DevicePolicyPublishRequest,
+    ): DevicePolicyPublishResult
 }

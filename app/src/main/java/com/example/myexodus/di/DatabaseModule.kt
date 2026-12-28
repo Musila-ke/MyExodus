@@ -10,6 +10,7 @@ import com.example.myexodus.applock.crypto.VaultEnvelopeStore
 import com.example.myexodus.applock.crypto.VaultKeyManager
 import com.example.myexodus.blocking.RulesRepository
 import com.example.myexodus.blocking.RulesSnapshotPublisher
+import com.example.myexodus.browser.policy.enqueueBrowserPolicyPublishNow
 import com.example.myexodus.domainintel.enqueueCategorySyncNow
 import com.example.myexodus.data.db.ActivityLogKeyManager
 import com.example.myexodus.data.db.ActivityLogStore
@@ -177,5 +178,6 @@ object DatabaseModule {
                 if (analyticsEvent != null) analytics.logEvent(analyticsEvent)
             }
         },
+        onBrowserPolicyChanged = { enqueueBrowserPolicyPublishNow(context) },
     )
 }

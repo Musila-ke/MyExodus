@@ -631,6 +631,81 @@ class BrowserApiClientTest {
     }
 
     @Test
+    fun publishDevicePolicyPostsTheJcsBodyAndRequiresTheStoredEcho() = runTest {
+        val token = BrowserAuthToken(UID, "id-token")
+        val envelope = obj(
+            "header" to obj("a" to JsonValue.Str("b")),
+            "ciphertext" to JsonValue.Str("xyz"),
+        )
+        val request = DevicePolicyPublishRequest(
+            requestId = REQUEST_ID,
+            policyEpoch = EPOCH,
+            policyRevision = "2",
+            issuedAtUtc = "2023-11-14T22:13:20Z",
+            androidPolicyKeyId = KEY_ID,
+            envelope = envelope,
+        )
+        fun response(
+            deviceId: String = DEVICE_ID,
+            policyEpoch: String = EPOCH,
+            policyRevision: String = "2",
+            envelopeStored: Boolean = true,
+            requestId: String = REQUEST_ID,
+            extra: Pair<String, JsonValue>? = null,
+        ): String {
+            val map = linkedMapOf(
+                "deviceId" to JsonValue.Str(deviceId),
+                "policyEpoch" to JsonValue.Str(policyEpoch),
+                "policyRevision" to JsonValue.Str(policyRevision),
+                "envelopeStored" to JsonValue.Bool(envelopeStored),
+                "requestId" to JsonValue.Str(requestId),
+            )
+            extra?.let { map[it.first] = it.second }
+            return json(JsonValue.Obj(map))
+        }
+
+        val connection = FakeConnection(status = 200, body = response())
+        val result = client(connection).publishDevicePolicy(token, DEVICE_ID, request)
+
+        assertEquals(
+            DevicePolicyPublishResult(DEVICE_ID, EPOCH, "2", true, REQUEST_ID),
+            result,
+        )
+        assertEquals("POST", connection.sentMethod)
+        assertEquals(
+            "https://api.test/api/v1/android/browser-devices/$DEVICE_ID/policy",
+            lastUrl.toString(),
+        )
+        assertEquals("Bearer id-token", connection.sentHeaders["Authorization"])
+        assertEquals(REQUEST_ID, connection.sentHeaders["X-MX-Request-ID"])
+        assertEquals(
+            "{\"androidPolicyKeyId\":\"$KEY_ID\"," +
+                "\"envelope\":{\"ciphertext\":\"xyz\",\"header\":{\"a\":\"b\"}}," +
+                "\"issuedAtUtc\":\"2023-11-14T22:13:20Z\",\"policyEpoch\":\"$EPOCH\"," +
+                "\"policyRevision\":\"2\",\"requestId\":\"$REQUEST_ID\"}",
+            String(connection.sentBody.toByteArray(), Charsets.UTF_8),
+        )
+        assertTrue(connection.disconnected)
+
+        suspend fun codeFor(body: String): String? = try {
+            client(FakeConnection(status = 200, body = body)).publishDevicePolicy(token, DEVICE_ID, request)
+            null
+        } catch (e: BrowserApiException) {
+            e.code
+        }
+        assertEquals("INVALID_RESPONSE", codeFor(response(envelopeStored = false)))
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(response(deviceId = "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e70")),
+        )
+        assertEquals("INVALID_RESPONSE", codeFor(response(policyEpoch = "11111111-2222-4333-8444-555555555555")))
+        assertEquals("INVALID_RESPONSE", codeFor(response(policyRevision = "3")))
+        assertEquals("INVALID_RESPONSE", codeFor(response(requestId = "33333333-4444-4555-8666-777777777777")))
+        assertEquals("INVALID_RESPONSE", codeFor(response(policyRevision = "02")))
+        assertEquals("INVALID_RESPONSE", codeFor(response(extra = "note" to JsonValue.Str("x"))))
+    }
+
+    @Test
     fun approvePairingSendsTheEnvelopeAndRequiresTheApprovedEcho() = runTest {
         val token = BrowserAuthToken(UID, "id-token")
         val envelope = envelopeJson()

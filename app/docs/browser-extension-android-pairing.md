@@ -7,7 +7,9 @@ policy-signing key lifecycle, proof-of-possession public-key registration, QR sc
 eight-digit SAS calculation + comparison + explicit approval, the encrypted initial policy
 envelope, the enrolled-browser list with revoke and pending unpair decisions, and key-epoch
 recovery. It is unit-verified only — no physical X6532 leg yet (Step 15). The browser half of
-pairing (poll → SAS recompute → pin) is Step 8/11.
+pairing (poll → SAS recompute → pin) is not built yet; Step 8 (ADR #366,
+`app/docs/browser-extension-policy-envelope.md`) adds the policy publisher and the browser
+envelope verification module on top of this step's snapshot and envelope builders.
 
 ## 1. Files (created / changed in Step 7)
 
@@ -21,7 +23,7 @@ app/src/main/java/com/example/myexodus/browser/
   pairing/PairingQrPayload.kt             10-key QR payload parser + signing-key fingerprint
   pairing/PolicyKeyRegistration.kt        proof-of-possession signing message (mirrors VPS protocol.js)
   pairing/BrowserPairingRepository.kt     prepare/approve/pollSession/verifyApprovedSnapshot + key registration
-  policy/InitialPolicySnapshotBuilder.kt  local policy projection → initial PolicySnapshot (revision "1")
+  policy/PolicySnapshotBuilder.kt         local policy projection → PolicySnapshot (revision "1" at pairing, any revision after; renamed from InitialPolicySnapshotBuilder in Step 8)
   policy/PolicyEnvelopeBuilder.kt         per-device envelope: ephemeral ECDH → HKDF → AES-256-GCM
   devices/BrowserDevicesRepository.kt     device list (cursor paging), revoke, unpair decision
   notifications/BrowserDeviceNotifications.kt  new-device notification (channel browser_devices)
@@ -41,12 +43,13 @@ functions/telemetry-ingest-logic.js, functions/test/telemetry-ingest-logic.test.
                                           AREAS + 'browser' (21 areas)
 app/src/test/java/com/example/myexodus/browser/
   SoftwarePolicyKeyBackend.kt             JVM software key-pair backend for the tests
-  api/BrowserApiClientTest.kt             14 tests
-  devices/BrowserDevicesRepositoryTest.kt 9 tests
+  api/BrowserApiClientTest.kt             15 tests (Step 8 adds the publish route)
+  devices/BrowserDevicesRepositoryTest.kt 10 tests (Step 8 adds enrollment prune)
   keystore/PolicyKeyStoreTest.kt          5 tests
-  pairing/BrowserPairingRepositoryTest.kt 10 tests
+  pairing/BrowserPairingRepositoryTest.kt 11 tests (Step 8 adds recordCompletedEnrollment)
   pairing/PairingQrPayloadTest.kt         3 tests
   pairing/PolicyKeyRegistrationTest.kt    1 test
+  policy/BrowserPolicyPublisherTest.kt    10 tests (Step 8, ADR #366)
 ```
 
 ## 2. Android policy key lifecycle (plan §8.5)
@@ -115,7 +118,7 @@ errors show an inline error line; nothing is uploaded or stored.
 4. Load the phone's local policy (`RoomBrowserPolicySource`: `ADULT`/`BETTING`/`SOCIAL`
    category toggles + enabled, unexpired `WEBSITE` rules sorted by `ruleId`; an unreadable
    store yields an empty policy) and build `PolicySnapshot` revision `"1"` via
-   `InitialPolicySnapshotBuilder` (expiry truncated to seconds, `allowList` empty).
+   `PolicySnapshotBuilder` (expiry truncated to seconds, `allowList` empty).
 5. Build the 13-field `SasTranscript` from the QR (`sessionId`, `serverNonce`, `deviceId`,
    `browserFamily`, both browser public keys), the account UID, the locally derived
    `androidPolicyKeyId` / `androidPolicyPublicKey` / `policyEpoch` and the initial policy
@@ -244,9 +247,12 @@ ID token for an active account.
 ## 9. Verification evidence (2026-12-28)
 
 - `./gradlew :app:testDebugUnitTest --tests "com.example.myexodus.browser.*"` —
-  **53/53 pass** (7 classes): `BrowserApiClientTest` 14, `CryptoVectorsTest` 11 (Step 2,
-  unchanged), `BrowserDevicesRepositoryTest` 9, `PolicyKeyStoreTest` 5,
-  `BrowserPairingRepositoryTest` 10, `PairingQrPayloadTest` 3, `PolicyKeyRegistrationTest` 1.
+  **66/66 pass** (8 classes; Step 7 shipped 53/53 over 7 classes, Step 8 added
+  `BrowserPolicyPublisherTest` 10 and one test each to the three files below):
+  `BrowserApiClientTest` 15, `CryptoVectorsTest` 11 (Step 2, unchanged),
+  `BrowserDevicesRepositoryTest` 10, `PolicyKeyStoreTest` 5,
+  `BrowserPairingRepositoryTest` 11, `PairingQrPayloadTest` 3, `PolicyKeyRegistrationTest` 1,
+  `BrowserPolicyPublisherTest` 10 (Step 8, ADR #366).
   - `BrowserApiClientTest` drives the client through an injected fake `HttpURLConnection`:
     exact JCS request bodies + headers (register/approve/revoke/decide/list/poll), the error
     contract (429 retryable + Retry-After, 400 non-retryable, bad Retry-After values,
@@ -281,9 +287,11 @@ ID token for an active account.
   error to display yet.
 - **§8.9 category-only block-page summary deferred to Step 13 (#168).** No Android-subject
   summary route or aggregates exist yet.
-- **Subsequent policy revisions are not published here.** This step builds only the initial
-  policy snapshot (revision `"1"`) bound into pairing; per-device envelopes for later
-  changes and the revision serializer are Step 8/11.
+- **Subsequent policy revisions are published by Step 8, not here.** This step builds only
+  the initial policy snapshot (revision `"1"`) bound into pairing;
+  `BrowserPolicyPublisher` (ADR #366, `app/docs/browser-extension-policy-envelope.md`)
+  allocates later revisions and publishes per-device envelopes. The browser-side sync
+  runtime is Step 11.
 - **A lost approve response surfaces as a failure card.** The repository replays the
   identical approval request on retry (same requestId + envelope, tested), but the UI's
   "try again" starts a new scan rather than re-attaching the in-flight session.

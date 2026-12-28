@@ -52,6 +52,9 @@ class RulesRepository(
      *  telemetry-free; must never throw into the write. */
     private val featureTelemetry: (event: String, outcome: String, reason: String?) -> Unit =
         { _, _, _ -> },
+    /** Browser-extension policy (§8.9): a committed rule write may change the projected browser
+     *  policy — enqueue a publish pass. Best-effort so it never throws into the write. */
+    private val onBrowserPolicyChanged: () -> Unit = {},
 ) {
     private fun store() = storeFactory.open() ?: throw IllegalStateException("Rules store unavailable")
 
@@ -83,6 +86,10 @@ class RulesRepository(
         runCatching(onJournaled)
     }
 
+    private fun browserPolicyChanged() {
+        runCatching(onBrowserPolicyChanged)
+    }
+
     suspend fun insertRule(rule: RestrictionRule) = tracked(EVENT_RULE_CREATE) {
         val db = store()
         val dao = db.restrictionRuleDao()
@@ -90,6 +97,7 @@ class RulesRepository(
         val journal = journalRows(null, rule)
         dao.insertAndBump(rule, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
+        browserPolicyChanged()
         ensureCheckInsShared(rule.assignedPairId)
         journaled(journal)
     }
@@ -100,6 +108,7 @@ class RulesRepository(
         val journal = if (old == null) emptyList() else journalRows(old, rule)
         db.restrictionRuleDao().updateAndBump(rule, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
+        browserPolicyChanged()
         if (old?.assignedPairId != rule.assignedPairId) ensureCheckInsShared(rule.assignedPairId)
         journaled(journal)
     }
@@ -111,6 +120,7 @@ class RulesRepository(
             rule, db.policyVersionDao(), db.partnerEventJournalDao(), journal,
         )
         publisher.loadFromDb()
+        browserPolicyChanged()
         journaled(journal)
     }
 
@@ -188,6 +198,7 @@ class RulesRepository(
                 db.restrictionRuleDao().deleteAndBump(it, versionDao, journalDao, rows)
             }
             publisher.loadFromDb()
+            browserPolicyChanged()
             journaled(allRows)
         }
     }
@@ -209,6 +220,7 @@ class RulesRepository(
         val journal = batchJournalRows(rules, RuleChange.CREATED)
         dao.insertBatchAndBump(rules, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
+        browserPolicyChanged()
         rules.mapNotNull { it.assignedPairId }.distinct().forEach { ensureCheckInsShared(it) }
         journaled(journal)
     }
@@ -233,6 +245,7 @@ class RulesRepository(
         val journal = batchJournalRows(members, if (enabled) RuleChange.ENABLED else RuleChange.DISABLED)
         dao.updateBatchAndBump(changed, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
+        browserPolicyChanged()
         journaled(journal)
     }
 
@@ -256,6 +269,7 @@ class RulesRepository(
         val journal = batchJournalRows(members, RuleChange.UNASSIGNED)
         dao.updateBatchAndBump(changed, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
+        browserPolicyChanged()
         journaled(journal)
     }
 
@@ -274,6 +288,7 @@ class RulesRepository(
             batchJournalRows(changed, RuleChange.ASSIGNED)
         dao.updateBatchAndBump(changed, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
+        browserPolicyChanged()
         ensureCheckInsShared(pairId)
         journaled(journal)
     }
@@ -310,6 +325,7 @@ class RulesRepository(
             }
         dao.editBatchAndBump(removed, kept, added, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
+        browserPolicyChanged()
         ensureCheckInsShared(newPair)
         journaled(journal)
     }
@@ -324,6 +340,7 @@ class RulesRepository(
         val journal = batchJournalRows(members, RuleChange.DELETED)
         dao.deleteBatchAndBump(members, db.policyVersionDao(), db.partnerEventJournalDao(), journal)
         publisher.loadFromDb()
+        browserPolicyChanged()
         journaled(journal)
     }
 
