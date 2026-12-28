@@ -99,6 +99,7 @@ export interface FetchRequestInitLike {
   body?: Bytes;
   credentials: 'omit';
   redirect: 'error';
+  cache?: 'no-store';
   signal: AbortSignal;
 }
 
@@ -317,6 +318,56 @@ export async function fetchDatasetPack(input: DatasetPackFetchInput): Promise<Da
     if (error instanceof BrowserApiError) throw error;
     if (controller.signal.aborted) throw new BrowserApiError('TIMEOUT', { retryable: true });
     throw new BrowserApiError('NETWORK_FAILURE', { retryable: true });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Enforcement canary fetches (plan §4.8.1): one unauthenticated GET that must never throw —
+// the caller classifies the outcome by status/body/qualified fetch error (Step 0 REPORT.md).
+export const CANARY_TIMEOUT_MS = 10_000;
+
+export interface CanaryFetchOutcome {
+  ok: boolean;
+  status: number;
+  body: string;
+  errorName: string | null;
+  errorMessage: string | null;
+}
+
+export interface CanaryFetchInput {
+  url: string;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export async function fetchCanaryUrl(input: CanaryFetchInput): Promise<CanaryFetchOutcome> {
+  const fetchImpl = input.fetchImpl ?? defaultFetch;
+  const timeoutMs = input.timeoutMs ?? CANARY_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(input.url, {
+      method: 'GET',
+      headers: {},
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    const body = await response.text();
+    return { ok: true, status: response.status, body, errorName: null, errorMessage: null };
+  } catch (error) {
+    if (controller.signal.aborted) {
+      return { ok: false, status: 0, body: '', errorName: 'AbortError', errorMessage: null };
+    }
+    return {
+      ok: false,
+      status: 0,
+      body: '',
+      errorName: error instanceof Error ? error.name : null,
+      errorMessage: error instanceof Error ? error.message : null,
+    };
   } finally {
     clearTimeout(timer);
   }

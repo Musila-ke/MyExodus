@@ -22,6 +22,9 @@ export type BlockPage = (typeof BLOCK_PAGE_VALUES)[number];
 export const ENFORCEMENT_SELF_TEST_VALUES = ['passed', 'failed', 'unknown'] as const;
 export type EnforcementSelfTest = (typeof ENFORCEMENT_SELF_TEST_VALUES)[number];
 
+// Plan §4.7/§4.8.1: `protected` requires a passed canary within the preceding six hours.
+export const ENFORCEMENT_SELF_TEST_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
 export const DATASET_FRESHNESS_VALUES = ['current', 'update_available', 'stale', 'invalid', 'unknown'] as const;
 export type DatasetFreshness = (typeof DATASET_FRESHNESS_VALUES)[number];
 

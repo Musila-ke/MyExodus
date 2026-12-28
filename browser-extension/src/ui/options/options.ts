@@ -1,5 +1,5 @@
 import { getBrowserApi } from '../../core/browser.ts';
-import { MESSAGE_GET_STATUS } from '../../core/messages.ts';
+import { MESSAGE_GET_STATUS, MESSAGE_UNPAIR_REQUEST } from '../../core/messages.ts';
 import type { SummaryLabel } from '../../core/status/deriveSummary.ts';
 import type { StatusSnapshot } from '../../core/status/snapshot.ts';
 
@@ -28,6 +28,25 @@ const TEXT = {
   telemetry: { enabled_healthy: 'On', delayed: 'Delayed', degraded: 'Degraded', consent_disabled: 'Off' },
   hostAccess: { all_sites: 'All sites', restricted: 'Restricted', missing: 'Not granted', unknown: 'Unknown' },
 } as const;
+
+const HOST_ACCESS_REPAIR = {
+  all_sites: 'Site access is on. MyExodus can block matching pages in this browser.',
+  missing: 'Site access is not granted. Select Grant site access and allow access on all sites to turn blocking on.',
+  restricted:
+    'Site access is limited to some sites. In your browser settings, set site access for MyExodus to all sites, then select Grant site access.',
+  unknown:
+    'MyExodus could not confirm site access. Reload this page, then check this extension\'s site access in your browser settings.',
+} as const;
+
+const UNPAIR_ERROR_TEXT: Record<string, string> = {
+  not_paired: 'This browser is not paired.',
+  revoked: 'This browser was already removed from your account.',
+  recovery_required: 'Pair this browser again before it can be unpaired.',
+  retryable_failure: 'The request could not be sent right now. Try again in a few minutes.',
+  permanent_failure: 'The server rejected the request. Sync again, then try once more.',
+  not_available: 'Unpairing is not available yet.',
+  storage_unavailable: 'The request could not be saved. Try again.',
+};
 
 function setText(id: string, text: string): void {
   const element = document.getElementById(id);
@@ -75,10 +94,39 @@ function render(snapshot: StatusSnapshot): void {
   setText('telemetry', TEXT.telemetry[dims.telemetry]);
 
   setText('host-access', TEXT.hostAccess[dims.hostAccess]);
+  setText('site-access-repair', HOST_ACCESS_REPAIR[dims.hostAccess]);
   const grantButton = document.getElementById('grant-access') as HTMLButtonElement | null;
   if (grantButton) {
     grantButton.disabled = dims.hostAccess === 'all_sites';
     grantButton.textContent = dims.hostAccess === 'all_sites' ? 'Site access is on' : 'Grant site access';
+  }
+
+  const privateWindowNote = document.getElementById('private-window-note');
+  if (privateWindowNote) {
+    privateWindowNote.dataset.hidden = snapshot.privateWindowAccessEnabled === true ? 'false' : 'true';
+  }
+
+  setText(
+    'pending-unpair',
+    snapshot.pendingUnpair === null
+      ? 'None'
+      : `Requested ${new Date(snapshot.pendingUnpair.requestedAtLocalMs).toLocaleString()}`,
+  );
+  const unpairButton = document.getElementById('request-unpair') as HTMLButtonElement | null;
+  const canRequestUnpair =
+    (dims.deviceAuthorization === 'paired' || dims.deviceAuthorization === 'disconnected') &&
+    snapshot.pendingUnpair === null;
+  if (unpairButton) unpairButton.disabled = !canRequestUnpair;
+  if (snapshot.pendingUnpair !== null) {
+    setText('unpair-hint', 'Unpair request sent. Approve it on your phone to finish removing this browser.');
+  } else if (dims.deviceAuthorization === 'paired' || dims.deviceAuthorization === 'disconnected') {
+    setText('unpair-hint', 'Requesting unpair asks your phone to approve removing this browser.');
+  } else if (dims.deviceAuthorization === 'recovery_required') {
+    setText('unpair-hint', 'Pair this browser again before it can be unpaired.');
+  } else if (dims.deviceAuthorization === 'revoked') {
+    setText('unpair-hint', 'This browser was already removed from your account. Pair it again to use it.');
+  } else {
+    setText('unpair-hint', 'Unpairing becomes available after this browser is paired.');
   }
 }
 
@@ -115,6 +163,29 @@ document.getElementById('grant-access')?.addEventListener('click', () => {
       await load();
     } catch {
       setText('site-access-status', 'Could not ask for site access. Open this page in its own tab and try again.');
+    }
+  })();
+});
+
+document.getElementById('request-unpair')?.addEventListener('click', () => {
+  void (async () => {
+    const button = document.getElementById('request-unpair') as HTMLButtonElement | null;
+    if (button) button.disabled = true;
+    setText('unpair-status', '');
+    try {
+      const result = (await api.runtime.sendMessage({ type: MESSAGE_UNPAIR_REQUEST })) as {
+        ok?: boolean;
+        reason?: string;
+      };
+      if (result?.ok === true) {
+        setText('unpair-status', 'Unpair request sent. Approve it on your phone.');
+      } else {
+        setText('unpair-status', UNPAIR_ERROR_TEXT[result?.reason ?? ''] ?? 'Could not send the unpair request. Try again.');
+      }
+      await load();
+    } catch {
+      setText('unpair-status', 'Could not reach the MyExodus background. Reload this page and try again.');
+      if (button) button.disabled = false;
     }
   })();
 });

@@ -104,8 +104,9 @@ active device key (`{requestId, reasonCode: 'user_requested'}`; backend validate
 and reason code and returns `{status: 'pending_android_approval', requestId}`). It does not
 revoke locally and never deletes keys or rules — Android approval and the signed receipt
 remain the only path to revocation. On success it stores
-`META_KEYS.unpairRequest = {requestId, requestedAtLocalMs}` (best effort) for the Step 14
-pending-unpair UI. Failure mapping: `DEVICE_REVOKED` → patch status revoked +
+`META_KEYS.unpairRequest = {requestId, requestedAtLocalMs}` (best effort); the Step 14
+options page surfaces it and wires the Request unpair button
+(`browser-extension-status-permissions.md` §7, ADR #373). Failure mapping: `DEVICE_REVOKED` → patch status revoked +
 `{ok:false, reason:'revoked'}`; `DEVICE_STATE_CONFLICT` → `not_paired`; `TICKET_INVALID` /
 `NOT_FOUND` → `recovery_required`; retryable → `retryable_failure`; other API code → that
 code as reason; non-API failure → `permanent_failure`. Not paired, recovery-required keys
@@ -175,8 +176,8 @@ reproduces the backend challenge/route contract (`routes-device.js`).
 - **No real-browser or live-VPS leg yet** — all coverage is Node + fake-indexeddb +
   in-process protocol peer; packed Chrome 150 / Firefox 162 (D7) and the Android-initiated
   revoke leg on the X6532 are Step 15 (physical-device-proof gate).
-- **Unpair pending state has no UI yet** — `META_KEYS.unpairRequest` is written but only the
-  Step 14 options/status page surfaces it.
+- **Unpair pending state UI shipped in Step 14** — the options page shows `pendingUnpair` and
+  sends `MX_UNPAIR_REQUEST` (ADR #373); live-browser coverage is Step 15.
 - **`setUninstallURL`** is applied only where the browser API exists and only while the
   worker is alive; the VPS consumes the capability atomically (backend). Absence of a
   callback proves nothing (plan §4.14) — the extension makes no claim about it.

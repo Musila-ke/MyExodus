@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Set up MyExodus</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="onboarding.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <img class="page-mark" src="logo/logo_mark.png" alt="" width="40" height="40">
+      <div>
+        <h1>Set up this browser</h1>
+        <p class="hint" id="version"></p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>Site access</h2>
+      <div class="row"><span class="row-label">Current access</span><span class="row-value" id="host-access">—</span></div>
+      <p id="site-access-explain">
+        Website blocking uses your browser's site access to check each request against the MyExodus site
+        list. With access to all sites, matching requests are blocked and matching top-level pages show the
+        local MyExodus block page. MyExodus never sends browsing URLs anywhere; they stay in this browser.
+      </p>
+      <p class="hint">
+        Site access is optional and is only requested when you select the button below. Without it the
+        extension still installs and syncs your policy, but nothing is blocked.
+      </p>
+      <div class="actions">
+        <button class="btn btn-primary" id="grant-access" type="button">Grant site access</button>
+      </div>
+      <p class="hint" id="site-access-status" role="status"></p>
+    </section>
+
+    <section class="card">
+      <h2>Private windows</h2>
+      <p class="hint" id="private-window-note">
+        Private windows are not supported. MyExodus never asks for access to them. If your browser lets you
+        enable this extension in private windows manually, MyExodus still does not protect or count pages there.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Coverage limits</h2>
+      <ul class="plain-list">
+        <li>This browser profile only, and only after it is paired with your MyExodus app.</li>
+        <li>Private or incognito windows, guest sessions and other browser profiles.</li>
+        <li>Browser-internal pages and traffic outside this browser.</li>
+        <li>Other devices, VPN or proxy routes, and remote desktop sessions.</li>
+        <li>Tabs already open before a policy change, and page changes that do not load a new page.</li>
+        <li>Content served entirely from a site's own offline cache without a network request.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Next steps</h2>
+      <p class="hint">
+        Pair this browser with your MyExodus app to receive your policy. You can change site access at any
+        time in settings.
+      </p>
+      <div class="actions">
+        <a class="btn btn-primary" href="pairing.html" target="_blank" rel="noopener">Pair this browser</a>
+        <a class="btn btn-secondary" href="options.html">Open settings</a>
+      </div>
+    </section>
+  </main>
+  <script src="onboarding.js" defer></script>
+</body>
+</html>

@@ -49,6 +49,12 @@ IndexedDB `meta` (`telemetryDiagnostics`, two kinds: `invalidMessage`,
 `unsupportedAttribution`, capped) bumped by the block-page handler; it never leaves the
 extension. The Android partner summary read (`browser/summary/BrowserSummaryRepository.kt`)
 records on the Android ledger under the `browser` area — see the BROWSER row below.
+The Step 14 permission and status UI (ADR #373,
+`app/docs/browser-extension-status-permissions.md`) adds no new ledger rows: the canary
+stores its closed result locally (`StoredStatus.enforcementSelfTest` /
+`enforcementSelfTestAtMs`) and never sends telemetry; failures remain closed-token console
+warnings; the onboarding/options/popup pages read `MX_GET_STATUS` only. The extension has
+no remote diagnostics rail through Step 14.
 The Step 4 dataset publisher (`browser-extension/scripts/publish-dataset.mjs`, ADR #362)
 logs one JSON line per state change to stderr — `dataset_published` /
 `dataset_publish_noop` with dataset version, previous version, chunks, sizes, sha256 and

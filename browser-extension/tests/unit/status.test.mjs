@@ -18,6 +18,7 @@ import { classifyHostAccess, readHostAccess } from '../../src/core/status/permis
 import {
   composeStatusSnapshot,
   INITIAL_STORED_STATUS,
+  parsePendingUnpair,
   sanitizeStoredStatus,
 } from '../../src/core/status/snapshot.ts';
 
@@ -164,6 +165,7 @@ test('sanitizeStoredStatus falls back to initial values field-wise', () => {
     policyFreshness: 'current',
     deviceAuthorization: 'paired',
     enforcementSelfTest: 'passed',
+    enforcementSelfTestAtMs: 1_800_000_000_000,
     datasetFreshness: 'current',
     telemetry: 'enabled_healthy',
     presence: 'active_recently_seen',
@@ -178,6 +180,7 @@ test('sanitizeStoredStatus falls back to initial values field-wise', () => {
     policyFreshness: 'current',
     deviceAuthorization: 'paired',
     enforcementSelfTest: 'passed',
+    enforcementSelfTestAtMs: 1_800_000_000_000,
     datasetFreshness: 'current',
     telemetry: 'enabled_healthy',
     presence: 'active_recently_seen',
@@ -212,6 +215,79 @@ test('sanitizeStoredStatus falls back to initial values field-wise', () => {
     sanitizeStoredStatus({ categoryToggles: { adult: false, gambling: true, social: false, extra: true } }).categoryToggles,
     { adult: false, gambling: true, social: false },
   );
+  assert.equal(sanitizeStoredStatus({ enforcementSelfTestAtMs: -1 }).enforcementSelfTestAtMs, null);
+  assert.equal(sanitizeStoredStatus({ enforcementSelfTestAtMs: Number.NaN }).enforcementSelfTestAtMs, null);
+  assert.equal(sanitizeStoredStatus({ enforcementSelfTestAtMs: Number.POSITIVE_INFINITY }).enforcementSelfTestAtMs, null);
+  assert.equal(sanitizeStoredStatus({ enforcementSelfTestAtMs: '123' }).enforcementSelfTestAtMs, null);
+  assert.equal(sanitizeStoredStatus({ enforcementSelfTestAtMs: 0 }).enforcementSelfTestAtMs, 0);
+});
+
+test('parsePendingUnpair keeps only well-formed pending requests', () => {
+  const valid = { requestId: '11111111-2222-4333-8444-555555555555', requestedAtLocalMs: 1_800_000_000_000 };
+  assert.deepEqual(parsePendingUnpair(valid), valid);
+  assert.equal(parsePendingUnpair(null), null);
+  assert.equal(parsePendingUnpair([]), null);
+  assert.equal(parsePendingUnpair('junk'), null);
+  assert.equal(parsePendingUnpair({ ...valid, requestId: '' }), null);
+  assert.equal(parsePendingUnpair({ ...valid, requestId: 7 }), null);
+  assert.equal(parsePendingUnpair({ ...valid, requestedAtLocalMs: '100' }), null);
+  assert.equal(parsePendingUnpair({ ...valid, requestedAtLocalMs: Number.NaN }), null);
+  assert.equal(parsePendingUnpair({ ...valid, requestedAtLocalMs: -1 }), null);
+});
+
+test('composeStatusSnapshot maps self-test outcomes onto the reported enforcement dimension', () => {
+  const base = {
+    ...INITIAL_STORED_STATUS,
+    enforcement: 'active',
+    policyFreshness: 'current',
+    deviceAuthorization: 'paired',
+    datasetFreshness: 'current',
+    policyRevision: '42',
+  };
+  const compose = (overrides) =>
+    composeStatusSnapshot({
+      stored: { ...base, ...overrides },
+      hostAccess: 'all_sites',
+      browserFamily: 'chromium',
+      extensionVersion: '0.1.0',
+    });
+
+  const passed = compose({ enforcementSelfTest: 'passed' });
+  assert.equal(passed.dimensions.enforcement, 'active');
+  assert.equal(passed.summary, 'protected');
+
+  const failed = compose({ enforcementSelfTest: 'failed' });
+  assert.equal(failed.dimensions.enforcement, 'unavailable');
+  assert.equal(failed.dimensions.enforcementSelfTest, 'failed');
+  assert.equal(failed.dimensions.blockPage, 'redirect_available');
+  assert.equal(failed.summary, 'not_protecting');
+
+  const unknown = compose({ enforcementSelfTest: 'unknown' });
+  assert.equal(unknown.dimensions.enforcement, 'unknown');
+  assert.equal(unknown.dimensions.enforcementSelfTest, 'unknown');
+  assert.equal(unknown.summary, 'unknown');
+
+  const partialFailed = compose({ enforcement: 'partial', enforcementSelfTest: 'failed' });
+  assert.equal(partialFailed.dimensions.enforcement, 'unavailable');
+  assert.equal(partialFailed.summary, 'not_protecting');
+
+  assert.equal(base.enforcement, 'active');
+});
+
+test('composeStatusSnapshot carries pending unpair and private-window access state', () => {
+  const stored = { ...INITIAL_STORED_STATUS, deviceAuthorization: 'paired' };
+  const base = { stored, hostAccess: 'all_sites', browserFamily: 'chromium', extensionVersion: '0.1.0' };
+  const defaults = composeStatusSnapshot(base);
+  assert.equal(defaults.pendingUnpair, null);
+  assert.equal(defaults.privateWindowAccessEnabled, null);
+
+  const pendingUnpair = { requestId: 'req-1', requestedAtLocalMs: 1_800_000_000_000 };
+  assert.deepEqual(
+    composeStatusSnapshot({ ...base, pendingUnpair, privateWindowAccessEnabled: true }).pendingUnpair,
+    pendingUnpair,
+  );
+  assert.equal(composeStatusSnapshot({ ...base, privateWindowAccessEnabled: true }).privateWindowAccessEnabled, true);
+  assert.equal(composeStatusSnapshot({ ...base, privateWindowAccessEnabled: false }).privateWindowAccessEnabled, false);
 });
 
 test('composeStatusSnapshot derives blockPage from live host access', () => {

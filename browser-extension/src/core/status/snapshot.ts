@@ -29,6 +29,7 @@ export interface StoredStatus {
   policyFreshness: PolicyFreshness;
   deviceAuthorization: DeviceAuthorization;
   enforcementSelfTest: EnforcementSelfTest;
+  enforcementSelfTestAtMs: number | null;
   datasetFreshness: DatasetFreshness;
   telemetry: Telemetry;
   presence: PresenceState;
@@ -43,6 +44,7 @@ export const INITIAL_STORED_STATUS: StoredStatus = Object.freeze({
   policyFreshness: 'unknown',
   deviceAuthorization: 'unpaired',
   enforcementSelfTest: 'unknown',
+  enforcementSelfTestAtMs: null,
   datasetFreshness: 'unknown',
   telemetry: 'consent_disabled',
   presence: 'unknown',
@@ -75,6 +77,12 @@ export function sanitizeStoredStatus(raw: unknown): StoredStatus {
       pick(DEVICE_AUTHORIZATION_VALUES, value.deviceAuthorization) ?? INITIAL_STORED_STATUS.deviceAuthorization,
     enforcementSelfTest:
       pick(ENFORCEMENT_SELF_TEST_VALUES, value.enforcementSelfTest) ?? INITIAL_STORED_STATUS.enforcementSelfTest,
+    enforcementSelfTestAtMs:
+      typeof value.enforcementSelfTestAtMs === 'number' &&
+      Number.isFinite(value.enforcementSelfTestAtMs) &&
+      value.enforcementSelfTestAtMs >= 0
+        ? value.enforcementSelfTestAtMs
+        : null,
     datasetFreshness: pick(DATASET_FRESHNESS_VALUES, value.datasetFreshness) ?? INITIAL_STORED_STATUS.datasetFreshness,
     telemetry: pick(TELEMETRY_VALUES, value.telemetry) ?? INITIAL_STORED_STATUS.telemetry,
     presence: pick(PRESENCE_VALUES, value.presence) ?? INITIAL_STORED_STATUS.presence,
@@ -88,6 +96,25 @@ export function sanitizeStoredStatus(raw: unknown): StoredStatus {
   };
 }
 
+export interface PendingUnpair {
+  requestId: string;
+  requestedAtLocalMs: number;
+}
+
+export function parsePendingUnpair(raw: unknown): PendingUnpair | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.requestId !== 'string' || value.requestId.length === 0) return null;
+  if (
+    typeof value.requestedAtLocalMs !== 'number' ||
+    !Number.isFinite(value.requestedAtLocalMs) ||
+    value.requestedAtLocalMs < 0
+  ) {
+    return null;
+  }
+  return { requestId: value.requestId, requestedAtLocalMs: value.requestedAtLocalMs };
+}
+
 export interface StatusSnapshot {
   summary: SummaryLabel;
   dimensions: StatusDimensions;
@@ -96,6 +123,8 @@ export interface StatusSnapshot {
   lastSyncAtServerMs: number | null;
   presence: PresenceState;
   categoryToggles: CategoryToggles | null;
+  pendingUnpair: PendingUnpair | null;
+  privateWindowAccessEnabled: boolean | null;
   browserFamily: BrowserFamily;
   extensionVersion: string;
 }
@@ -105,11 +134,21 @@ export interface StatusSnapshotInput {
   hostAccess: HostAccess;
   browserFamily: BrowserFamily;
   extensionVersion: string;
+  pendingUnpair?: PendingUnpair | null;
+  privateWindowAccessEnabled?: boolean | null;
+}
+
+// Plan §4.7: a failed canary reports enforcement unavailable; an incomplete health control
+// (unknown) can never claim stored enforcement.
+function enforcementForReport(stored: StoredStatus): Enforcement {
+  if (stored.enforcementSelfTest === 'failed') return 'unavailable';
+  if (stored.enforcementSelfTest === 'unknown') return 'unknown';
+  return stored.enforcement;
 }
 
 export function composeStatusSnapshot(input: StatusSnapshotInput): StatusSnapshot {
   const dimensions = applyHostAccessConsequences({
-    enforcement: input.stored.enforcement,
+    enforcement: enforcementForReport(input.stored),
     policyFreshness: input.stored.policyFreshness,
     deviceAuthorization: input.stored.deviceAuthorization,
     hostAccess: input.hostAccess,
@@ -127,6 +166,8 @@ export function composeStatusSnapshot(input: StatusSnapshotInput): StatusSnapsho
     lastSyncAtServerMs: input.stored.lastSyncAtServerMs,
     presence: input.stored.presence,
     categoryToggles: input.stored.categoryToggles,
+    pendingUnpair: input.pendingUnpair ?? null,
+    privateWindowAccessEnabled: input.privateWindowAccessEnabled ?? null,
     browserFamily: input.browserFamily,
     extensionVersion: input.extensionVersion,
   };

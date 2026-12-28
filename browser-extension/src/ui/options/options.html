@@ -45,8 +45,10 @@
         Blocking websites in your chosen categories needs access to all sites. MyExodus uses that access only
         to block matching pages in this browser and never sends browsing URLs anywhere.
       </p>
+      <p class="hint" id="site-access-repair" role="status"></p>
       <div class="actions">
         <button class="btn btn-primary" id="grant-access" type="button">Grant site access</button>
+        <a class="btn btn-secondary" href="onboarding.html">Setup guide</a>
       </div>
       <p class="hint" id="site-access-status" role="status"></p>
     </section>
@@ -56,8 +58,24 @@
       <ul class="plain-list">
         <li>Browsing URLs, page titles and page contents stay in this browser and are never sent.</li>
         <li>If category reporting is enabled, only approximate daily counts per blocked category are sent.</li>
-        <li>Private windows are not covered: MyExodus does not see or block pages there.</li>
+        <li>Private windows are not supported: MyExodus never asks for access to them, does not see or block pages there, and never counts pages displayed there.</li>
         <li>Always-on website rules apply in this browser. Time limits and schedule windows apply on the phone only.</li>
+      </ul>
+      <p class="hint" id="private-window-note" data-hidden="true">
+        Your browser currently allows this extension in private windows. Private windows still stay outside
+        MyExodus coverage and nothing from them is counted or reported.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Coverage limits</h2>
+      <ul class="plain-list">
+        <li>This browser profile only, and only after it is paired with your MyExodus app.</li>
+        <li>Private or incognito windows, guest sessions and other browser profiles.</li>
+        <li>Browser-internal pages and traffic outside this browser.</li>
+        <li>Other devices, VPN or proxy routes, and remote desktop sessions.</li>
+        <li>Tabs already open before a policy change, and page changes that do not load a new page.</li>
+        <li>Content served entirely from a site's own offline cache without a network request.</li>
       </ul>
     </section>
 
@@ -70,6 +88,7 @@
         <button class="btn btn-secondary" id="request-unpair" type="button" disabled>Request unpair</button>
       </div>
       <p class="hint" id="unpair-hint">Unpairing becomes available after this browser is paired.</p>
+      <p class="hint" id="unpair-status" role="status"></p>
     </section>
   </main>
   <script src="options.js" defer></script>

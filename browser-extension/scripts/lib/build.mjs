@@ -23,6 +23,7 @@ const PAGES = [
   { name: 'options', script: true },
   { name: 'pairing', script: true },
   { name: 'blocked', script: true },
+  { name: 'onboarding', script: true },
 ];
 
 const ASSET_DIRS = ['fonts', 'icons', 'logo'];

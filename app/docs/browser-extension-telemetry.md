@@ -246,6 +246,7 @@ app/
     physical-device-proof-before-publish rule.
   - No X6532 physical-device leg yet: the `CategoryReportsViewTest` summary card test is compiled
     but not executed, and the partner summary is not yet seen on device.
-  - The extension-side `telemetry` status dimension is unit-tested only; the popup status UI
-    that surfaces it is Step 14.
+  - The extension-side `telemetry` status dimension is surfaced in the options Status card
+    ("Category reporting") from Step 14 (ADR #373, `browser-extension-status-permissions.md`);
+    the popup does not show it.
   - D5 SafeSearch addendum is still missing (not referenced by this step; no invented constants).

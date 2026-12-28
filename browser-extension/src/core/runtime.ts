@@ -10,8 +10,9 @@ import { MESSAGE_GET_STATUS, isRuntimeMessage, MESSAGE_PAIRING_CANCEL, MESSAGE_P
 import { createPairingFlow, type PairingFlow } from './pairing/flow.ts';
 import { getDatabase } from './persistence/database.ts';
 import { META_KEYS, readMeta, readStoredStatus, writeMeta } from './persistence/repositories.ts';
-import { readHostAccess } from './status/permissionHealth.ts';
-import { composeStatusSnapshot, type StatusSnapshot } from './status/snapshot.ts';
+import { recordCanaryOutcome, runEnforcementCanary, type CanaryRunResult } from './status/canary.ts';
+import { readHostAccess, readPrivateWindowAccess } from './status/permissionHealth.ts';
+import { composeStatusSnapshot, parsePendingUnpair, type StatusSnapshot } from './status/snapshot.ts';
 import { createSyncCoordinator, type SyncCoordinator, type SyncOutcome, type UnpairRequestResult } from './sync/coordinator.ts';
 import { applyLocalElapsedDowngrades, readSyncState } from './sync/state.ts';
 import { createTelemetryBatcher, type TelemetryBatcher } from './telemetry/batcher.ts';
@@ -33,6 +34,10 @@ interface HostAccessObservation {
   observedAtMs: number;
 }
 
+export interface CanaryRunner {
+  run(): Promise<CanaryRunResult>;
+}
+
 export interface RuntimeOptions {
   coordinator?: SyncCoordinator | null;
   pairing?: PairingFlow | null;
@@ -40,6 +45,7 @@ export interface RuntimeOptions {
   fetchImpl?: FetchLike;
   browserVersion?: string;
   telemetryBatcher?: TelemetryBatcher | null;
+  canary?: CanaryRunner | null;
   sender?: MessageSenderLike;
   openDb?: () => Promise<IDBDatabase>;
 }
@@ -69,11 +75,15 @@ export async function buildStatus(
     degraded: outboxState.degraded,
     pendingOrQueued: outboxState.pending || outboxState.aggregateCount > 0,
   });
+  const pendingUnpair = parsePendingUnpair(await readMeta<unknown>(db, META_KEYS.unpairRequest));
+  const privateWindowAccessEnabled = await readPrivateWindowAccess(api);
   return composeStatusSnapshot({
     stored: { ...effective, telemetry },
     hostAccess,
     browserFamily: PUBLIC_CONFIG.browserFamily,
     extensionVersion: manifest.version,
+    pendingUnpair,
+    privateWindowAccessEnabled,
   });
 }
 
@@ -155,6 +165,18 @@ async function ensurePeriodicAlarm(alarms: AlarmsApiLike, name: string, periodIn
   const existing = await Promise.resolve(alarms.get(name));
   if (existing !== undefined && existing !== null && existing.periodInMinutes === periodInMinutes) return;
   await Promise.resolve(alarms.create(name, { delayInMinutes: periodInMinutes, periodInMinutes }));
+}
+
+function createDefaultCanary(options: RuntimeOptions, nowMs: () => number): CanaryRunner {
+  return {
+    run: () =>
+      runEnforcementCanary({
+        canaryBaseUrl: PUBLIC_CONFIG.canaryBaseUrl,
+        family: PUBLIC_CONFIG.browserFamily,
+        nowMs,
+        ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+      }),
+  };
 }
 
 function createDefaultCoordinator(
@@ -262,10 +284,44 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
           ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
         });
 
-  coordinator =
+  const canaryRunner: CanaryRunner | null =
+    options.canary !== undefined ? options.canary : createDefaultCanary(options, nowMs);
+
+  let canaryInFlight: Promise<void> | null = null;
+  const runCanary = (): Promise<void> => {
+    if (canaryRunner === null) return Promise.resolve();
+    if (canaryInFlight !== null) return canaryInFlight;
+    canaryInFlight = (async () => {
+      try {
+        const outcome = await canaryRunner.run();
+        const db = await getDatabase();
+        await recordCanaryOutcome(db, outcome);
+      } catch (error) {
+        logFailure(error);
+      } finally {
+        canaryInFlight = null;
+      }
+    })();
+    return canaryInFlight;
+  };
+
+  const baseCoordinator =
     options.coordinator !== undefined
       ? options.coordinator
       : createDefaultCoordinator(api, options, { scheduleRetry, clearRetry }, telemetryBatcher);
+  coordinator =
+    baseCoordinator === null
+      ? null
+      : {
+          ...baseCoordinator,
+          async sync() {
+            const outcome = await baseCoordinator.sync();
+            if (outcome.reconcile === 'activated' || outcome.dataset === 'activated') {
+              void runCanary().then(() => refresh(), logFailure);
+            }
+            return outcome;
+          },
+        };
 
   const pairingFlow: PairingFlow | null =
     options.pairing !== undefined
@@ -295,7 +351,16 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
       refresh();
       return;
     }
-    void coordinator.startup().then(() => refresh(), logFailure);
+    const activeCoordinator = coordinator;
+    void (async () => {
+      try {
+        await activeCoordinator.startup();
+      } catch (error) {
+        logFailure(error);
+      }
+      await runCanary();
+      refresh();
+    })();
   };
 
   const onPeriodicSync = async (): Promise<void> => {
@@ -318,27 +383,39 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
       if (coordinator !== null) await coordinator.fullReadback();
     } catch (error) {
       logFailure(error);
-    } finally {
-      refresh();
+    }
+    await runCanary();
+    refresh();
+  };
+
+  const openOnboarding = (): void => {
+    const tabs = api.tabs;
+    if (tabs === undefined || typeof tabs.create !== 'function') return;
+    try {
+      void Promise.resolve(tabs.create({ url: api.runtime.getURL('onboarding.html') })).catch(logFailure);
+    } catch (error) {
+      logFailure(error);
     }
   };
 
-  api.runtime.onInstalled?.addListener(() => {
+  api.runtime.onInstalled?.addListener((details) => {
     ensureAlarms();
     startup();
+    if (details?.reason === 'install') openOnboarding();
   });
   api.runtime.onStartup?.addListener(() => {
     ensureAlarms();
     startup();
   });
-  api.permissions.onAdded?.addListener(() => {
+  const onPermissionChange = (): void => {
     refresh();
-    void runSync();
-  });
-  api.permissions.onRemoved?.addListener(() => {
-    refresh();
-    void runSync();
-  });
+    void runSync()
+      .then(() => runCanary())
+      .then(() => refresh())
+      .catch(logFailure);
+  };
+  api.permissions.onAdded?.addListener(onPermissionChange);
+  api.permissions.onRemoved?.addListener(onPermissionChange);
   api.alarms?.onAlarm.addListener((alarm) => {
     if (alarm?.name === SYNC_ALARM_NAME) {
       void onPeriodicSync();

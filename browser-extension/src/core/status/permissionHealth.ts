@@ -2,7 +2,7 @@
 // Step 0 measured that permissions.contains({origins:["<all_urls>"]}) returns false on
 // Chromium when site access is set to "on click" or selected sites, so contains() is the
 // positive signal; partial optional grants classify as restricted rather than missing.
-import type { PermissionsApiLike } from '../browser.ts';
+import type { BrowserApiLike, PermissionsApiLike } from '../browser.ts';
 import type { HostAccess } from './dimensions.ts';
 
 export interface PermissionSnapshot {
@@ -36,4 +36,16 @@ export async function readHostAccess(
     grantedOrigins = null;
   }
   return classifyHostAccess({ containsAllUrls, grantedOrigins, requiredOrigins });
+}
+
+// Plan §4.8 / FR-20: detect a user-manually-enabled private-window access (Chromium only);
+// null when the browser exposes no check (Firefox) or the check fails.
+export async function readPrivateWindowAccess(api: BrowserApiLike): Promise<boolean | null> {
+  const check = api.extension?.isAllowedIncognitoAccess;
+  if (typeof check !== 'function') return null;
+  try {
+    return (await check.call(api.extension)) === true;
+  } catch {
+    return null;
+  }
 }

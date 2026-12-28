@@ -10,7 +10,7 @@ export interface MessageSenderLike {
   url?: string;
   frameId?: number;
   documentId?: string;
-  tab?: { id?: number };
+  tab?: { id?: number; incognito?: boolean };
 }
 
 export interface PermissionsRequest {
@@ -31,7 +31,7 @@ export interface RuntimeApiLike {
   id: string;
   getURL(path: string): string;
   getManifest(): ManifestLike;
-  onInstalled?: { addListener(listener: () => void): void };
+  onInstalled?: { addListener(listener: (details?: { reason?: string }) => void): void };
   onStartup?: { addListener(listener: () => void): void };
   onMessage: {
     addListener(
@@ -60,10 +60,20 @@ export interface AlarmsApiLike {
   onAlarm: { addListener(listener: (alarm: AlarmLike) => void): void };
 }
 
+export interface TabsApiLike {
+  create?(options: { url: string }): Promise<unknown> | unknown;
+}
+
+export interface ExtensionApiLike {
+  isAllowedIncognitoAccess?(): Promise<boolean> | boolean;
+}
+
 export interface BrowserApiLike {
   runtime: RuntimeApiLike;
   permissions: PermissionsApiLike;
   alarms?: AlarmsApiLike;
+  tabs?: TabsApiLike;
+  extension?: ExtensionApiLike;
 }
 
 interface BrowserGlobals {

@@ -21,7 +21,7 @@ import { bumpTelemetryDiagnostic, recordBlockPageView } from './outbox.ts';
 export type BlockPageHandlerResult =
   | { ok: true; policyRevision: string }
   | { ok: true; counted: true }
-  | { ok: true; counted: false; reason: 'duplicate' | 'rate_limited' }
+  | { ok: true; counted: false; reason: 'duplicate' | 'rate_limited' | 'private_window' }
   | { ok: false; error: string };
 
 export interface BlockPageHandlerOptions {
@@ -73,6 +73,11 @@ export async function handleBlockPageMessage(
   }
   if (parsed.type === BLOCK_PAGE_CONTEXT_MESSAGE) {
     return { ok: true, policyRevision: record.revision };
+  }
+  // Plan §4.8 / FR-20: private-window activity is never counted or reported, even when the
+  // user has manually enabled the extension in private windows.
+  if (sender.tab?.incognito === true) {
+    return { ok: true, counted: false, reason: 'private_window' };
   }
 
   const consent = await readTelemetryConsent(api.permissions, PUBLIC_CONFIG.browserFamily);

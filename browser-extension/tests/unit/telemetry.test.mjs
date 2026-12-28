@@ -737,6 +737,25 @@ test('handleBlockPageMessage uses documentId dedupe when no tab id is supplied',
   assert.equal((await readTelemetryOutbox(db)).aggregates[0].count, 1);
 });
 
+test('handleBlockPageMessage never counts private-window block-page views', async () => {
+  const db = await freshDb();
+  await seedPolicy(db);
+  const api = makeApi();
+  const incognitoSender = { ...validSender, tab: { id: 3, incognito: true } };
+  const opts = { openDb: async () => db, nowMs: () => 10_000, sender: incognitoSender };
+
+  const context = await handleBlockPageMessage(api, { type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'adult' }, opts);
+  assert.deepEqual(context, { ok: true, policyRevision: '5' });
+
+  const viewed = await handleBlockPageMessage(
+    api,
+    { type: BLOCK_PAGE_VIEW_MESSAGE, category: 'adult', clientEventId: nodeCrypto.randomUUID() },
+    opts,
+  );
+  assert.deepEqual(viewed, { ok: true, counted: false, reason: 'private_window' });
+  assert.equal((await readTelemetryOutbox(db)).aggregates.length, 0);
+});
+
 test('handleBlockPageMessage rejects expired personal rules only when a trusted time anchor exists', async () => {
   const db = await freshDb();
   await seedPolicy(db, {

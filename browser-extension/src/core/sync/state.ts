@@ -3,6 +3,7 @@
 // only ever downgrade current→stale / active_recently_seen→not_recently_connected.
 // It is never used to upgrade freshness, expire rules or trust a server time.
 import { META_KEYS, readMeta, writeMeta } from '../persistence/repositories.ts';
+import { ENFORCEMENT_SELF_TEST_MAX_AGE_MS } from '../status/dimensions.ts';
 import { sanitizeStoredStatus, type StoredStatus } from '../status/snapshot.ts';
 
 export const PRESENCE_SILENCE_MS = 90 * 60 * 1000;
@@ -82,6 +83,14 @@ export function applyLocalElapsedDowngrades(
   let presence = stored.presence;
   let policyFreshness = stored.policyFreshness;
   let datasetFreshness = stored.datasetFreshness;
+  let enforcementSelfTest = stored.enforcementSelfTest;
+  if (
+    enforcementSelfTest === 'passed' &&
+    (stored.enforcementSelfTestAtMs === null ||
+      nowLocalMs - stored.enforcementSelfTestAtMs > ENFORCEMENT_SELF_TEST_MAX_AGE_MS)
+  ) {
+    enforcementSelfTest = 'unknown';
+  }
   if (
     presence === 'active_recently_seen' &&
     syncState.lastSyncLocalMs !== null &&
@@ -103,5 +112,5 @@ export function applyLocalElapsedDowngrades(
   ) {
     datasetFreshness = 'stale';
   }
-  return { ...stored, presence, policyFreshness, datasetFreshness };
+  return { ...stored, presence, policyFreshness, datasetFreshness, enforcementSelfTest };
 }
