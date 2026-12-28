@@ -125,9 +125,23 @@ data class DevicePolicyPublishResult(
     val requestId: String,
 )
 
+data class BrowserCategoryCount(val categoryId: String, val count: Long)
+
+/** Plan §4.13/§8.12: approximate category-only reported block-page displays for the
+ *  server-received account-local day ([receivedDay] in [timeZone]). Never domains, URLs or
+ *  relapse state. */
+data class BrowserSummary(
+    val timeZone: String,
+    val receivedDay: String,
+    val metric: String,
+    val approximate: Boolean,
+    val categories: List<BrowserCategoryCount>,
+    val telemetryIncomplete: Boolean,
+)
+
 /** The Android browser-management API surface (plan §4.11): key registration, pairing
- *  approval, session polling, device list, the revoke / unpair-decision actions and the §8.9
- *  per-device policy publication. */
+ *  approval, session polling, device list, the revoke / unpair-decision actions, the §8.9
+ *  per-device policy publication and the §8.12 partner browser summary. */
 interface BrowserApi {
     suspend fun registerPolicyKey(
         token: BrowserAuthToken,
@@ -165,4 +179,10 @@ interface BrowserApi {
         deviceId: String,
         body: DevicePolicyPublishRequest,
     ): DevicePolicyPublishResult
+
+    suspend fun browserSummary(
+        token: BrowserAuthToken,
+        requestId: String,
+        pairId: String? = null,
+    ): BrowserSummary
 }

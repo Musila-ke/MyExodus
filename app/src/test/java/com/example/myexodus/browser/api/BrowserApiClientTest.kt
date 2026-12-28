@@ -783,6 +783,151 @@ class BrowserApiClientTest {
         assertEquals("INVALID_RESPONSE", codeFor(response(extra = "note" to JsonValue.Str("x"))))
     }
 
+    @Test
+    fun browserSummaryEncodesThePairIdAndParsesTheCategoryCounts() = runTest {
+        val connection = FakeConnection(status = 200, body = json(browserSummaryJson()))
+        val result = client(connection).browserSummary(
+            BrowserAuthToken(UID, "id-token"),
+            REQUEST_ID,
+            pairId = "pair a/b",
+        )
+
+        assertEquals(expectedBrowserSummary(), result)
+        assertEquals(
+            "https://api.test/api/v1/partner/browser-summary?pairId=pair+a%2Fb",
+            lastUrl.toString(),
+        )
+        assertEquals("GET", connection.sentMethod)
+        assertEquals("application/json", connection.sentHeaders["Accept"])
+        assertEquals("Bearer id-token", connection.sentHeaders["Authorization"])
+        assertEquals(REQUEST_ID, connection.sentHeaders["X-MX-Request-ID"])
+        assertNull(connection.sentHeaders["Content-Type"])
+        assertNull(connection.sentHeaders["X-MX-Pairing-Capability"])
+        assertEquals(0, connection.sentBody.size())
+        assertTrue(connection.disconnected)
+    }
+
+    @Test
+    fun browserSummaryWithoutPairIdOmitsTheQueryAndCarriesIncompleteTelemetry() = runTest {
+        val connection = FakeConnection(status = 200, body = json(browserSummaryJson(incomplete = true)))
+        val result = client(connection).browserSummary(BrowserAuthToken(UID, "id-token"), REQUEST_ID)
+
+        assertEquals("https://api.test/api/v1/partner/browser-summary", lastUrl.toString())
+        assertTrue(result.telemetryIncomplete)
+        assertEquals(expectedBrowserSummary(incomplete = true), result)
+    }
+
+    @Test
+    fun browserSummaryRejectsWrongMetricNonApproximateUnknownCategoryDuplicateAndStrayFields() = runTest {
+        suspend fun codeFor(body: JsonValue): String? = try {
+            client(FakeConnection(status = 200, body = json(body)))
+                .browserSummary(BrowserAuthToken(UID, "id-token"), REQUEST_ID)
+            null
+        } catch (e: BrowserApiException) {
+            e.code
+        }
+        fun category(
+            categoryId: JsonValue = JsonValue.Str("adult"),
+            count: JsonValue = JsonValue.Num(3),
+            extra: Pair<String, JsonValue>? = null,
+        ): JsonValue.Obj {
+            val map = linkedMapOf("categoryId" to categoryId, "count" to count)
+            extra?.let { map[it.first] = it.second }
+            return JsonValue.Obj(map)
+        }
+        fun summary(
+            timeZone: String = "Africa/Nairobi",
+            receivedDay: String = "2026-12-28",
+            metric: String = "reported_block_page_displays",
+            approximate: JsonValue = JsonValue.Bool(true),
+            categories: JsonValue = browserCategoriesJson(),
+            telemetryIncomplete: JsonValue = JsonValue.Bool(false),
+            extra: Pair<String, JsonValue>? = null,
+        ): JsonValue.Obj {
+            val map = linkedMapOf(
+                "timeZone" to JsonValue.Str(timeZone),
+                "receivedDay" to JsonValue.Str(receivedDay),
+                "metric" to JsonValue.Str(metric),
+                "approximate" to approximate,
+                "categories" to categories,
+                "telemetryIncomplete" to telemetryIncomplete,
+            )
+            extra?.let { map[it.first] = it.second }
+            return JsonValue.Obj(map)
+        }
+
+        assertEquals("INVALID_RESPONSE", codeFor(summary(metric = "blocked_requests")))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(approximate = JsonValue.Bool(false))))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(approximate = JsonValue.Str("true"))))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(receivedDay = "28-12-2026")))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(timeZone = "")))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(extra = "note" to JsonValue.Str("x"))))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(telemetryIncomplete = JsonValue.Str("no"))))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(categories = JsonValue.Str("adult"))))
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(categories = JsonValue.Arr(listOf(category(categoryId = JsonValue.Str("video")))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(categories = JsonValue.Arr(listOf(category(count = JsonValue.Num(-1)))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(categories = JsonValue.Arr(listOf(category(count = JsonValue.Str("3")))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(categories = JsonValue.Arr(listOf(category(extra = "host" to JsonValue.Str("x")))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(
+                summary(
+                    categories = JsonValue.Arr(
+                        listOf(
+                            category(categoryId = JsonValue.Str("adult")),
+                            category(categoryId = JsonValue.Str("adult")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertNull(codeFor(summary(categories = JsonValue.Arr(emptyList()))))
+    }
+
+    private fun browserCategoriesJson(): JsonValue.Arr = JsonValue.Arr(
+        listOf(
+            obj("categoryId" to JsonValue.Str("adult"), "count" to JsonValue.Num(3)),
+            obj("categoryId" to JsonValue.Str("gambling"), "count" to JsonValue.Num(0)),
+            obj("categoryId" to JsonValue.Str("social"), "count" to JsonValue.Num(2)),
+            obj("categoryId" to JsonValue.Str("personal_rule"), "count" to JsonValue.Num(1)),
+        ),
+    )
+
+    private fun browserSummaryJson(incomplete: Boolean = false): JsonValue.Obj = obj(
+        "timeZone" to JsonValue.Str("Africa/Nairobi"),
+        "receivedDay" to JsonValue.Str("2026-12-28"),
+        "metric" to JsonValue.Str("reported_block_page_displays"),
+        "approximate" to JsonValue.Bool(true),
+        "categories" to browserCategoriesJson(),
+        "telemetryIncomplete" to JsonValue.Bool(incomplete),
+    )
+
+    private fun expectedBrowserSummary(incomplete: Boolean = false): BrowserSummary = BrowserSummary(
+        timeZone = "Africa/Nairobi",
+        receivedDay = "2026-12-28",
+        metric = "reported_block_page_displays",
+        approximate = true,
+        categories = listOf(
+            BrowserCategoryCount("adult", 3),
+            BrowserCategoryCount("gambling", 0),
+            BrowserCategoryCount("social", 2),
+            BrowserCategoryCount("personal_rule", 1),
+        ),
+        telemetryIncomplete = incomplete,
+    )
+
     private suspend fun failureOf(client: BrowserApiClient): BrowserApiException = try {
         client.listDevices(BrowserAuthToken(UID, "id-token"), REQUEST_ID)
         error("expected BrowserApiException")

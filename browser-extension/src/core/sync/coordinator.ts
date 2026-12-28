@@ -106,6 +106,7 @@ export interface SyncCoordinatorDeps {
   scheduleRetry?: (delayMs: number) => Promise<void> | void;
   clearRetry?: () => Promise<void> | void;
   setUninstallUrl?: (url: string) => Promise<void> | void;
+  telemetryFlush?: () => Promise<unknown>;
 }
 
 export interface SyncCoordinator {
@@ -739,6 +740,15 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
       retry: null,
     };
     await writeStateSafe(db, finalState);
+
+    // Plan §4.13: filtering and sync never wait for telemetry; outbox failures are contained.
+    if (!recoveryRequired && typeof input.telemetryFlush === 'function') {
+      try {
+        await input.telemetryFlush();
+      } catch {
+        // Telemetry never fails or blocks policy synchronization.
+      }
+    }
 
     return {
       status: recoveryRequired ? 'recovery_required' : 'synced',

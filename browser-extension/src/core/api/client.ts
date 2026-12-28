@@ -29,6 +29,7 @@ import {
   parseAckResponse,
   parseChallengeResponse,
   parseErrorResponse,
+  parseEventsResponse,
   parsePairingCompleteResponse,
   parsePairingCreateResponse,
   parsePairingPollResponse,
@@ -38,6 +39,7 @@ import {
   ResponseSchemaError,
   type AckResponse,
   type ChallengeResponse,
+  type EventsResponse,
   type PairingCompleteResponse,
   type PairingCreateResponse,
   type PairingPollResponse,
@@ -47,6 +49,7 @@ import {
   type UnpairRequestResponse,
 } from './schemas.ts';
 import type { BrowserFamily } from '../config.ts';
+import type { TelemetryCategory } from '../telemetry/blockPageMessage.ts';
 import type { Enforcement, HostAccess } from '../status/dimensions.ts';
 
 export const DEFAULT_API_TIMEOUT_MS = 10_000;
@@ -538,6 +541,52 @@ export async function sendAckRequest(input: AckRequestInput): Promise<AckRespons
       policyRevision: input.body.policyRevision,
       datasetVersion: input.body.datasetVersion,
     });
+  } catch (error) {
+    if (error instanceof ResponseSchemaError) {
+      throw new BrowserApiError('INVALID_RESPONSE', { status: signed.status });
+    }
+    throw error;
+  }
+}
+
+// Exact events ingest body field set (backend EVENTS_KEYS). Device identity comes from
+// the authenticated ticket, never this body.
+export type EventsCountRow = {
+  categoryId: TelemetryCategory;
+  countDelta: number;
+};
+
+export type EventsRequestBody = {
+  batchId: string;
+  policyRevision: string;
+  counts: EventsCountRow[];
+};
+
+export interface EventsRequestInput {
+  apiBaseUrl: string;
+  deviceKey: DeviceSigner;
+  requestId: string;
+  body: EventsRequestBody;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+export async function sendEventsRequest(input: EventsRequestInput): Promise<EventsResponse> {
+  if (!UUID_RE.test(input.requestId) || !UUID_RE.test(input.body.batchId)) {
+    throw new BrowserApiError('INVALID_REQUEST');
+  }
+  const signed = await sendSignedRequest({
+    apiBaseUrl: input.apiBaseUrl,
+    deviceKey: input.deviceKey,
+    method: 'POST',
+    path: `/api/v1/browser/devices/${input.deviceKey.deviceId}/events`,
+    body: input.body,
+    requestId: input.requestId,
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  try {
+    return parseEventsResponse(signed.json, { batchId: input.body.batchId, counts: input.body.counts });
   } catch (error) {
     if (error instanceof ResponseSchemaError) {
       throw new BrowserApiError('INVALID_RESPONSE', { status: signed.status });

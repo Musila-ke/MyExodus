@@ -91,6 +91,7 @@ import com.example.myexodus.accountability.sync.MessageSendOutcome
 import com.example.myexodus.accountability.monitoring.PartnerStatus
 import com.example.myexodus.accountability.sync.PartnerAlertHealth
 import com.example.myexodus.accountability.sync.PartnerSyncSignals
+import com.example.myexodus.browser.api.BrowserSummary
 import com.example.myexodus.data.db.AppRulesStore
 import com.example.myexodus.data.db.entity.RecoverySession
 import com.example.myexodus.domainintel.PartnerInbox
@@ -212,6 +213,9 @@ fun AppShell(
      *  open, null = the fetch failed and the page offers a retry. The pairId scopes the
      *  read to the selected partner (owner decision 2026-12-12). */
     onLoadCategoryReports: suspend (pairId: String?) -> PartnerInbox? = { null },
+    /** Browser plan §8.12/§8.9: approximate category-only reported block-page-display summary
+     *  for the selected partner; null hides the card (additive, never blocks the digests). */
+    onLoadBrowserSummary: suspend (pairId: String?) -> BrowserSummary? = { null },
     /** §19.4 item 4: the production ceremony's seams; §19.5: the persisted user pick. */
     partnerSelection: PartnerSelection,
     ceremonyDeps: PairingCeremonyDeps,
@@ -656,6 +660,7 @@ fun AppShell(
                         onSendMessage = onSendMessage,
                         onLoadPartnerStatus = onLoadPartnerStatus,
                         onLoadCategoryReports = onLoadCategoryReports,
+                        onLoadBrowserSummary = onLoadBrowserSummary,
                         requestedPlanId = requestedPlan,
                         onPlanConsumed = onPlanConsumed,
                         requestedPairId = requestedPartner,

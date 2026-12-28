@@ -33,6 +33,7 @@ import {
 } from '../policy/store.ts';
 import { verifyPolicyEnvelope, type PolicyEnrollment, type PolicyVerifyResult } from '../policy/verify.ts';
 import { CLEANUP_PENDING_STORE } from '../revocation/cleanup.ts';
+import { OUTBOX_STORE, clearTelemetryInTransaction } from '../telemetry/outbox.ts';
 import type { SyncStatus } from '../sync/coordinator.ts';
 import {
   isSafeBrowserLabel,
@@ -413,12 +414,16 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
     } catch {
       stored = null;
     }
-    const tx = db.transaction([POLICY_STORE, DEVICE_KEYS_STORE, 'meta', CLEANUP_PENDING_STORE], 'readwrite');
+    const tx = db.transaction(
+      [POLICY_STORE, DEVICE_KEYS_STORE, 'meta', CLEANUP_PENDING_STORE, OUTBOX_STORE],
+      'readwrite',
+    );
     const policyStore = tx.objectStore(POLICY_STORE);
     const deviceStore = tx.objectStore(DEVICE_KEYS_STORE);
     // A new pairing supersedes any prior device's revocation tombstone, pending unpair
-    // request and uninstall capability.
+    // request, uninstall capability and telemetry outbox.
     tx.objectStore(CLEANUP_PENDING_STORE).clear();
+    clearTelemetryInTransaction(tx);
     policyStore.put(enrollment);
     policyStore.delete(POLICY_PREVIOUS_ID);
     policyStore.delete(POLICY_CURRENT_ID);

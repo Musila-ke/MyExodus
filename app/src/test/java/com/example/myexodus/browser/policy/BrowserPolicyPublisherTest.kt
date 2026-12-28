@@ -8,6 +8,7 @@ import com.example.myexodus.browser.api.BrowserApi
 import com.example.myexodus.browser.api.BrowserApiException
 import com.example.myexodus.browser.api.BrowserAuthToken
 import com.example.myexodus.browser.api.BrowserDeviceList
+import com.example.myexodus.browser.api.BrowserSummary
 import com.example.myexodus.browser.api.DevicePolicyPublishRequest
 import com.example.myexodus.browser.api.DevicePolicyPublishResult
 import com.example.myexodus.browser.api.PairingApprovalRequest
@@ -440,6 +441,12 @@ class BrowserPolicyPublisherTest {
             publishCalls += Triple(deviceId, token, body)
             return onPublish(deviceId, body)
         }
+
+        override suspend fun browserSummary(
+            token: BrowserAuthToken,
+            requestId: String,
+            pairId: String?,
+        ): BrowserSummary = error("unused")
 
         override suspend fun registerPolicyKey(
             token: BrowserAuthToken,

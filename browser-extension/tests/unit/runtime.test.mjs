@@ -15,6 +15,18 @@ globalThis.__MX_PUBLIC_CONFIG__ = {
 };
 
 const runtime = await import('../../src/core/runtime.ts');
+const { getDatabase } = await import('../../src/core/persistence/database.ts');
+const { META_KEYS, readStoredStatus, writeStoredStatus, writeStoreRecord, writeMeta, deleteStoreRecord } = await import(
+  '../../src/core/persistence/repositories.ts'
+);
+const { INITIAL_STORED_STATUS } = await import('../../src/core/status/snapshot.ts');
+const { OUTBOX_STORE, clearTelemetryInTransaction } = await import('../../src/core/telemetry/outbox.ts');
+const { writeVerifiedPolicyRecord, POLICY_CURRENT_ID, POLICY_STORE } = await import('../../src/core/policy/store.ts');
+const { bytesToBase64Url } = await import('../../src/core/crypto/encoding.ts');
+const { BLOCK_PAGE_CONTEXT_MESSAGE, BLOCK_PAGE_VIEW_MESSAGE } = await import(
+  '../../src/core/telemetry/blockPageMessage.ts'
+);
+const { randomUUID } = await import('node:crypto');
 
 const SYNCED = {
   status: 'synced',
@@ -481,4 +493,174 @@ test('runtime message listener routes MX_UNPAIR_REQUEST to coordinator.requestUn
   assert.equal(returned, true);
   assert.deepEqual(result, { ok: true, requestId });
   assert.equal(unpairCalls, 1);
+});
+
+async function seedRuntimePolicy(db, revision = '5') {
+  const point = new Uint8Array(65);
+  point[0] = 0x04;
+  point[1] = 0x11;
+  await writeVerifiedPolicyRecord(db, {
+    id: POLICY_CURRENT_ID,
+    policy: {
+      schemaVersion: 1,
+      accountUid: 'uid-1',
+      deviceId: '11111111-2222-4333-8444-555555555555',
+      policyEpoch: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      revision,
+      issuedAtUtc: '2026-12-28T09:00:00Z',
+      categoryToggles: { adult: true, gambling: false, social: false },
+      personalRestrictions: [],
+      allowList: [],
+    },
+    policyEpoch: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    revision,
+    policyDigestHex: 'ab'.repeat(32),
+    header: {
+      protocol: 'myexodus-browser-v1',
+      accountUid: 'uid-1',
+      deviceId: '11111111-2222-4333-8444-555555555555',
+      policyEpoch: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      revision,
+      schemaVersion: 1,
+      issuedAtUtc: '2026-12-28T09:00:00Z',
+      androidPolicyKeyId: 'android-policy-key-1',
+      ephemeralEcdhPublicKey: bytesToBase64Url(point),
+      nonce: bytesToBase64Url(new Uint8Array(12).fill(7)),
+    },
+    verifiedAtMs: 1_800_000_000_000,
+  });
+}
+
+async function wipeTelemetry(db) {
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction([OUTBOX_STORE, 'meta'], 'readwrite');
+    clearTelemetryInTransaction(tx);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+test('buildStatus derives the telemetry dimension from pairing, outbox, degradation and consent', async () => {
+  const db = await getDatabase();
+  const api = makeApi({ contains: true });
+  const now = () => 1_800_000_000_000;
+  const previousStatus = await readStoredStatus(db);
+  const setStatus = (deviceAuthorization) =>
+    writeStoredStatus(db, { ...INITIAL_STORED_STATUS, deviceAuthorization });
+  try {
+    await wipeTelemetry(db);
+    await setStatus('unpaired');
+    assert.equal((await runtime.buildStatus(api, now)).dimensions.telemetry, 'consent_disabled');
+
+    await setStatus('paired');
+    assert.equal((await runtime.buildStatus(api, now)).dimensions.telemetry, 'enabled_healthy');
+
+    await writeStoreRecord(db, OUTBOX_STORE, {
+      id: 'agg:5:adult',
+      kind: 'aggregate',
+      policyRevision: '5',
+      categoryId: 'adult',
+      count: 1,
+      firstRecordedLocalMs: 1000,
+      lastRecordedLocalMs: 1000,
+    });
+    assert.equal((await runtime.buildStatus(api, now)).dimensions.telemetry, 'delayed');
+
+    await writeMeta(db, META_KEYS.telemetryDegraded, { degraded: true, reason: 'outbox_corrupt', atLocalMs: 1 });
+    assert.equal((await runtime.buildStatus(api, now)).dimensions.telemetry, 'degraded');
+
+    await wipeTelemetry(db);
+    await setStatus('disconnected');
+    assert.equal((await runtime.buildStatus(api, now)).dimensions.telemetry, 'delayed');
+
+    await setStatus('revoked');
+    assert.equal((await runtime.buildStatus(api, now)).dimensions.telemetry, 'consent_disabled');
+  } finally {
+    await wipeTelemetry(db);
+    await writeStoredStatus(db, previousStatus);
+  }
+});
+
+test('runtime listener routes block-page messages through sender validation', async () => {
+  const db = await getDatabase();
+  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  runtime.registerRuntime(api, { coordinator: stubCoordinator().coordinator, nowMs: () => 1_800_000_000_000 });
+  const listener = api.__listeners.message[0];
+  const extensionSender = {
+    id: 'ext-id-1',
+    frameId: 0,
+    url: 'chrome-extension://ext-id-1/blocked.html?category=adult',
+    tab: { id: 4 },
+  };
+  const send = (message, sender) =>
+    new Promise((resolve) => {
+      const returned = listener(message, sender, resolve);
+      if (returned === undefined) resolve(undefined);
+    });
+  try {
+    await deleteStoreRecord(db, POLICY_STORE, POLICY_CURRENT_ID);
+    assert.deepEqual(await send({ type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'adult' }, extensionSender), {
+      ok: false,
+      error: 'policy_not_committed',
+    });
+    assert.deepEqual(await send({ type: BLOCK_PAGE_VIEW_MESSAGE }, extensionSender), {
+      ok: false,
+      error: 'invalid_message',
+    });
+    let returned;
+    const foreign = await new Promise((resolve) => {
+      returned = listener(
+        { type: BLOCK_PAGE_VIEW_MESSAGE, category: 'adult', clientEventId: randomUUID() },
+        { id: 'other', frameId: 0, url: 'chrome-extension://other/blocked.html' },
+        resolve,
+      );
+    });
+    assert.equal(returned, undefined);
+    assert.deepEqual(foreign, { ok: false, error: 'unauthorized_sender' });
+  } finally {
+    await deleteStoreRecord(db, POLICY_STORE, POLICY_CURRENT_ID);
+  }
+});
+
+test('runtime listener records block-page views and flushes telemetry only on counted reports', async () => {
+  const db = await getDatabase();
+  await wipeTelemetry(db);
+  await seedRuntimePolicy(db, '5');
+  let flushes = 0;
+  const telemetryBatcher = {
+    flush: async () => {
+      flushes += 1;
+      return { status: 'idle', batchesSent: 0 };
+    },
+  };
+  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  runtime.registerRuntime(api, {
+    coordinator: stubCoordinator().coordinator,
+    telemetryBatcher,
+    nowMs: () => 1_800_000_000_000,
+  });
+  const listener = api.__listeners.message[0];
+  const sender = {
+    id: 'ext-id-1',
+    frameId: 0,
+    url: 'chrome-extension://ext-id-1/blocked.html?category=adult',
+    tab: { id: 9 },
+  };
+  const send = (message) => new Promise((resolve) => listener(message, sender, resolve));
+  try {
+    const counted = await send({ type: BLOCK_PAGE_VIEW_MESSAGE, category: 'adult', clientEventId: randomUUID() });
+    assert.deepEqual(counted, { ok: true, counted: true });
+    await flushUntil(() => flushes === 1);
+
+    const duplicate = await send({ type: BLOCK_PAGE_VIEW_MESSAGE, category: 'adult', clientEventId: randomUUID() });
+    assert.deepEqual(duplicate, { ok: true, counted: false, reason: 'duplicate' });
+    assert.equal(flushes, 1);
+
+    const context = await send({ type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'adult' });
+    assert.deepEqual(context, { ok: true, policyRevision: '5' });
+  } finally {
+    await wipeTelemetry(db);
+    await deleteStoreRecord(db, POLICY_STORE, POLICY_CURRENT_ID);
+  }
 });

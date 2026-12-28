@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.myexodus.R
+import com.example.myexodus.browser.api.BrowserCategoryCount
+import com.example.myexodus.browser.api.BrowserSummary
 import com.example.myexodus.domainintel.CategoryCount
 import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.domainintel.PartnerInbox
@@ -79,11 +81,16 @@ import java.time.format.FormatStyle
  * carries its number beside it (never color alone).
  */
 @Composable
-internal fun CategoryReportsView(pairId: String, onLoad: suspend (String) -> PartnerInbox?) {
+internal fun CategoryReportsView(
+    pairId: String,
+    onLoad: suspend (String) -> PartnerInbox?,
+    onLoadBrowserSummary: suspend (String) -> BrowserSummary? = { null },
+) {
     var attempt by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var inbox by remember { mutableStateOf(PartnerInbox(emptyList(), emptyList())) }
+    var browserSummary by remember { mutableStateOf<BrowserSummary?>(null) }
 
     // pairId is a key, not just an argument: the subpage deliberately stays open across a
     // partner switch (#96), so without this the previous partner's report would sit under
@@ -91,10 +98,14 @@ internal fun CategoryReportsView(pairId: String, onLoad: suspend (String) -> Par
     LaunchedEffect(attempt, pairId) {
         loading = true
         failed = false
+        browserSummary = null
         val loaded = runCatching { onLoad(pairId) }.getOrNull()
         inbox = loaded ?: PartnerInbox(emptyList(), emptyList())
         failed = loaded == null
         loading = false
+        // Loaded after the page resolves so a slow browser-summary call never delays the
+        // digests; the card is additive and appears only when the fetch succeeds.
+        browserSummary = runCatching { onLoadBrowserSummary(pairId) }.getOrNull()
     }
 
     // Scrolls with the hub's own scroller; a nested verticalScroll here crashed with an
@@ -150,6 +161,7 @@ internal fun CategoryReportsView(pairId: String, onLoad: suspend (String) -> Par
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                browserSummary?.let { BrowserSummaryCard(it) }
             }
         }
     }
@@ -474,6 +486,95 @@ private fun CategoryBar(category: CategoryCount, maxCount: Long, countBasis: Str
             )
         }
     }
+}
+
+/** Browser plan §4.13/§8.12: the approximate category-only reported block-page displays for
+ *  the server-received account-local day. The title is the exact metric label the plan
+ *  requires ("reported block-page displays received on this date"), and the note explains
+ *  that offline reports may have been displayed earlier and that these counts never change
+ *  recovery state. */
+@Composable
+private fun BrowserSummaryCard(summary: BrowserSummary) {
+    val maxCount = summary.categories.maxOfOrNull { it.count } ?: 0L
+    PartnerSurface(spacing = 12.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.partner_reports_browser_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                digestDay(summary.receivedDay),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            summary.categories.forEach { category -> BrowserCategoryBar(category, maxCount) }
+        }
+        Text(
+            stringResource(R.string.partner_reports_browser_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (summary.telemetryIncomplete) {
+            Text(
+                stringResource(R.string.partner_reports_browser_incomplete),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+/** Same bar geometry as [CategoryBar]: name and number on the row, proportional bar under;
+ *  a zero count draws no bar. */
+@Composable
+private fun BrowserCategoryBar(category: BrowserCategoryCount, maxCount: Long) {
+    val fraction = if (maxCount > 0 && category.count > 0) {
+        (category.count.toFloat() / maxCount).coerceIn(0.04f, 1f)
+    } else {
+        0f
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                browserCategoryLabel(category.categoryId),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                category.count.toString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+    }
+}
+
+@Composable
+private fun browserCategoryLabel(categoryId: String): String = when (categoryId) {
+    "adult" -> stringResource(R.string.category_name_adult)
+    "gambling" -> stringResource(R.string.category_name_betting)
+    "social" -> stringResource(R.string.category_name_social)
+    else -> stringResource(R.string.partner_reports_browser_personal_rule)
 }
 
 /** Older days stay scannable as one compact card: date and total on the row, the per-category

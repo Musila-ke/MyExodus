@@ -606,6 +606,64 @@ export function parsePairingCompleteResponse(
   };
 }
 
+export interface EventsAcceptedCount {
+  categoryId: string;
+  countDelta: number;
+}
+
+export interface EventsResponse {
+  batchId: string;
+  accepted: true;
+  duplicate: boolean;
+  receivedDay: string;
+  acceptedCounts: EventsAcceptedCount[];
+}
+
+export interface EventsResponseExpectation {
+  batchId: string;
+  counts: { categoryId: string; countDelta: number }[];
+}
+
+const EVENTS_RESPONSE_KEYS = ['batchId', 'accepted', 'duplicate', 'receivedDay', 'acceptedCounts'] as const;
+const EVENT_COUNT_KEYS = ['categoryId', 'countDelta'] as const;
+const RECEIVED_DAY_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+
+export function parseEventsResponse(value: JsonValue, expected: EventsResponseExpectation): EventsResponse {
+  const record = exactObject(value, EVENTS_RESPONSE_KEYS, 'eventsResponse');
+  if (record.batchId !== expected.batchId) throw new ResponseSchemaError('eventsResponse: batchId mismatch');
+  if (record.accepted !== true) throw new ResponseSchemaError('eventsResponse: not accepted');
+  if (typeof record.duplicate !== 'boolean') throw new ResponseSchemaError('eventsResponse: invalid duplicate');
+  if (typeof record.receivedDay !== 'string' || !RECEIVED_DAY_RE.test(record.receivedDay)) {
+    throw new ResponseSchemaError('eventsResponse: invalid receivedDay');
+  }
+  if (!Array.isArray(record.acceptedCounts) || record.acceptedCounts.length !== expected.counts.length) {
+    throw new ResponseSchemaError('eventsResponse: acceptedCounts length mismatch');
+  }
+  const expectedByCategory = new Map(expected.counts.map((row) => [row.categoryId, row.countDelta]));
+  const seen = new Set<string>();
+  const acceptedCounts: EventsAcceptedCount[] = [];
+  for (const rawRow of record.acceptedCounts) {
+    const row = exactObject(rawRow, EVENT_COUNT_KEYS, 'eventsResponse.acceptedCounts[]');
+    if (typeof row.categoryId !== 'string' || !expectedByCategory.has(row.categoryId)) {
+      throw new ResponseSchemaError('eventsResponse: unexpected category');
+    }
+    if (seen.has(row.categoryId)) throw new ResponseSchemaError('eventsResponse: duplicate category');
+    seen.add(row.categoryId);
+    const countDelta = requireNonNegativeInt(row.countDelta, 'eventsResponse.acceptedCounts[].countDelta');
+    if (countDelta < 1 || countDelta !== expectedByCategory.get(row.categoryId)) {
+      throw new ResponseSchemaError('eventsResponse: countDelta mismatch');
+    }
+    acceptedCounts.push({ categoryId: row.categoryId, countDelta });
+  }
+  return {
+    batchId: expected.batchId,
+    accepted: true,
+    duplicate: record.duplicate,
+    receivedDay: record.receivedDay,
+    acceptedCounts,
+  };
+}
+
 export function parseErrorResponse(
   value: JsonValue,
   status: number,

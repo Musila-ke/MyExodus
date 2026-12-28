@@ -275,6 +275,52 @@ class BrowserApiClient(
         }
     }
 
+    override suspend fun browserSummary(
+        token: BrowserAuthToken,
+        requestId: String,
+        pairId: String?,
+    ): BrowserSummary {
+        val path = if (pairId == null) {
+            "/api/v1/partner/browser-summary"
+        } else {
+            "/api/v1/partner/browser-summary?pairId=" + URLEncoder.encode(pairId, "UTF-8")
+        }
+        val response = send("GET", path, token = token, requestId = requestId)
+        return parseSuccess(response) { value ->
+            val fields = requireExactObject(value, BROWSER_SUMMARY_KEYS, "browser summary")
+            val timeZone = requireBoundedString(fields.getValue("timeZone"), "browser summary.timeZone", 64)
+            val receivedDay = requireStringField(fields.getValue("receivedDay"), "browser summary.receivedDay")
+            if (!RECEIVED_DAY_RE.matches(receivedDay)) {
+                throw CryptoFormatException("browser summary.receivedDay: invalid")
+            }
+            val metric = requireStringField(fields.getValue("metric"), "browser summary.metric")
+            if (metric != BROWSER_SUMMARY_METRIC) throw CryptoFormatException("browser summary.metric: unexpected")
+            val approximate = requireBooleanField(fields.getValue("approximate"), "browser summary.approximate")
+            if (!approximate) throw CryptoFormatException("browser summary.approximate: must be true")
+            val categories = requireArrayField(fields.getValue("categories"), "browser summary.categories")
+                .map(::parseBrowserSummaryCategory)
+            if (categories.map { it.categoryId }.toSet().size != categories.size) {
+                throw CryptoFormatException("browser summary.categories: duplicate category")
+            }
+            val telemetryIncomplete = requireBooleanField(
+                fields.getValue("telemetryIncomplete"),
+                "browser summary.telemetryIncomplete",
+            )
+            BrowserSummary(timeZone, receivedDay, metric, approximate, categories, telemetryIncomplete)
+        }
+    }
+
+    private fun parseBrowserSummaryCategory(value: JsonValue): BrowserCategoryCount {
+        val fields = requireExactObject(value, BROWSER_SUMMARY_CATEGORY_KEYS, "browser summary category")
+        val categoryId = requireEnum(
+            fields.getValue("categoryId"),
+            BROWSER_SUMMARY_CATEGORIES,
+            "browser summary category.categoryId",
+        )
+        val count = requireNonNegativeInt(fields.getValue("count"), "browser summary category.count")
+        return BrowserCategoryCount(categoryId, count)
+    }
+
     private data class RawResponse(val status: Int, val body: String, val retryAfter: String?)
 
     private fun send(
@@ -531,6 +577,9 @@ class BrowserApiClient(
         private val UUID_RE = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
         private val KEY_ID_RE = Regex("^[A-Za-z0-9_-]{8,64}$")
         private val SHA256_RE = Regex("^[0-9a-f]{64}$")
+        private val RECEIVED_DAY_RE = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+        private const val BROWSER_SUMMARY_METRIC = "reported_block_page_displays"
+        private val BROWSER_SUMMARY_CATEGORIES = setOf("adult", "gambling", "social", "personal_rule")
         private val RETRY_AFTER_RE = Regex("^[0-9]{1,6}$")
         private const val TIME_PROOF_PROTOCOL = "myexodus-browser-time-v1"
         private val BROWSER_FAMILIES = setOf("chromium", "firefox")
@@ -555,6 +604,10 @@ class BrowserApiClient(
         private val POLICY_PUBLISH_RESPONSE_KEYS = listOf(
             "deviceId", "policyEpoch", "policyRevision", "envelopeStored", "requestId",
         )
+        private val BROWSER_SUMMARY_KEYS = listOf(
+            "timeZone", "receivedDay", "metric", "approximate", "categories", "telemetryIncomplete",
+        )
+        private val BROWSER_SUMMARY_CATEGORY_KEYS = listOf("categoryId", "count")
         private val ERROR_KEYS = listOf("code", "message", "retryable", "correlationId")
         private val TIME_PROOF_KEYS = listOf(
             "protocol", "deviceId", "requestId", "serverTimeMs", "controlKeyId", "signature",

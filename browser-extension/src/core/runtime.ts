@@ -14,6 +14,11 @@ import { readHostAccess } from './status/permissionHealth.ts';
 import { composeStatusSnapshot, type StatusSnapshot } from './status/snapshot.ts';
 import { createSyncCoordinator, type SyncCoordinator, type SyncOutcome, type UnpairRequestResult } from './sync/coordinator.ts';
 import { applyLocalElapsedDowngrades, readSyncState } from './sync/state.ts';
+import { createTelemetryBatcher, type TelemetryBatcher } from './telemetry/batcher.ts';
+import { handleBlockPageMessage } from './telemetry/blockPageHandler.ts';
+import { isBlockPageMessageEnvelope } from './telemetry/blockPageMessage.ts';
+import { deriveTelemetryDimension, readTelemetryConsent } from './telemetry/consent.ts';
+import { readTelemetryOutboxState } from './telemetry/outbox.ts';
 
 export const SYNC_ALARM_NAME = 'mx-sync';
 export const READBACK_ALARM_NAME = 'mx-readback';
@@ -34,6 +39,9 @@ export interface RuntimeOptions {
   nowMs?: () => number;
   fetchImpl?: FetchLike;
   browserVersion?: string;
+  telemetryBatcher?: TelemetryBatcher | null;
+  sender?: MessageSenderLike;
+  openDb?: () => Promise<IDBDatabase>;
 }
 
 export async function buildStatus(
@@ -53,8 +61,16 @@ export async function buildStatus(
       observedAtMs: nowMs(),
     });
   }
+  const consentGranted = await readTelemetryConsent(api.permissions, PUBLIC_CONFIG.browserFamily);
+  const outboxState = await readTelemetryOutboxState(db);
+  const telemetry = deriveTelemetryDimension({
+    consentGranted,
+    deviceAuthorization: effective.deviceAuthorization,
+    degraded: outboxState.degraded,
+    pendingOrQueued: outboxState.pending || outboxState.aggregateCount > 0,
+  });
   return composeStatusSnapshot({
-    stored: effective,
+    stored: { ...effective, telemetry },
     hostAccess,
     browserFamily: PUBLIC_CONFIG.browserFamily,
     extensionVersion: manifest.version,
@@ -66,6 +82,14 @@ export async function handleRuntimeMessage(
   message: unknown,
   options: RuntimeOptions = {},
 ): Promise<unknown> {
+  if (isBlockPageMessageEnvelope(message)) {
+    return await handleBlockPageMessage(api, message, {
+      ...(options.openDb !== undefined ? { openDb: options.openDb } : {}),
+      ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
+      ...(options.sender !== undefined ? { sender: options.sender } : {}),
+      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+    });
+  }
   if (!isRuntimeMessage(message)) return { ok: false, error: 'unknown_message' };
   if (message.type === MESSAGE_GET_STATUS) return await buildStatus(api, options.nowMs);
   if (
@@ -137,6 +161,7 @@ function createDefaultCoordinator(
   api: BrowserApiLike,
   options: RuntimeOptions,
   hooks: { scheduleRetry: (delayMs: number) => void; clearRetry: () => void },
+  telemetryBatcher: TelemetryBatcher | null,
 ): SyncCoordinator | null {
   let dnr;
   try {
@@ -179,6 +204,7 @@ function createDefaultCoordinator(
     ...(typeof setUninstallURL === 'function'
       ? { setUninstallUrl: (url: string) => setUninstallURL.call(api.runtime, url) }
       : {}),
+    ...(telemetryBatcher !== null ? { telemetryFlush: () => telemetryBatcher.flush() } : {}),
   });
   return coordinator;
 }
@@ -225,10 +251,21 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
     }
   };
 
+  const telemetryBatcher: TelemetryBatcher | null =
+    options.telemetryBatcher !== undefined
+      ? options.telemetryBatcher
+      : createTelemetryBatcher({
+          openDb: getDatabase,
+          apiBaseUrl: PUBLIC_CONFIG.apiBaseUrl,
+          consentGranted: () => readTelemetryConsent(api.permissions, PUBLIC_CONFIG.browserFamily),
+          ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+          ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
+        });
+
   coordinator =
     options.coordinator !== undefined
       ? options.coordinator
-      : createDefaultCoordinator(api, options, { scheduleRetry, clearRetry });
+      : createDefaultCoordinator(api, options, { scheduleRetry, clearRetry }, telemetryBatcher);
 
   const pairingFlow: PairingFlow | null =
     options.pairing !== undefined
@@ -327,7 +364,8 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
   }
 
   api.runtime.onMessage.addListener((message, sender: MessageSenderLike, sendResponse) => {
-    if (!isRuntimeMessage(message)) return undefined;
+    const blockPage = isBlockPageMessageEnvelope(message);
+    if (!blockPage && !isRuntimeMessage(message)) return undefined;
     if (sender.id !== api.runtime.id) {
       sendResponse({ ok: false, error: 'unauthorized_sender' });
       return undefined;
@@ -336,11 +374,28 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
       ...(coordinator !== null ? { coordinator } : {}),
       ...(pairingFlow !== null ? { pairing: pairingFlow } : {}),
       nowMs,
+      sender,
     };
-    void handleRuntimeMessage(api, message, context).then(sendResponse, (error: unknown) => {
-      logFailure(error);
-      sendResponse({ ok: false, error: 'internal_error' });
-    });
+    void handleRuntimeMessage(api, message, context).then(
+      (response) => {
+        sendResponse(response);
+        const counted =
+          response !== null &&
+          typeof response === 'object' &&
+          (response as { ok?: unknown }).ok === true &&
+          (response as { counted?: unknown }).counted === true;
+        if (blockPage && counted && telemetryBatcher !== null) {
+          void telemetryBatcher
+            .flush()
+            .then(() => refresh())
+            .catch(logFailure);
+        }
+      },
+      (error: unknown) => {
+        logFailure(error);
+        sendResponse({ ok: false, error: 'internal_error' });
+      },
+    );
     return true;
   });
 

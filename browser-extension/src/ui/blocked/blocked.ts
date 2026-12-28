@@ -1,4 +1,11 @@
 // Block page: never reads document.referrer, the destination URL, the tab URL or history entries.
+import { getBrowserApi } from '../../core/browser.ts';
+import {
+  BLOCK_PAGE_CONTEXT_MESSAGE,
+  BLOCK_PAGE_VIEW_MESSAGE,
+  isTelemetryCategory,
+  type TelemetryCategory,
+} from '../../core/telemetry/blockPageMessage.ts';
 
 const BACK_LOOP_KEY = 'mx.blocked.backAtMs';
 const BACK_LOOP_WINDOW_MS = 1500;
@@ -95,6 +102,25 @@ function goBack(): void {
   }, BACK_FALLBACK_MS);
 }
 
+// Approximate category-only display report (plan §4.13, §8.12): the page never supplies a
+// policy revision and never reads the original URL. Best effort; failures never touch the UI.
+function reportDisplay(category: TelemetryCategory): void {
+  void (async () => {
+    try {
+      const api = getBrowserApi();
+      const context: unknown = await api.runtime.sendMessage({ type: BLOCK_PAGE_CONTEXT_MESSAGE, category });
+      if (context === null || typeof context !== 'object' || (context as { ok?: unknown }).ok !== true) return;
+      await api.runtime.sendMessage({
+        type: BLOCK_PAGE_VIEW_MESSAGE,
+        category,
+        clientEventId: crypto.randomUUID(),
+      });
+    } catch {
+      // Approximate telemetry is best effort.
+    }
+  })();
+}
+
 function init(): void {
   if (window.top !== window) return;
   const root = document.getElementById('blocked-page');
@@ -116,6 +142,7 @@ function init(): void {
   document.title = `${copy.title} · MyExodus`;
   root.removeAttribute('data-hidden');
   document.getElementById('go-back')?.addEventListener('click', goBack);
+  if (category !== null && isTelemetryCategory(category)) reportDisplay(category);
 }
 
 init();

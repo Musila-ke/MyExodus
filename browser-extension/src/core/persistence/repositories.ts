@@ -9,6 +9,10 @@ export const META_KEYS = Object.freeze({
   policyIntegrity: 'policyIntegrity',
   uninstallSignal: 'uninstallSignal',
   unpairRequest: 'unpairRequest',
+  telemetryDedupe: 'telemetryDedupe',
+  telemetryHourly: 'telemetryHourly',
+  telemetryDegraded: 'telemetryDegraded',
+  telemetryDiagnostics: 'telemetryDiagnostics',
 });
 
 export interface MetaRecord<T> {

@@ -16,12 +16,13 @@ export interface MessageSenderLike {
 export interface PermissionsRequest {
   origins?: string[];
   permissions?: string[];
+  data_collection?: string[];
 }
 
 export interface PermissionsApiLike {
   contains(permissions: PermissionsRequest): Promise<boolean>;
   request(permissions: PermissionsRequest): Promise<boolean>;
-  getAll(): Promise<{ origins?: string[]; permissions?: string[] }>;
+  getAll(): Promise<{ origins?: string[]; permissions?: string[]; data_collection?: string[] }>;
   onAdded?: { addListener(listener: (permissions: PermissionsRequest) => void): void };
   onRemoved?: { addListener(listener: (permissions: PermissionsRequest) => void): void };
 }

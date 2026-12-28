@@ -66,6 +66,13 @@ export async function writeSyncState(db: IDBDatabase, state: SyncStateRecord): P
   await writeMeta(db, META_KEYS.syncState, state);
 }
 
+// Latest trusted server-time anchor advanced only by local elapsed time. Never upgrades
+// freshness or expires rules (those use the verified server time from sync).
+export function estimateServerTimeMs(state: SyncStateRecord, localNowMs: number): number | null {
+  if (state.lastServerTimeMs === null || state.lastSyncLocalMs === null) return null;
+  return state.lastServerTimeMs + Math.max(0, localNowMs - state.lastSyncLocalMs);
+}
+
 export function applyLocalElapsedDowngrades(
   storedRaw: unknown,
   syncState: SyncStateRecord,

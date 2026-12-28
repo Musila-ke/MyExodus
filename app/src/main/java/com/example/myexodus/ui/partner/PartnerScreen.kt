@@ -119,6 +119,7 @@ import com.example.myexodus.accountability.state.UnpairState
 import com.example.myexodus.accountability.sync.MessageSendOutcome
 import com.example.myexodus.accountability.sync.PartnerAlertHealth
 import com.example.myexodus.accountability.sync.PartnerSyncSignals
+import com.example.myexodus.browser.api.BrowserSummary
 import com.example.myexodus.domainintel.PartnerInbox
 import com.example.myexodus.domainintel.PartnerProtectionStatus
 import com.example.myexodus.streaks.HabitRepository
@@ -364,6 +365,9 @@ fun PartnerScreen(
      *  outlive a revocation. Null = the fetch failed; the page offers a retry. The pairId
      *  scopes the read to the selected partner (owner decision 2026-12-12). */
     onLoadCategoryReports: suspend (pairId: String?) -> PartnerInbox? = { null },
+    /** Browser plan §8.12: approximate category-only reported block-page-display summary for
+     *  the selected partner; null hides the card. */
+    onLoadBrowserSummary: suspend (pairId: String?) -> BrowserSummary? = { null },
     /** ADR #193 deep link: the plan a notification named — the Plans subpage opens it. */
     requestedPlanId: String? = null,
     onPlanConsumed: () -> Unit = {},
@@ -916,6 +920,7 @@ fun PartnerScreen(
                     VIEW_REPORTS -> CategoryReportsView(
                         pairId = current.pairId,
                         onLoad = onLoadCategoryReports,
+                        onLoadBrowserSummary = onLoadBrowserSummary,
                     )
                     else -> PairingView(
                         state = current,

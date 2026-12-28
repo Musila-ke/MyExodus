@@ -8,6 +8,7 @@ import com.example.myexodus.browser.api.BrowserApiException
 import com.example.myexodus.browser.api.BrowserAuthToken
 import com.example.myexodus.browser.api.BrowserDeviceItem
 import com.example.myexodus.browser.api.BrowserDeviceList
+import com.example.myexodus.browser.api.BrowserSummary
 import com.example.myexodus.browser.api.DevicePolicyPublishRequest
 import com.example.myexodus.browser.api.DevicePolicyPublishResult
 import com.example.myexodus.browser.api.PairingApprovalRequest
@@ -282,6 +283,12 @@ class BrowserDevicesRepositoryTest {
             deviceId: String,
             body: DevicePolicyPublishRequest,
         ): DevicePolicyPublishResult = error("unused")
+
+        override suspend fun browserSummary(
+            token: BrowserAuthToken,
+            requestId: String,
+            pairId: String?,
+        ): BrowserSummary = error("unused")
     }
 
     private companion object {

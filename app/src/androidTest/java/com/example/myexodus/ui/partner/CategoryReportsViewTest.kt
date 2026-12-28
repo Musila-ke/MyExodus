@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myexodus.R
+import com.example.myexodus.browser.api.BrowserCategoryCount
+import com.example.myexodus.browser.api.BrowserSummary
 import com.example.myexodus.domainintel.CategoryCount
 import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.domainintel.CategoryTaxonomy
@@ -306,6 +308,45 @@ class CategoryReportsViewTest {
         compose.onNodeWithText(
             str(R.string.partner_reports_event_category_on, adult),
         ).assertIsDisplayed()
+    }
+
+    /** Browser plan §4.13/§8.12: the browser summary card carries the plan's exact metric
+     *  label, the received date, the four categories and the incomplete-telemetry note;
+     *  it never blocks or replaces the digests when the fetch fails (null). */
+    @Test
+    fun browserSummary_showsApproximateReportedDisplaysWithTheRequiredLabel() {
+        compose.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                CategoryReportsView(
+                    pairId = "pair-a",
+                    onLoad = { emptyInbox() },
+                    onLoadBrowserSummary = {
+                        BrowserSummary(
+                            timeZone = "Africa/Nairobi",
+                            receivedDay = "2026-12-28",
+                            metric = "reported_block_page_displays",
+                            approximate = true,
+                            categories = listOf(
+                                BrowserCategoryCount("adult", 4),
+                                BrowserCategoryCount("gambling", 0),
+                                BrowserCategoryCount("social", 2),
+                                BrowserCategoryCount("personal_rule", 1),
+                            ),
+                            telemetryIncomplete = true,
+                        )
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithText(str(R.string.partner_reports_browser_title)).assertIsDisplayed()
+        compose.onNodeWithText(day("2026-12-28")).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.category_name_adult)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.category_name_betting)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.category_name_social)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_browser_personal_rule)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_browser_note)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_browser_incomplete)).assertIsDisplayed()
     }
 
     /** Owner directive 2026-12-12 (cognitive load): changes disclose four at a time. */

@@ -101,6 +101,7 @@ import com.example.myexodus.ui.recovery.RecoveryPrefs
 import com.example.myexodus.blocking.usage.AccountingOutageSource
 import com.example.myexodus.blocking.usage.PlatformUsageReader
 import com.example.myexodus.blocking.usage.UsageAccountingEngine
+import com.example.myexodus.browser.summary.BrowserSummaryRepository
 import com.example.myexodus.domainintel.CategoryInboxClient
 import com.example.myexodus.domainusage.DomainUsageEngine
 import com.example.myexodus.domainusage.PublicSuffixList
@@ -316,6 +317,9 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var partnerDmsClient: PartnerDmsClient
     /** Plan §8.10: startup compatibility read (public callable, no App Check/auth). */
     @Inject lateinit var functions: FirebaseFunctions
+    /** Browser plan §8.12/§8.9: the partner reports page's approximate category-only
+     *  reported block-page-display summary (server-received account-local day counts). */
+    @Inject lateinit var browserSummaryRepository: BrowserSummaryRepository
     @Inject lateinit var pushInstallationRegistrar: PushInstallationRegistrar
     // Owner mandate 2026-10-04 (realtime): the foreground mailbox doorbell — its ring lands
     // in [startPartnerLiveSync]'s collector below as the same in-process pass.
@@ -834,6 +838,7 @@ class MainActivity : FragmentActivity() {
                                 }
                                 .getOrNull()
                         },
+                        onLoadBrowserSummary = { pairId -> browserSummaryRepository.summary(pairId) },
                         partnerSelection = partnerSelection,
                         ceremonyDeps = ceremonyDeps,
                         partnerNotificationsEnabled = notificationsEnabled,
