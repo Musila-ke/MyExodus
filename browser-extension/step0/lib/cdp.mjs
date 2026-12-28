@@ -37,12 +37,20 @@ export class Cdp {
   }
 
   send(method, params = {}, sessionId = undefined) {
+    // A send() on a dead socket would leave its promise pending forever and silently drain
+    // the event loop (process exits 0 with no output). Reject instead.
+    if (this.closed || this.ws?.readyState !== 1) return Promise.reject(new Error(`${this.name} ws closed`));
     const id = this.nextId++;
     const msg = { id, method, params };
     if (sessionId) msg.sessionId = sessionId;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, method });
-      this.ws.send(JSON.stringify(msg));
+      try {
+        this.ws.send(JSON.stringify(msg));
+      } catch (e) {
+        this.pending.delete(id);
+        reject(e);
+      }
     });
   }
 

@@ -256,7 +256,7 @@ async function completePairing(ctx) {
       lastActivationId: null,
       hostAccess: 'unknown',
       enforcement: 'unknown',
-      privateWindowCoverage: 'unsupported',
+      privateWindowCoverage: 'unknown',
       createdAtServerMs: completedAtServerMs,
       lastSeenAtServerMs: null,
       lastAckAtServerMs: null,

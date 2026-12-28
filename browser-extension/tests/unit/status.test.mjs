@@ -11,10 +11,12 @@ import {
   ENFORCEMENT_VALUES,
   HOST_ACCESS_VALUES,
   POLICY_FRESHNESS_VALUES,
+  PRIVATE_WINDOW_COVERAGE_VALUES,
+  privateWindowCoverageFromAccess,
   TELEMETRY_VALUES,
 } from '../../src/core/status/dimensions.ts';
 import { deriveSummary } from '../../src/core/status/deriveSummary.ts';
-import { classifyHostAccess, readHostAccess } from '../../src/core/status/permissionHealth.ts';
+import { classifyHostAccess, readHostAccess, readPrivateWindowAccess } from '../../src/core/status/permissionHealth.ts';
 import {
   composeStatusSnapshot,
   INITIAL_STORED_STATUS,
@@ -32,7 +34,8 @@ function expectedSummary(d) {
     d.enforcement === 'active' &&
     d.enforcementSelfTest === 'passed' &&
     d.datasetFreshness === 'current' &&
-    d.policyFreshness === 'current';
+    d.policyFreshness === 'current' &&
+    d.privateWindowCoverage === 'covered';
   if (protectedNow) return 'protected';
   const definiteFailure =
     d.hostAccess !== 'all_sites' ||
@@ -41,6 +44,7 @@ function expectedSummary(d) {
     d.enforcement === 'unavailable' ||
     d.enforcement === 'partial' ||
     d.enforcementSelfTest === 'failed' ||
+    d.privateWindowCoverage === 'not_covered' ||
     d.datasetFreshness === 'update_available' ||
     d.datasetFreshness === 'stale' ||
     d.datasetFreshness === 'invalid' ||
@@ -59,22 +63,24 @@ test('deriveSummary matches the rule table over every dimension combination', ()
             for (const datasetFreshness of DATASET_FRESHNESS_VALUES) {
               for (const policyFreshness of POLICY_FRESHNESS_VALUES) {
                 for (const telemetry of TELEMETRY_VALUES) {
-                  const dimensions = {
-                    hostAccess,
-                    blockPage,
-                    deviceAuthorization,
-                    enforcement,
-                    enforcementSelfTest,
-                    datasetFreshness,
-                    policyFreshness,
-                    telemetry,
-                    privateWindowCoverage: 'unsupported',
-                  };
-                  const actual = deriveSummary(dimensions);
-                  const expected = expectedSummary(dimensions);
-                  assert.equal(actual, expected, JSON.stringify(dimensions));
-                  seen.add(actual);
-                  combos += 1;
+                  for (const privateWindowCoverage of PRIVATE_WINDOW_COVERAGE_VALUES) {
+                    const dimensions = {
+                      hostAccess,
+                      blockPage,
+                      deviceAuthorization,
+                      enforcement,
+                      enforcementSelfTest,
+                      datasetFreshness,
+                      policyFreshness,
+                      telemetry,
+                      privateWindowCoverage,
+                    };
+                    const actual = deriveSummary(dimensions);
+                    const expected = expectedSummary(dimensions);
+                    assert.equal(actual, expected, JSON.stringify(dimensions));
+                    seen.add(actual);
+                    combos += 1;
+                  }
                 }
               }
             }
@@ -83,7 +89,7 @@ test('deriveSummary matches the rule table over every dimension combination', ()
       }
     }
   }
-  assert.equal(combos, 28800);
+  assert.equal(combos, 86400);
   assert.deepEqual([...seen].sort(), ['not_protecting', 'protected', 'unknown']);
 });
 
@@ -96,11 +102,44 @@ test('telemetry never changes the derived summary', () => {
     enforcementSelfTest: 'passed',
     datasetFreshness: 'current',
     policyFreshness: 'current',
-    privateWindowCoverage: 'unsupported',
+    privateWindowCoverage: 'covered',
   };
   for (const telemetry of TELEMETRY_VALUES) {
     assert.equal(deriveSummary({ ...base, telemetry }), 'protected');
   }
+});
+
+test('private-window coverage: not_covered is a definite failure and unknown never protects', () => {
+  const healthy = {
+    hostAccess: 'all_sites',
+    blockPage: 'redirect_available',
+    deviceAuthorization: 'paired',
+    enforcement: 'active',
+    enforcementSelfTest: 'passed',
+    datasetFreshness: 'current',
+    policyFreshness: 'current',
+    telemetry: 'enabled_healthy',
+    privateWindowCoverage: 'covered',
+  };
+  assert.equal(deriveSummary(healthy), 'protected');
+  assert.equal(deriveSummary({ ...healthy, privateWindowCoverage: 'not_covered' }), 'not_protecting');
+  assert.equal(deriveSummary({ ...healthy, privateWindowCoverage: 'unknown' }), 'unknown');
+});
+
+test('privateWindowCoverageFromAccess maps the browser toggle to the coverage dimension', () => {
+  assert.equal(privateWindowCoverageFromAccess(true), 'covered');
+  assert.equal(privateWindowCoverageFromAccess(false), 'not_covered');
+  assert.equal(privateWindowCoverageFromAccess(null), 'unknown');
+});
+
+test('readPrivateWindowAccess reads isAllowedIncognitoAccess and degrades to null', async () => {
+  assert.equal(await readPrivateWindowAccess({ extension: { isAllowedIncognitoAccess: async () => true } }), true);
+  assert.equal(await readPrivateWindowAccess({ extension: { isAllowedIncognitoAccess: () => false } }), false);
+  assert.equal(await readPrivateWindowAccess({}), null);
+  assert.equal(
+    await readPrivateWindowAccess({ extension: { isAllowedIncognitoAccess: async () => { throw new Error('x'); } } }),
+    null,
+  );
 });
 
 test('applyHostAccessConsequences forces blockPage and enforcement unavailable without all_sites', () => {
@@ -113,7 +152,7 @@ test('applyHostAccessConsequences forces blockPage and enforcement unavailable w
     datasetFreshness: 'current',
     policyFreshness: 'current',
     telemetry: 'enabled_healthy',
-    privateWindowCoverage: 'unsupported',
+    privateWindowCoverage: 'covered',
   };
   assert.deepEqual(applyHostAccessConsequences(healthy), healthy);
   for (const hostAccess of ['restricted', 'missing', 'unknown']) {
@@ -250,6 +289,7 @@ test('composeStatusSnapshot maps self-test outcomes onto the reported enforcemen
       hostAccess: 'all_sites',
       browserFamily: 'chromium',
       extensionVersion: '0.1.0',
+      privateWindowAccessEnabled: true,
     });
 
   const passed = compose({ enforcementSelfTest: 'passed' });
@@ -280,14 +320,19 @@ test('composeStatusSnapshot carries pending unpair and private-window access sta
   const defaults = composeStatusSnapshot(base);
   assert.equal(defaults.pendingUnpair, null);
   assert.equal(defaults.privateWindowAccessEnabled, null);
+  assert.equal(defaults.dimensions.privateWindowCoverage, 'unknown');
 
   const pendingUnpair = { requestId: 'req-1', requestedAtLocalMs: 1_800_000_000_000 };
   assert.deepEqual(
     composeStatusSnapshot({ ...base, pendingUnpair, privateWindowAccessEnabled: true }).pendingUnpair,
     pendingUnpair,
   );
-  assert.equal(composeStatusSnapshot({ ...base, privateWindowAccessEnabled: true }).privateWindowAccessEnabled, true);
-  assert.equal(composeStatusSnapshot({ ...base, privateWindowAccessEnabled: false }).privateWindowAccessEnabled, false);
+  const covered = composeStatusSnapshot({ ...base, privateWindowAccessEnabled: true });
+  assert.equal(covered.privateWindowAccessEnabled, true);
+  assert.equal(covered.dimensions.privateWindowCoverage, 'covered');
+  const notCovered = composeStatusSnapshot({ ...base, privateWindowAccessEnabled: false });
+  assert.equal(notCovered.privateWindowAccessEnabled, false);
+  assert.equal(notCovered.dimensions.privateWindowCoverage, 'not_covered');
 });
 
 test('composeStatusSnapshot derives blockPage from live host access', () => {
@@ -311,11 +356,12 @@ test('composeStatusSnapshot derives blockPage from live host access', () => {
     hostAccess: 'all_sites',
     browserFamily: 'chromium',
     extensionVersion: '0.1.0',
+    privateWindowAccessEnabled: true,
   });
   assert.equal(full.summary, 'protected');
   assert.equal(full.dimensions.blockPage, 'redirect_available');
   assert.equal(full.dimensions.enforcement, 'active');
-  assert.equal(full.dimensions.privateWindowCoverage, 'unsupported');
+  assert.equal(full.dimensions.privateWindowCoverage, 'covered');
   assert.equal(full.policyRevision, '42');
   assert.equal(full.datasetVersion, '7');
   assert.equal(full.lastSyncAtServerMs, 1767225600000);
@@ -330,6 +376,7 @@ test('composeStatusSnapshot derives blockPage from live host access', () => {
       hostAccess,
       browserFamily: 'firefox',
       extensionVersion: '0.1.0',
+      privateWindowAccessEnabled: true,
     });
     assert.equal(degraded.dimensions.blockPage, 'unavailable');
     assert.equal(degraded.dimensions.enforcement, 'unavailable');
@@ -337,6 +384,18 @@ test('composeStatusSnapshot derives blockPage from live host access', () => {
     assert.equal(healthyStored.enforcement, 'active');
     assert.equal(degraded.browserFamily, 'firefox');
   }
+
+  const notCovered = composeStatusSnapshot({
+    stored: healthyStored,
+    hostAccess: 'all_sites',
+    browserFamily: 'chromium',
+    extensionVersion: '0.1.0',
+    privateWindowAccessEnabled: false,
+  });
+  assert.equal(notCovered.dimensions.privateWindowCoverage, 'not_covered');
+  assert.equal(notCovered.dimensions.enforcement, 'active');
+  assert.equal(notCovered.dimensions.blockPage, 'redirect_available');
+  assert.equal(notCovered.summary, 'not_protecting');
 
   const unknown = composeStatusSnapshot({
     stored: { ...INITIAL_STORED_STATUS, deviceAuthorization: 'paired' },
@@ -346,6 +405,7 @@ test('composeStatusSnapshot derives blockPage from live host access', () => {
   });
   assert.equal(unknown.summary, 'unknown');
   assert.equal(unknown.dimensions.blockPage, 'redirect_available');
+  assert.equal(unknown.dimensions.privateWindowCoverage, 'unknown');
 
   const unpaired = composeStatusSnapshot({
     stored: { ...healthyStored, deviceAuthorization: 'unpaired' },

@@ -3,6 +3,7 @@
 import type { BrowserFamily } from '../config.ts';
 import type { CategoryId } from './priorities.ts';
 import { CHUNK_SIZE_K } from './ruleIds.ts';
+import { SAFESEARCH_MAX_RULE_COUNT } from './safeSearchRules.ts';
 
 export const DNR_BUDGET_LIMITS = Object.freeze({
   appTotal: 4500,
@@ -37,6 +38,7 @@ export interface RuleBudgetInput {
   chunksPerCategory: Record<CategoryId, number>;
   personalCount: number;
   allowCount: number;
+  safeSearchRuleCount: number;
   family: BrowserFamily;
   quotas?: RuntimeRuleQuotas | null;
 }
@@ -52,6 +54,7 @@ export interface RuleBudgetReport {
   categoryFallbackRules: number;
   personalRedirectRules: number;
   personalFallbackRules: number;
+  safeSearchRuleCount: number;
   safeDynamicRules: number;
   unsafeDynamicRules: number;
   totalDynamicRules: number;
@@ -87,13 +90,15 @@ export function computeRuleBudget(input: RuleBudgetInput): RuleBudgetReport {
   assertCount(chunksPerCategory.social, 'chunksPerCategory.social');
   assertCount(input.personalCount, 'personalCount');
   assertCount(input.allowCount, 'allowCount');
+  assertCount(input.safeSearchRuleCount, 'safeSearchRuleCount');
 
   const categoryChunks = chunksPerCategory.adult + chunksPerCategory.gambling + chunksPerCategory.social;
   const personalCount = input.personalCount;
   const allowCount = input.allowCount;
+  const safeSearchRuleCount = input.safeSearchRuleCount;
   const allowRules = Math.ceil(allowCount / input.k);
-  const totalDynamicRules = 2 * categoryChunks + 2 * personalCount + allowRules + 1;
-  const unsafeDynamicRules = categoryChunks + personalCount;
+  const totalDynamicRules = 2 * categoryChunks + 2 * personalCount + allowRules + safeSearchRuleCount + 1;
+  const unsafeDynamicRules = categoryChunks + personalCount + safeSearchRuleCount;
   const safeDynamicRules = totalDynamicRules - unsafeDynamicRules;
 
   const familyQuotas = FAMILY_RULE_QUOTAS[input.family];
@@ -129,6 +134,7 @@ export function computeRuleBudget(input: RuleBudgetInput): RuleBudgetReport {
     categoryFallbackRules: categoryChunks,
     personalRedirectRules: personalCount,
     personalFallbackRules: personalCount,
+    safeSearchRuleCount,
     safeDynamicRules,
     unsafeDynamicRules,
     totalDynamicRules,
@@ -162,6 +168,7 @@ export function worstCaseBudget(
     chunksPerCategory: { adult: chunkCount('adult'), gambling: chunkCount('gambling'), social: chunkCount('social') },
     personalCount: DNR_BUDGET_LIMITS.maxPersonal,
     allowCount: DNR_BUDGET_LIMITS.maxAllow,
+    safeSearchRuleCount: SAFESEARCH_MAX_RULE_COUNT,
     family,
     quotas: null,
   });

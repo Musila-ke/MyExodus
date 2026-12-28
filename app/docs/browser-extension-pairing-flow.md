@@ -121,8 +121,16 @@ browser-extension/
   Phase blocks: idle (browser label input `maxlength=80`, Start, four guidance items),
   awaiting scan (QR canvas 560×560 backing store rendered at 280px CSS, fingerprint and
   countdown rows, Cancel), approved (the eight-digit SAS in 4-char chunks matching Android's
-  display, Confirm and Cancel), completed (detail + sync text + Open settings), terminal
-  (error copy + Start again). No private key material or account tokens are ever displayed.
+  display, Confirm and Cancel), completed (sync text + next-step line + Open settings),
+  terminal (error copy + Start again). No private key material or account tokens are ever
+  displayed. On every render the status lines of the inactive phases (`idle-status`,
+  `scan-status`, `confirm-status`) are cleared so stale text never survives a phase switch.
+  In the completed phase `renderCompletedNextStep` reads host access (same `readHostAccess`
+  as the options page) and fills `completed-next` — "Next step: open settings and allow site
+  access so MyExodus can block sites." for `missing`, "Next step: open settings and set site
+  access to all sites." for `restricted`, empty otherwise — only while the phase is still
+  `completed`. (Owner-reported 2026-12-28, #188: the completed state was not obvious and the
+  approved phase looked like it was hanging.)
 - `pairing.ts` round-trips `MX_PAIRING_*` messages through a serialized promise chain so a
   stale poll response cannot overwrite a newer snapshot; polls every 2 s only while the phase
   is `awaiting_scan` or `approved`; phase title/detail and button enablement derive from the
@@ -210,4 +218,5 @@ re-verification of the device proof over the JCS-only transcript digest, replay 
 - **`uninstallSignalUrl` / `uninstallSignalExpiresAtServerMs`** were parsed-and-ignored at this
   step; Step 12 (ADR #371) now validates, stores and applies them, and the pin transaction
   clears `cleanupPending` + the `unpairRequest`/`uninstallSignal` meta keys.
-- D5 SafeSearch addendum still missing (no PolicySnapshot v1 field).
+- D5 SafeSearch addendum implemented 2026-12-28 (ADR #376) via the existing signed
+  `categoryToggles.adult` — `browser-extension-safesearch-addendum.md`.

@@ -37,6 +37,10 @@ export interface PolicySnapshot {
   categoryToggles: CategoryToggles;
   personalRestrictions: PersonalRestriction[];
   allowList: string[];
+  // Additive field (ADR #377): absent in records/envelopes signed before the YouTube
+  // Restricted Mode addendum; absent means the phone default (restricted on). Round-trips
+  // exactly so legacy signatures and digests stay verifiable.
+  youtubeRestricted?: boolean;
 }
 
 export interface SignedPolicyPayload {
@@ -55,12 +59,21 @@ const POLICY_KEYS = [
   'personalRestrictions',
   'allowList',
 ] as const;
+const POLICY_KEYS_V2 = [...POLICY_KEYS, 'youtubeRestricted'] as const;
 const TOGGLE_KEYS = ['adult', 'gambling', 'social'] as const;
 const RESTRICTION_KEYS = ['ruleId', 'domain', 'expiresAtUtc'] as const;
 const SIGNED_PAYLOAD_KEYS = ['policy', 'signature'] as const;
 
 export function parsePolicySnapshot(value: JsonValue): PolicySnapshot {
-  const fields = requireExactObject(value, POLICY_KEYS, 'policy');
+  const hasYoutubeRestricted =
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.prototype.hasOwnProperty.call(value, 'youtubeRestricted');
+  const fields = requireExactObject(value, hasYoutubeRestricted ? POLICY_KEYS_V2 : POLICY_KEYS, 'policy');
+  const youtubeRestricted = hasYoutubeRestricted
+    ? requireBooleanField(fields.youtubeRestricted, 'policy.youtubeRestricted')
+    : undefined;
   const schemaVersion = requireIntegerField(fields.schemaVersion, 'policy.schemaVersion');
   if (schemaVersion !== POLICY_SCHEMA_VERSION) throw new Error('policy: unsupported schemaVersion');
   const revision = requireStringField(fields.revision, 'policy.revision');
@@ -96,6 +109,7 @@ export function parsePolicySnapshot(value: JsonValue): PolicySnapshot {
     },
     personalRestrictions,
     allowList,
+    ...(youtubeRestricted === undefined ? {} : { youtubeRestricted }),
   };
 }
 
@@ -118,6 +132,7 @@ export function policySnapshotToJson(policy: PolicySnapshot): JsonValue {
       expiresAtUtc: restriction.expiresAtUtc,
     })),
     allowList: [...policy.allowList],
+    ...(policy.youtubeRestricted === undefined ? {} : { youtubeRestricted: policy.youtubeRestricted }),
   };
 }
 

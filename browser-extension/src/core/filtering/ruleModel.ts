@@ -13,14 +13,36 @@ import {
 import { DnrCompileError } from './ruleErrors.ts';
 import { DNR_COMPILER_VERSION, RULE_GROUP_IDS, groupIdForRuleId, isOwnedRuleId, type RuleGroupId } from './ruleIds.ts';
 
+export interface DnrQueryParam {
+  key: string;
+  value: string;
+}
+
+export interface DnrQueryTransform {
+  addOrReplaceParams: DnrQueryParam[];
+}
+
+export interface DnrRedirectTransform {
+  host?: string;
+  queryTransform?: DnrQueryTransform;
+}
+
 export interface DnrRedirect {
   extensionPath?: string;
   url?: string;
+  transform?: DnrRedirectTransform;
+}
+
+export interface DnrHeaderOperation {
+  header: string;
+  operation: 'append' | 'set' | 'remove';
+  value?: string;
 }
 
 export interface DnrAction {
-  type: 'redirect' | 'block' | 'allow';
+  type: 'redirect' | 'block' | 'allow' | 'modifyHeaders';
   redirect?: DnrRedirect;
+  requestHeaders?: DnrHeaderOperation[];
 }
 
 export interface DnrCondition {
@@ -95,6 +117,61 @@ function normalizeStringList(value: unknown): string[] {
   return list.sort();
 }
 
+function normalizeRedirectTransform(raw: unknown): DnrRedirectTransform {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new DnrCompileError('rule_invalid');
+  const fields = raw as Record<string, unknown>;
+  const hasHost = fields.host !== undefined && fields.host !== null;
+  const hasQueryTransform = fields.queryTransform !== undefined && fields.queryTransform !== null;
+  if (hasHost === hasQueryTransform) throw new DnrCompileError('rule_invalid');
+  if (hasHost) {
+    if (typeof fields.host !== 'string' || fields.host.length === 0 || /[/\s]/.test(fields.host)) {
+      throw new DnrCompileError('rule_invalid');
+    }
+    return { host: fields.host };
+  }
+  const queryRaw = fields.queryTransform;
+  if (queryRaw === null || typeof queryRaw !== 'object' || Array.isArray(queryRaw)) {
+    throw new DnrCompileError('rule_invalid');
+  }
+  const query = queryRaw as Record<string, unknown>;
+  if (query.removeParams !== undefined && query.removeParams !== null) throw new DnrCompileError('rule_invalid');
+  const paramsRaw = query.addOrReplaceParams;
+  if (!Array.isArray(paramsRaw) || paramsRaw.length === 0) throw new DnrCompileError('rule_invalid');
+  const addOrReplaceParams: DnrQueryParam[] = paramsRaw.map((item) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) throw new DnrCompileError('rule_invalid');
+    const param = item as Record<string, unknown>;
+    if (typeof param.key !== 'string' || param.key.length === 0) throw new DnrCompileError('rule_invalid');
+    if (typeof param.value !== 'string' || param.value.length === 0) throw new DnrCompileError('rule_invalid');
+    if (param.replaceOnly !== undefined && param.replaceOnly !== false) throw new DnrCompileError('rule_invalid');
+    return { key: param.key, value: param.value };
+  });
+  return { queryTransform: { addOrReplaceParams } };
+}
+
+function normalizeHeaderOperations(raw: unknown): DnrHeaderOperation[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new DnrCompileError('rule_invalid');
+  const operations: DnrHeaderOperation[] = raw.map((item) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) throw new DnrCompileError('rule_invalid');
+    const fields = item as Record<string, unknown>;
+    if (typeof fields.header !== 'string' || fields.header.length === 0) throw new DnrCompileError('rule_invalid');
+    const operation = fields.operation;
+    if (operation !== 'append' && operation !== 'set' && operation !== 'remove') {
+      throw new DnrCompileError('rule_invalid');
+    }
+    if (operation === 'remove') {
+      if (fields.value !== undefined && fields.value !== null) throw new DnrCompileError('rule_invalid');
+      return { header: fields.header, operation };
+    }
+    if (typeof fields.value !== 'string' || fields.value.length === 0) throw new DnrCompileError('rule_invalid');
+    return { header: fields.header, operation, value: fields.value };
+  });
+  return operations.sort((a, b) => {
+    if (a.header !== b.header) return a.header < b.header ? -1 : 1;
+    if (a.operation !== b.operation) return a.operation < b.operation ? -1 : 1;
+    return (a.value ?? '') < (b.value ?? '') ? -1 : (a.value ?? '') > (b.value ?? '') ? 1 : 0;
+  });
+}
+
 export function canonicalizeDnrRule(rule: DnrRule): DnrRule {
   if (rule === null || typeof rule !== 'object') throw new DnrCompileError('rule_invalid');
   const { id, priority, action, condition } = rule;
@@ -103,22 +180,37 @@ export function canonicalizeDnrRule(rule: DnrRule): DnrRule {
     throw new DnrCompileError('rule_invalid');
   }
   if (action === null || typeof action !== 'object') throw new DnrCompileError('rule_invalid');
-  if (action.type !== 'redirect' && action.type !== 'block' && action.type !== 'allow') {
+  if (
+    action.type !== 'redirect' &&
+    action.type !== 'block' &&
+    action.type !== 'allow' &&
+    action.type !== 'modifyHeaders'
+  ) {
     throw new DnrCompileError('rule_invalid');
   }
   let normalizedAction: DnrAction;
   if (action.type === 'redirect') {
+    if (action.requestHeaders !== undefined && action.requestHeaders !== null) throw new DnrCompileError('rule_invalid');
     const redirect = action.redirect;
     if (redirect === null || typeof redirect !== 'object') throw new DnrCompileError('rule_invalid');
-    if (typeof redirect.extensionPath === 'string' && redirect.extensionPath.length > 0) {
-      normalizedAction = { type: 'redirect', redirect: { extensionPath: redirect.extensionPath } };
-    } else if (typeof redirect.url === 'string' && redirect.url.length > 0) {
-      normalizedAction = { type: 'redirect', redirect: { url: redirect.url } };
+    const hasTransform = redirect.transform !== undefined && redirect.transform !== null;
+    const hasExtensionPath = typeof redirect.extensionPath === 'string' && redirect.extensionPath.length > 0;
+    const hasUrl = typeof redirect.url === 'string' && redirect.url.length > 0;
+    const targetCount = (hasTransform ? 1 : 0) + (hasExtensionPath ? 1 : 0) + (hasUrl ? 1 : 0);
+    if (targetCount !== 1) throw new DnrCompileError('rule_invalid');
+    if (hasTransform) {
+      normalizedAction = { type: 'redirect', redirect: { transform: normalizeRedirectTransform(redirect.transform) } };
+    } else if (hasExtensionPath) {
+      normalizedAction = { type: 'redirect', redirect: { extensionPath: redirect.extensionPath as string } };
     } else {
-      throw new DnrCompileError('rule_invalid');
+      normalizedAction = { type: 'redirect', redirect: { url: redirect.url as string } };
     }
+  } else if (action.type === 'modifyHeaders') {
+    if (action.redirect !== undefined && action.redirect !== null) throw new DnrCompileError('rule_invalid');
+    normalizedAction = { type: 'modifyHeaders', requestHeaders: normalizeHeaderOperations(action.requestHeaders) };
   } else {
     if (action.redirect !== undefined && action.redirect !== null) throw new DnrCompileError('rule_invalid');
+    if (action.requestHeaders !== undefined && action.requestHeaders !== null) throw new DnrCompileError('rule_invalid');
     normalizedAction = { type: action.type };
   }
   if (condition === null || typeof condition !== 'object') throw new DnrCompileError('rule_invalid');
@@ -144,10 +236,34 @@ function dnrRuleToJson(rule: DnrRule): JsonValue {
   const action: { [key: string]: JsonValue } = { type: rule.action.type };
   const redirect = rule.action.redirect;
   if (redirect !== undefined) {
-    action.redirect =
-      redirect.extensionPath !== undefined
-        ? { extensionPath: redirect.extensionPath }
-        : { url: redirect.url as string };
+    if (redirect.transform !== undefined) {
+      const transform = redirect.transform;
+      action.redirect =
+        transform.host !== undefined
+          ? { transform: { host: transform.host } }
+          : {
+              transform: {
+                queryTransform: {
+                  addOrReplaceParams: (transform.queryTransform?.addOrReplaceParams ?? []).map((param) => ({
+                    key: param.key,
+                    value: param.value,
+                  })),
+                },
+              },
+            };
+    } else {
+      action.redirect =
+        redirect.extensionPath !== undefined
+          ? { extensionPath: redirect.extensionPath }
+          : { url: redirect.url as string };
+    }
+  }
+  if (rule.action.requestHeaders !== undefined) {
+    action.requestHeaders = rule.action.requestHeaders.map((operation) => ({
+      header: operation.header,
+      operation: operation.operation,
+      ...(operation.value === undefined ? {} : { value: operation.value }),
+    }));
   }
   return { id: rule.id, priority: rule.priority, action, condition };
 }
@@ -171,24 +287,50 @@ export function normalizeReturnedDnrRule(raw: unknown): DnrRule {
     if (actionRaw === null || typeof actionRaw !== 'object' || Array.isArray(actionRaw)) throw new Error('action');
     const actionFields = actionRaw as Record<string, unknown>;
     const type = actionFields.type;
-    if (type !== 'redirect' && type !== 'block' && type !== 'allow') throw new Error('action.type');
+    if (type !== 'redirect' && type !== 'block' && type !== 'allow' && type !== 'modifyHeaders') {
+      throw new Error('action.type');
+    }
     let action: DnrAction;
-    if (type === 'redirect') {
+    if (type === 'modifyHeaders') {
+      if (actionFields.redirect !== undefined && actionFields.redirect !== null) {
+        throw new Error('action.redirect on modifyHeaders');
+      }
+      const responseHeaders = actionFields.responseHeaders;
+      if (responseHeaders !== undefined && responseHeaders !== null) {
+        if (!Array.isArray(responseHeaders) || responseHeaders.length > 0) throw new Error('action.responseHeaders');
+      }
+      action = { type: 'modifyHeaders', requestHeaders: normalizeHeaderOperations(actionFields.requestHeaders) };
+    } else if (type === 'redirect') {
+      if (actionFields.requestHeaders !== undefined && actionFields.requestHeaders !== null) {
+        throw new Error('action.requestHeaders on redirect');
+      }
       const redirectRaw = actionFields.redirect;
       if (redirectRaw === null || typeof redirectRaw !== 'object' || Array.isArray(redirectRaw)) {
         throw new Error('action.redirect');
       }
       const redirectFields = redirectRaw as Record<string, unknown>;
-      if (typeof redirectFields.extensionPath === 'string' && redirectFields.extensionPath.length > 0) {
-        action = { type: 'redirect', redirect: { extensionPath: redirectFields.extensionPath } };
-      } else if (typeof redirectFields.url === 'string' && redirectFields.url.length > 0) {
-        action = { type: 'redirect', redirect: { url: redirectFields.url } };
+      const hasTransform = redirectFields.transform !== undefined && redirectFields.transform !== null;
+      const hasExtensionPath =
+        typeof redirectFields.extensionPath === 'string' && redirectFields.extensionPath.length > 0;
+      const hasUrl = typeof redirectFields.url === 'string' && redirectFields.url.length > 0;
+      const targetCount = (hasTransform ? 1 : 0) + (hasExtensionPath ? 1 : 0) + (hasUrl ? 1 : 0);
+      if (targetCount !== 1) throw new Error('action.redirect target');
+      if (hasTransform) {
+        action = {
+          type: 'redirect',
+          redirect: { transform: normalizeRedirectTransform(redirectFields.transform) },
+        };
+      } else if (hasExtensionPath) {
+        action = { type: 'redirect', redirect: { extensionPath: redirectFields.extensionPath as string } };
       } else {
-        throw new Error('action.redirect target');
+        action = { type: 'redirect', redirect: { url: redirectFields.url as string } };
       }
     } else {
       if (actionFields.redirect !== undefined && actionFields.redirect !== null) {
         throw new Error('action.redirect on non-redirect');
+      }
+      if (actionFields.requestHeaders !== undefined && actionFields.requestHeaders !== null) {
+        throw new Error('action.requestHeaders on non-modifyHeaders');
       }
       action = { type };
     }

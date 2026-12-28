@@ -46,7 +46,7 @@ import {
 } from '../policy/store.ts';
 import { isRevocationPending } from '../revocation/cleanup.ts';
 import { createRevocationCleanup } from '../revocation/flow.ts';
-import { HOST_ACCESS_VALUES, type HostAccess } from '../status/dimensions.ts';
+import { HOST_ACCESS_VALUES, PRIVATE_WINDOW_COVERAGE_VALUES, type HostAccess, type PrivateWindowCoverage } from '../status/dimensions.ts';
 import { sanitizeStoredStatus, type StoredStatus } from '../status/snapshot.ts';
 import { ackBodyFromJournal, prepareAcknowledgement } from './ack.ts';
 import { applyPolicyEnvelope } from './policy.ts';
@@ -100,6 +100,7 @@ export interface SyncCoordinatorDeps {
   browserVersion: string;
   extensionVersion: string;
   readHostAccess: () => Promise<HostAccess> | HostAccess;
+  readPrivateWindowCoverage?: () => Promise<PrivateWindowCoverage> | PrivateWindowCoverage;
   fetchImpl?: FetchLike;
   nowMs?: () => number;
   random?: () => number;
@@ -426,6 +427,15 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
     } catch {
       hostAccess = 'unknown';
     }
+    let privateWindowCoverage: PrivateWindowCoverage = 'unknown';
+    try {
+      const observed = await input.readPrivateWindowCoverage?.();
+      privateWindowCoverage = (PRIVATE_WINDOW_COVERAGE_VALUES as readonly string[]).includes(observed ?? '')
+        ? (observed as PrivateWindowCoverage)
+        : 'unknown';
+    } catch {
+      privateWindowCoverage = 'unknown';
+    }
 
     const activePolicyOk =
       activeState !== null &&
@@ -442,7 +452,7 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
       browserVersion: safeToken(input.browserVersion, 'unknown'),
       extensionVersion: safeToken(input.extensionVersion, 'unknown'),
       hostAccess,
-      privateWindowCoverage: 'unsupported',
+      privateWindowCoverage,
       enforcement: hostAccess === 'all_sites' ? stored.enforcement : 'unavailable',
     };
 

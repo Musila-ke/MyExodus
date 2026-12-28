@@ -476,3 +476,37 @@ test('malformed plaintext and invalid signatures fail closed', async () => {
   const foreignSigned = await buildEnvelope({ browserKeys, signer: otherSigner, policy: syntheticPolicy('8') });
   assert.deepEqual(await verify(foreignSigned.envelope), { ok: false, code: 'signature_invalid' }, 'wrong signing key');
 });
+
+test('policy snapshot accepts the legacy 9-key and youtubeRestricted 10-key shapes and round-trips exactly', async () => {
+  const legacy = {
+    schemaVersion: 1,
+    accountUid: TEST_ACCOUNT,
+    deviceId: TEST_DEVICE,
+    policyEpoch: TEST_EPOCH,
+    revision: '8',
+    issuedAtUtc: '2026-12-28T09:00:00Z',
+    categoryToggles: { adult: true, gambling: false, social: false },
+    personalRestrictions: [],
+    allowList: [],
+  };
+  const utf8 = (bytes) => new TextDecoder().decode(bytes);
+
+  const parsedLegacy = parsePolicySnapshot(legacy);
+  assert.equal('youtubeRestricted' in parsedLegacy, false);
+  assert.equal(utf8(policyJcsBytes(parsedLegacy)), canonicalize(legacy));
+
+  const withYoutube = { ...legacy, youtubeRestricted: true };
+  const parsedWith = parsePolicySnapshot(withYoutube);
+  assert.equal(parsedWith.youtubeRestricted, true);
+  assert.equal(utf8(policyJcsBytes(parsedWith)), canonicalize(withYoutube));
+  assert.notEqual(await policyDigestHex(parsedLegacy), await policyDigestHex(parsedWith));
+
+  const explicitOff = { ...legacy, youtubeRestricted: false };
+  const parsedOff = parsePolicySnapshot(explicitOff);
+  assert.equal(parsedOff.youtubeRestricted, false);
+  assert.equal(utf8(policyJcsBytes(parsedOff)), canonicalize(explicitOff));
+
+  assert.throws(() => parsePolicySnapshot({ ...legacy, youtubeRestricted: 'yes' }), /youtubeRestricted/);
+  assert.throws(() => parsePolicySnapshot({ ...legacy, youtubeRestricted: null }), /youtubeRestricted/);
+  assert.throws(() => parsePolicySnapshot({ ...legacy, extra: true }), /unexpected field set/);
+});

@@ -81,16 +81,24 @@ function managerFor(db, dnr, acknowledge) {
 // Browser getDynamicRules() shape: unset optionals come back as null and extra fields appear.
 function browserShape(rule) {
   const redirect = rule.action.redirect;
-  const action =
-    rule.action.type === 'redirect'
-      ? {
-          type: 'redirect',
-          redirect:
-            redirect.extensionPath !== undefined
-              ? { extensionPath: redirect.extensionPath, url: null }
-              : { extensionPath: null, url: redirect.url },
-        }
-      : { type: rule.action.type, redirect: null };
+  let action;
+  if (rule.action.type === 'redirect') {
+    if (redirect.transform !== undefined) {
+      action = { type: 'redirect', redirect: { transform: structuredClone(redirect.transform) } };
+    } else if (redirect.extensionPath !== undefined) {
+      action = { type: 'redirect', redirect: { extensionPath: redirect.extensionPath, url: null } };
+    } else {
+      action = { type: 'redirect', redirect: { extensionPath: null, url: redirect.url } };
+    }
+  } else if (rule.action.type === 'modifyHeaders') {
+    action = {
+      type: 'modifyHeaders',
+      redirect: null,
+      requestHeaders: structuredClone(rule.action.requestHeaders),
+    };
+  } else {
+    action = { type: rule.action.type, redirect: null };
+  }
   const condition = {
     requestDomains: [...rule.condition.requestDomains],
     resourceTypes: [...rule.condition.resourceTypes],
@@ -271,14 +279,16 @@ test('initial activation journals before DNR, applies the delta, commits and cle
   assert.equal(journalDuringUpdate.record.acknowledgement.state, 'pending');
   assert.equal(journalDuringUpdate.record.acknowledgement.requestId, null);
   assert.deepEqual(journalDuringUpdate.record.removeRuleIds, []);
-  assert.deepEqual(journalDuringUpdate.record.addRuleIds, [100000, 500000, 1200000]);
-  assert.deepEqual(journalDuringUpdate.record.changedGroups, ['category:adult', 'canary']);
+  assert.deepEqual(journalDuringUpdate.record.addRuleIds, [
+    100000, 500000, 1090000, 1090001, 1090002, 1090003, 1090004, 1200000,
+  ]);
+  assert.deepEqual(journalDuringUpdate.record.changedGroups, ['category:adult', 'safesearch', 'canary']);
 
   assert.equal(result.status, 'activated');
   assert.equal(result.digestHex, report.digestHex);
   assert.equal(result.revision, '1');
-  assert.deepEqual(result.changedGroups, ['category:adult', 'canary']);
-  assert.equal(result.ruleCount, 3);
+  assert.deepEqual(result.changedGroups, ['category:adult', 'safesearch', 'canary']);
+  assert.equal(result.ruleCount, 8);
   assert.equal(result.dnrMutations, 1);
   assert.equal(result.acknowledgement, 'not_required');
   assert.equal(typeof result.activationId, 'string');
@@ -286,13 +296,15 @@ test('initial activation journals before DNR, applies the delta, commits and cle
 
   assert.equal(dnr.calls.length, 1);
   assert.deepEqual(dnr.calls[0].removeRuleIds, []);
-  assert.deepEqual(dnr.calls[0].addRules.map((rule) => rule.id), [100000, 500000, 1200000]);
+  assert.deepEqual(dnr.calls[0].addRules.map((rule) => rule.id), [
+    100000, 500000, 1090000, 1090001, 1090002, 1090003, 1090004, 1200000,
+  ]);
 
   assert.deepEqual(await readActivationJournal(db), { status: 'none' });
   const active = await readRuleSnapshot(db, 'active');
   assert.equal(active.status, 'ok');
   assert.equal(active.snapshot.digestHex, report.digestHex);
-  assert.equal(active.snapshot.ruleCount, 3);
+  assert.equal(active.snapshot.ruleCount, 8);
   assert.equal((await readRuleSnapshot(db, 'previous')).status, 'none');
   assert.equal((await readRuleSnapshot(db, 'orphaned')).status, 'none');
 
@@ -305,7 +317,7 @@ test('initial activation journals before DNR, applies the delta, commits and cle
   assert.equal(activeState.revision, '1');
   assert.equal(activeState.datasetVersion, 'ds-1');
   assert.equal(activeState.digestHex, report.digestHex);
-  assert.equal(activeState.ruleCount, 3);
+  assert.equal(activeState.ruleCount, 8);
   assert.deepEqual(activeState.categoryToggles, { adult: true, gambling: false, social: false });
 
   const status = await readStoredStatus(db);
@@ -434,7 +446,7 @@ test('unconfirmed acknowledgement leaves the journal committed_ack_pending and b
   assert.equal(recovery.journal, 'acknowledged');
   assert.equal(recovery.acknowledgement, 'acknowledged');
   assert.equal(recovery.verification.status, 'verified');
-  assert.equal(recovery.verification.ruleCount, 3);
+  assert.equal(recovery.verification.ruleCount, 8);
   assert.deepEqual(await readActivationJournal(db), { status: 'none' });
   assert.equal(dnr.calls.length, 1);
 
@@ -528,8 +540,12 @@ test('readback failure after DNR apply compensates back to the previous rules', 
   const result = await manager.activate(requestFor(reportB));
   assert.deepEqual(result, { status: 'compensated', reason: 'readback_failed', restoredPrevious: true });
   assert.equal(dnr.calls.length, 3);
-  assert.deepEqual(dnr.calls[2].removeRuleIds, [100000, 500000, 1200000]);
-  assert.deepEqual(dnr.calls[2].addRules.map((rule) => rule.id), [100000, 500000, 1200000]);
+  assert.deepEqual(dnr.calls[2].removeRuleIds, [
+    100000, 500000, 1090000, 1090001, 1090002, 1090003, 1090004, 1200000,
+  ]);
+  assert.deepEqual(dnr.calls[2].addRules.map((rule) => rule.id), [
+    100000, 500000, 1090000, 1090001, 1090002, 1090003, 1090004, 1200000,
+  ]);
   assert.equal(dnr.store.get(100000).condition.requestDomains[0], 'blocked.example.com');
   assert.deepEqual(await readActivationJournal(db), { status: 'none' });
   assert.equal((await readStoredStatus(db)).enforcement, 'active');
@@ -649,7 +665,9 @@ test('initial activation readback mismatch compensates to an empty rule set', as
   const result = await manager.activate(requestFor(report));
   assert.deepEqual(result, { status: 'compensated', reason: 'readback_mismatch', restoredPrevious: false });
   assert.equal(dnr.calls.length, 2);
-  assert.deepEqual(dnr.calls[1].removeRuleIds, [100000, 500000, 1200000]);
+  assert.deepEqual(dnr.calls[1].removeRuleIds, [
+    100000, 500000, 1090000, 1090001, 1090002, 1090003, 1090004, 1200000,
+  ]);
   assert.deepEqual(dnr.calls[1].addRules, []);
   assert.equal(dnr.store.size, 0);
   assert.deepEqual(await readActivationJournal(db), { status: 'none' });
@@ -696,7 +714,7 @@ test('failed rollback persists rollback_required, blocks activation, and recover
   assert.equal(recovery.acknowledgement, 'none');
   assert.equal(recovery.verification.status, 'verified');
   assert.equal(recovery.verification.digestHex, reportA.digestHex);
-  assert.equal(recovery.verification.ruleCount, 3);
+  assert.equal(recovery.verification.ruleCount, 8);
   assert.deepEqual(await readActivationJournal(db), { status: 'none' });
   assert.equal((await readStoredStatus(db)).enforcement, 'active');
   assert.equal(dnr.calls.length, 5);
@@ -806,10 +824,12 @@ test('startup recovery rolls back to previous when observed rules match neither 
   assert.equal(recovery.acknowledgement, 'none');
   assert.equal(dnr.calls.length, 1);
   assert.deepEqual(dnr.calls[0].removeRuleIds, [1000001]);
-  assert.deepEqual(dnr.calls[0].addRules.map((rule) => rule.id), [100000, 500000, 1200000]);
-  assert.equal(dnr.store.size, 3);
+  assert.deepEqual(dnr.calls[0].addRules.map((rule) => rule.id), [
+    100000, 500000, 1090000, 1090001, 1090002, 1090003, 1090004, 1200000,
+  ]);
+  assert.equal(dnr.store.size, 8);
   assert.equal(recovery.verification.status, 'no_active_snapshot');
-  assert.equal(recovery.verification.ownedRuleCount, 3);
+  assert.equal(recovery.verification.ownedRuleCount, 8);
   assert.equal(recovery.verification.orphaned, true);
   assert.equal((await readStoredStatus(db)).enforcement, 'unknown');
 });
@@ -831,8 +851,8 @@ test('a rollback_required journal retries on startup and reports the mismatch wh
   assert.deepEqual(first.verification, {
     status: 'mismatch',
     reason: 'digest_mismatch',
-    expectedRuleCount: 3,
-    observedRuleCount: 3,
+    expectedRuleCount: 8,
+    observedRuleCount: 8,
   });
   assert.equal((await readStoredStatus(db)).enforcement, 'unavailable');
 
@@ -957,7 +977,7 @@ test('fullReadback verifies, detects mismatches, and reports missing snapshots',
   assert.deepEqual(await manager.fullReadback(), { status: 'no_active_snapshot', ownedRuleCount: 0, orphaned: false });
 
   await manager.activate(requestFor(report));
-  assert.deepEqual(await manager.fullReadback(), { status: 'verified', digestHex: report.digestHex, ruleCount: 3 });
+  assert.deepEqual(await manager.fullReadback(), { status: 'verified', digestHex: report.digestHex, ruleCount: 8 });
   assert.equal((await readStoredStatus(db)).enforcement, 'active');
 
   dnr.store.set(1000001, {
@@ -970,8 +990,8 @@ test('fullReadback verifies, detects mismatches, and reports missing snapshots',
   assert.deepEqual(result, {
     status: 'mismatch',
     reason: 'count_mismatch',
-    expectedRuleCount: 3,
-    observedRuleCount: 4,
+    expectedRuleCount: 8,
+    observedRuleCount: 9,
   });
   assert.equal((await readStoredStatus(db)).enforcement, 'unavailable');
   dnr.store.delete(1000001);
@@ -982,8 +1002,8 @@ test('fullReadback verifies, detects mismatches, and reports missing snapshots',
   assert.deepEqual(result, {
     status: 'mismatch',
     reason: 'digest_mismatch',
-    expectedRuleCount: 3,
-    observedRuleCount: 3,
+    expectedRuleCount: 8,
+    observedRuleCount: 8,
   });
   dnr.store.set(500000, originalFallback);
 
@@ -999,8 +1019,8 @@ test('fullReadback verifies, detects mismatches, and reports missing snapshots',
   assert.deepEqual(result, {
     status: 'mismatch',
     reason: 'unexpected_rule',
-    expectedRuleCount: 3,
-    observedRuleCount: 3,
+    expectedRuleCount: 8,
+    observedRuleCount: 8,
   });
   dnr.store.delete(1000001);
   dnr.store.set(1200000, canary);
@@ -1020,8 +1040,8 @@ test('fullReadback verifies, detects mismatches, and reports missing snapshots',
   assert.deepEqual(result, {
     status: 'mismatch',
     reason: 'snapshot_corrupt',
-    expectedRuleCount: 3,
-    observedRuleCount: 3,
+    expectedRuleCount: 8,
+    observedRuleCount: 8,
   });
   assert.equal((await readStoredStatus(db)).enforcement, 'unavailable');
 });
@@ -1039,11 +1059,11 @@ test('fullReadback snapshots orphaned owned rules when no active snapshot exists
   });
   const manager = managerFor(db, dnr);
   const result = await manager.fullReadback();
-  assert.deepEqual(result, { status: 'no_active_snapshot', ownedRuleCount: 3, orphaned: true });
+  assert.deepEqual(result, { status: 'no_active_snapshot', ownedRuleCount: 8, orphaned: true });
   const orphaned = await readRuleSnapshot(db, 'orphaned');
   assert.equal(orphaned.status, 'ok');
   assert.equal(orphaned.snapshot.digestHex, report.digestHex);
-  assert.equal(orphaned.snapshot.ruleCount, 3);
+  assert.equal(orphaned.snapshot.ruleCount, 8);
   assert.equal((await readStoredStatus(db)).enforcement, 'unknown');
 });
 
@@ -1120,10 +1140,10 @@ test('cheapRuleCheck compares owned rule IDs without writes', async () => {
     action: { type: 'block' },
     condition: { requestDomains: ['foreign.example.com'], resourceTypes: ['main_frame'] },
   });
-  assert.deepEqual(await manager.cheapRuleCheck(), { status: 'ok', ruleCount: 3 });
+  assert.deepEqual(await manager.cheapRuleCheck(), { status: 'ok', ruleCount: 8 });
 
   dnr.store.get(500000).priority = 128;
-  assert.deepEqual(await manager.cheapRuleCheck(), { status: 'ok', ruleCount: 3 });
+  assert.deepEqual(await manager.cheapRuleCheck(), { status: 'ok', ruleCount: 8 });
   dnr.store.get(500000).priority = 129;
 
   const canary = structuredClone(dnr.store.get(1200000));
@@ -1136,8 +1156,8 @@ test('cheapRuleCheck compares owned rule IDs without writes', async () => {
   });
   assert.deepEqual(await manager.cheapRuleCheck(), {
     status: 'mismatch',
-    expectedRuleCount: 3,
-    observedRuleCount: 3,
+    expectedRuleCount: 8,
+    observedRuleCount: 8,
   });
   dnr.store.delete(1000001);
   dnr.store.set(1200000, canary);
@@ -1232,10 +1252,10 @@ test('runtime quotas reject over-budget activations before journaling', async ()
   assert.equal(dnrUnsafe.calls.length, 0);
   assert.deepEqual(await readActivationJournal(db), { status: 'none' });
 
-  const dnrOk = fakeDnr({ maxDynamicRules: 5, maxUnsafeDynamicRules: 2 });
+  const dnrOk = fakeDnr({ maxDynamicRules: 10, maxUnsafeDynamicRules: 7 });
   result = await managerFor(db, dnrOk).activate(requestFor(reportTwo));
   assert.equal(result.status, 'activated');
-  assert.equal(result.ruleCount, 5);
+  assert.equal(result.ruleCount, 10);
   assert.equal(dnrOk.calls.length, 1);
 });
 

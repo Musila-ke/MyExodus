@@ -68,7 +68,7 @@ test('chromium manifest matches the Rev 2.1 contract', () => {
 test('firefox manifest carries gecko identity, event page and data collection declarations', () => {
   const manifest = manifestFor('firefox');
   assert.deepEqual(manifest.background, { scripts: ['background.js'] });
-  assert.equal(manifest.incognito, 'not_allowed');
+  assert.equal(manifest.incognito, 'spanning');
   const gecko = manifest.browser_specific_settings.gecko;
   assert.equal(gecko.strict_min_version, '149.0');
   assert.match(gecko.id, /^[^@\s]+@[^@\s]+$/);
@@ -95,6 +95,10 @@ test('validateManifest rejects contract violations', () => {
   assert.throws(() => validateManifest('chromium', mutate(chromium, (m) => { m.host_permissions = ['<all_urls>']; })), /must not be a required host/);
   assert.throws(() => validateManifest('chromium', mutate(chromium, (m) => { m.content_scripts = []; })), /content scripts/);
   assert.throws(() => validateManifest('chromium', mutate(chromium, (m) => { m.incognito = 'split'; })), /private-window/);
+  assert.doesNotThrow(() => validateManifest('chromium', mutate(chromium, (m) => { m.incognito = 'spanning'; })));
+  assert.throws(() => validateManifest('chromium', mutate(chromium, (m) => { m.incognito = 'not_allowed'; })), /chromium incognito/);
+  assert.throws(() => validateManifest('firefox', mutate(firefox, (m) => { m.incognito = 'not_allowed'; })), /firefox incognito/);
+  assert.throws(() => validateManifest('firefox', mutate(firefox, (m) => { m.incognito = 'split'; })), /private-window/);
   assert.throws(() => validateManifest('chromium', mutate(chromium, (m) => { m.background = { scripts: ['background.js'] }; })), /service_worker/);
   assert.throws(() => validateManifest('chromium', mutate(chromium, (m) => { m.minimum_chrome_version = '120'; })), /minimum_chrome_version/);
   assert.throws(

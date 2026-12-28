@@ -35,7 +35,7 @@
       <div class="row"><span class="row-label">Self-test</span><span class="row-value" id="self-test">—</span></div>
       <div class="row"><span class="row-label">Block page</span><span class="row-value" id="block-page">—</span></div>
       <div class="row"><span class="row-label">Category reporting</span><span class="row-value" id="telemetry">—</span></div>
-      <div class="row"><span class="row-label">Private windows</span><span class="row-value">Not supported</span></div>
+      <div class="row"><span class="row-label">Private windows</span><span class="row-value" id="private-windows">—</span></div>
     </section>
 
     <section class="card">
@@ -58,20 +58,17 @@
       <ul class="plain-list">
         <li>Browsing URLs, page titles and page contents stay in this browser and are never sent.</li>
         <li>If category reporting is enabled, only approximate daily counts per blocked category are sent.</li>
-        <li>Private windows are not supported: MyExodus never asks for access to them, does not see or block pages there, and never counts pages displayed there.</li>
+        <li>Private windows are covered only while your browser allows MyExodus in private windows. Block-page counts there are category-only, exactly like normal windows.</li>
         <li>Always-on website rules apply in this browser. Time limits and schedule windows apply on the phone only.</li>
       </ul>
-      <p class="hint" id="private-window-note" data-hidden="true">
-        Your browser currently allows this extension in private windows. Private windows still stay outside
-        MyExodus coverage and nothing from them is counted or reported.
-      </p>
+      <p class="hint" id="private-window-guide" role="status"></p>
     </section>
 
     <section class="card">
       <h2>Coverage limits</h2>
       <ul class="plain-list">
         <li>This browser profile only, and only after it is paired with your MyExodus app.</li>
-        <li>Private or incognito windows, guest sessions and other browser profiles.</li>
+        <li>Private or incognito windows until your browser allows MyExodus there, guest sessions and other browser profiles.</li>
         <li>Browser-internal pages and traffic outside this browser.</li>
         <li>Other devices, VPN or proxy routes, and remote desktop sessions.</li>
         <li>Tabs already open before a policy change, and page changes that do not load a new page.</li>

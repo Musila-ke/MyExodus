@@ -47,7 +47,9 @@ browser-extension/
 `POST /api/v1/browser/devices/{deviceId}/sync` is sent by `sendSyncRequest` with the exact
 10-key body: `lastPolicyEpoch`, `lastPolicyRevision`, `activeDatasetVersion`,
 `activeRuleDigest`, `activeRuleCount`, `browserVersion`, `extensionVersion`, `hostAccess`,
-`privateWindowCoverage` (`'unsupported'`), `enforcement`. The last epoch/revision come from
+`privateWindowCoverage` (`covered` | `not_covered` | `unknown`, Revision 2.2 — the value
+observed from `extension.isAllowedIncognitoAccess()`, `'unknown'` when the reader is absent or
+throws), `enforcement`. The last epoch/revision come from
 the committed `activeRuleState` only when they are a valid UUID / u64 decimal; `enforcement`
 reports `unavailable` when host access is not `all_sites`. Concurrent `sync()` calls share
 one in-flight promise (`coordinator.ts` `inFlight`) — one request per trigger burst.
@@ -244,7 +246,10 @@ stale/delayed-expiry behavior."
 - **No extension telemetry rail yet** — the coordinator returns closed outcome codes but
   records no diagnostics rows; the extension-side rail lands at Steps 13–14
   (`diagnostics-coverage.md`).
-- **D5 SafeSearch addendum missing** — no `PolicySnapshot` v1 field; nothing to sync.
+- **D5 SafeSearch addendum** — implemented 2026-12-28 (ADR #376): the SafeSearch DNR group
+  rides the existing signed `categoryToggles.adult` field (the phone's `safeSearchActive`
+  gate). ADR #377 (2026-12-29) adds the additive `youtubeRestricted` policy field (YouTube
+  Restricted Mode header rule; absent = on) — see `browser-extension-safesearch-addendum.md`.
 - **No browser leg yet** — all coverage is Node + fake-indexeddb + in-process protocol
   peer; the packed Chrome 150 / Firefox 162 legs and the X6532 leg are Step 15 (D7).
 - `uninstallSignalUrl` / `uninstallSignalExpiresAtServerMs` were parsed and ignored here;

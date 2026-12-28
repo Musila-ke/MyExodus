@@ -165,16 +165,24 @@ function packFetchRouter(routes) {
 
 function browserShape(rule) {
   const redirect = rule.action.redirect;
-  const action =
-    rule.action.type === 'redirect'
-      ? {
-          type: 'redirect',
-          redirect:
-            redirect.extensionPath !== undefined
-              ? { extensionPath: redirect.extensionPath, url: null }
-              : { extensionPath: null, url: redirect.url },
-        }
-      : { type: rule.action.type, redirect: null };
+  let action;
+  if (rule.action.type === 'redirect') {
+    if (redirect.transform !== undefined) {
+      action = { type: 'redirect', redirect: { transform: structuredClone(redirect.transform) } };
+    } else if (redirect.extensionPath !== undefined) {
+      action = { type: 'redirect', redirect: { extensionPath: redirect.extensionPath, url: null } };
+    } else {
+      action = { type: 'redirect', redirect: { extensionPath: null, url: redirect.url } };
+    }
+  } else if (rule.action.type === 'modifyHeaders') {
+    action = {
+      type: 'modifyHeaders',
+      redirect: null,
+      requestHeaders: structuredClone(rule.action.requestHeaders),
+    };
+  } else {
+    action = { type: rule.action.type, redirect: null };
+  }
   const condition = {
     requestDomains: [...rule.condition.requestDomains],
     resourceTypes: [...rule.condition.resourceTypes],
@@ -467,6 +475,7 @@ function makeCoordinator(db, peer, options = {}) {
     browserVersion: 'chrome-150.0.7871.125',
     extensionVersion: '0.1.0',
     readHostAccess: () => 'all_sites',
+    readPrivateWindowCoverage: () => 'covered',
     fetchImpl: peer.fetchImpl,
     nowMs: () => clock.now,
     random: () => 0.5,
@@ -515,7 +524,7 @@ test('first sync verifies the envelope, activates policy+dataset and acknowledge
     browserVersion: 'chrome-150.0.7871.125',
     extensionVersion: '0.1.0',
     hostAccess: 'all_sites',
-    privateWindowCoverage: 'unsupported',
+    privateWindowCoverage: 'covered',
     enforcement: 'unknown',
   });
 

@@ -7,6 +7,7 @@ import {
 } from '../../core/messages.ts';
 import type { SummaryLabel } from '../../core/status/deriveSummary.ts';
 import type { StatusSnapshot } from '../../core/status/snapshot.ts';
+import { PRIVATE_WINDOW_TEXT } from '../shared/privateWindow.ts';
 
 const api = getBrowserApi();
 
@@ -78,6 +79,9 @@ function summaryDetail(snapshot: StatusSnapshot): string {
     return 'The site list needs attention. Open settings for details.';
   }
   if (dims.enforcementSelfTest === 'failed') return 'The protection self-test failed. Open settings for details.';
+  if (dims.privateWindowCoverage === 'not_covered') {
+    return 'Private windows are not covered. Allow MyExodus in private windows in your browser settings.';
+  }
   return 'MyExodus cannot confirm protection yet.';
 }
 
@@ -106,6 +110,7 @@ function render(snapshot: StatusSnapshot): void {
   setText('presence', PRESENCE_TEXT[snapshot.presence]);
   setText('host-access', HOST_ACCESS_TEXT[dims.hostAccess]);
   setText('block-page', BLOCK_PAGE_TEXT[dims.blockPage]);
+  setText('private-windows', PRIVATE_WINDOW_TEXT[dims.privateWindowCoverage]);
 
   const toggles = snapshot.categoryToggles;
   setText('toggle-adult', toggles ? (toggles.adult ? 'On' : 'Off') : '—');

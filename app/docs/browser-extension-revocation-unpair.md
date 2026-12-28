@@ -184,4 +184,5 @@ reproduces the backend challenge/route contract (`routes-device.js`).
 - **Re-pair wipes revocation leftovers** — the pairing pin transaction clears the
   cleanupPending store and the unpair/uninstall meta keys so a re-paired browser starts
   with no stale tombstone.
-- D5 SafeSearch addendum still missing (unchanged from Steps 10–11).
+- D5 SafeSearch shipped 2026-12-28/29 (ADR #376 search-engine rewrite rules; ADR #377 YouTube
+  Restricted Mode) — `app/docs/browser-extension-safesearch-addendum.md`.

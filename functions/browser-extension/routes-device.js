@@ -17,6 +17,7 @@ const {
 const {
   SCOPES,
   HOST_ACCESS,
+  PRIVATE_WINDOW_COVERAGE,
   ENFORCEMENT,
   isUuid,
   isUint64Decimal,
@@ -174,7 +175,7 @@ function validateSyncBody(body) {
   if (!isSafeString(body.browserVersion, 64) || !isSafeString(body.extensionVersion, 64)) {
     throw new ApiError('VALIDATION_FAILED');
   }
-  if (!HOST_ACCESS.has(body.hostAccess) || body.privateWindowCoverage !== 'unsupported' ||
+  if (!HOST_ACCESS.has(body.hostAccess) || !PRIVATE_WINDOW_COVERAGE.has(body.privateWindowCoverage) ||
       !ENFORCEMENT.has(body.enforcement)) {
     throw new ApiError('VALIDATION_FAILED');
   }

@@ -7,6 +7,7 @@ import com.example.myexodus.browser.crypto.Jcs
 import com.example.myexodus.browser.crypto.JsonValue
 import com.example.myexodus.browser.crypto.PersonalRestriction
 import com.example.myexodus.browser.crypto.PolicySnapshot
+import com.example.myexodus.contentprotection.SafeSearchSettings
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.data.db.entity.GlobalCategoryPreference
 import com.example.myexodus.data.db.entity.RestrictionRule
@@ -23,6 +24,7 @@ data class BrowserPolicyInput(
     val adult: Boolean,
     val gambling: Boolean,
     val social: Boolean,
+    val youtubeRestricted: Boolean,
     val rules: List<PolicyRuleInput>,
 )
 
@@ -39,11 +41,13 @@ object BrowserPolicyProjection {
     fun project(
         preferences: Map<Int, GlobalCategoryPreference>,
         rules: List<RestrictionRule>,
+        youtubeRestricted: Boolean,
         nowMs: Long,
     ): BrowserPolicyInput = BrowserPolicyInput(
         adult = preferences[CategoryTaxonomy.ADULT]?.globalCategoryBlockEnabled == true,
         gambling = preferences[CategoryTaxonomy.BETTING]?.globalCategoryBlockEnabled == true,
         social = preferences[CategoryTaxonomy.SOCIAL]?.globalCategoryBlockEnabled == true,
+        youtubeRestricted = youtubeRestricted,
         rules = rules
             .filter { it.targetType == "WEBSITE" && it.isEnabled && !it.isExpiredAt(nowMs) }
             .map { PolicyRuleInput(ruleId = it.ruleId, domain = it.blockedPackage, expiresAtMs = it.blockExpiresAt) },
@@ -52,15 +56,18 @@ object BrowserPolicyProjection {
 
 class RoomBrowserPolicySource @Inject constructor(
     private val storeFactory: AppRulesStoreFactory,
+    private val safeSearchSettings: SafeSearchSettings,
 ) : BrowserPolicySource {
     override suspend fun load(nowMs: Long): BrowserPolicyInput {
+        // Lazy prefs can throw before first unlock; the phone default (restricted on) applies.
+        val youtubeRestricted = runCatching { safeSearchSettings.youtubeRestricted }.getOrDefault(true)
         // The pairing pane sits behind the vault gate, so open() normally succeeds; an
         // unreadable store yields an empty initial policy rather than blocking pairing.
         val store = runCatching { storeFactory.open() }.getOrNull()
-            ?: return BrowserPolicyInput(false, false, false, emptyList())
+            ?: return BrowserPolicyInput(false, false, false, youtubeRestricted, emptyList())
         val preferences = store.domainIntelDao().preferences().associateBy { it.categoryId }
         val rules = store.restrictionRuleDao().getActiveRules()
-        return BrowserPolicyProjection.project(preferences, rules, nowMs)
+        return BrowserPolicyProjection.project(preferences, rules, youtubeRestricted, nowMs)
     }
 }
 
@@ -90,6 +97,7 @@ object PolicySnapshotBuilder {
                 gambling = input.gambling,
                 social = input.social,
             ),
+            youtubeRestricted = input.youtubeRestricted,
             personalRestrictions = input.rules
                 .sortedBy { it.ruleId }
                 .map { rule ->
@@ -107,9 +115,10 @@ object PolicySnapshotBuilder {
         )
     }
 
-    /** Content-only digest (category toggles + personal restrictions + allow list, without the
-     *  device/revision/time fields): the publisher compares it against the last published
-     *  content so a write that leaves the browser policy unchanged allocates no revision. */
+    /** Content-only digest (category toggles + youtubeRestricted + personal restrictions +
+     *  allow list, without the device/revision/time fields): the publisher compares it against
+     *  the last published content so a write that leaves the browser policy unchanged
+     *  allocates no revision. */
     fun contentDigestHex(input: BrowserPolicyInput): String = contentDigestHex(
         build(
             accountUid = CONTENT_PLACEHOLDER,
@@ -126,6 +135,7 @@ object PolicySnapshotBuilder {
         val content = JsonValue.Obj(
             linkedMapOf(
                 "categoryToggles" to fields.getValue("categoryToggles"),
+                "youtubeRestricted" to fields.getValue("youtubeRestricted"),
                 "personalRestrictions" to fields.getValue("personalRestrictions"),
                 "allowList" to fields.getValue("allowList"),
             )

@@ -22,6 +22,8 @@ import {
   CATEGORY_FALLBACK_BASE,
   PERSONAL_REDIRECT_BASE,
   PERSONAL_FALLBACK_BASE,
+  SAFESEARCH_REDIRECT_BASE,
+  SAFESEARCH_REDIRECT_LAST,
   ALLOW_BASE,
   RULE_GROUP_IDS,
   isOwnedRuleId,
@@ -29,9 +31,15 @@ import {
   categoryFallbackRuleId,
   personalRedirectRuleId,
   personalFallbackRuleId,
+  safeSearchRuleId,
   allowRuleId,
   groupIdForRuleId,
 } from '../../src/core/filtering/ruleIds.ts';
+import {
+  SAFESEARCH_RULE_TEMPLATES,
+  SAFESEARCH_RULE_COUNT,
+  SAFESEARCH_MAX_RULE_COUNT,
+} from '../../src/core/filtering/safeSearchRules.ts';
 import {
   DNR_BUDGET_LIMITS,
   FAMILY_RULE_QUOTAS,
@@ -106,6 +114,7 @@ test('priority table is the single exact source (plan §4.3)', () => {
     gamblingFallback: 119,
     socialRedirect: 110,
     socialFallback: 109,
+    safeSearchRedirect: 100,
     canary: 2000,
   });
   assert.deepEqual([...CATEGORY_ORDER], ['adult', 'gambling', 'social']);
@@ -125,6 +134,8 @@ test('rule IDs are deterministic across exact slot boundaries', () => {
   assert.equal(CATEGORY_FALLBACK_BASE, 500000);
   assert.equal(PERSONAL_REDIRECT_BASE, 1000000);
   assert.equal(PERSONAL_FALLBACK_BASE, 1001000);
+  assert.equal(SAFESEARCH_REDIRECT_BASE, 1090000);
+  assert.equal(SAFESEARCH_REDIRECT_LAST, 1090999);
   assert.equal(ALLOW_BASE, 1100000);
 
   assert.equal(categoryRedirectRuleId('adult', 0), 100000);
@@ -139,6 +150,8 @@ test('rule IDs are deterministic across exact slot boundaries', () => {
   assert.equal(personalRedirectRuleId(499), 1000499);
   assert.equal(personalFallbackRuleId(0), 1001000);
   assert.equal(personalFallbackRuleId(499), 1001499);
+  assert.equal(safeSearchRuleId(0), 1090000);
+  assert.equal(safeSearchRuleId(999), 1090999);
   assert.equal(allowRuleId(0), 1100000);
   assert.equal(allowRuleId(999), 1100999);
   assert.equal(CANARY_RULE_ID, 1200000);
@@ -153,6 +166,8 @@ test('rule IDs are deterministic across exact slot boundaries', () => {
     () => personalRedirectRuleId(500),
     () => personalRedirectRuleId(-1),
     () => personalFallbackRuleId(500),
+    () => safeSearchRuleId(1000),
+    () => safeSearchRuleId(-1),
     () => allowRuleId(1000),
   ];
   for (const fn of exhausted) assert.throws(fn, isDnrError('rule_id_exhausted'));
@@ -171,6 +186,9 @@ test('owned ID ranges and group mapping', () => {
   assert.equal(isOwnedRuleId(1000000), true);
   assert.equal(isOwnedRuleId(1001499), true);
   assert.equal(isOwnedRuleId(1001500), false);
+  assert.equal(isOwnedRuleId(1090000), true);
+  assert.equal(isOwnedRuleId(1090999), true);
+  assert.equal(isOwnedRuleId(1091000), false);
   assert.equal(isOwnedRuleId(1100999), true);
   assert.equal(isOwnedRuleId(1101000), false);
   assert.equal(isOwnedRuleId(1200000), true);
@@ -185,6 +203,9 @@ test('owned ID ranges and group mapping', () => {
   assert.equal(groupIdForRuleId(700000), 'category:social');
   assert.equal(groupIdForRuleId(1000000), 'personal');
   assert.equal(groupIdForRuleId(1001499), 'personal');
+  assert.equal(groupIdForRuleId(1090000), 'safesearch');
+  assert.equal(groupIdForRuleId(1090999), 'safesearch');
+  assert.equal(groupIdForRuleId(1091000), null);
   assert.equal(groupIdForRuleId(1100000), 'allow');
   assert.equal(groupIdForRuleId(1100999), 'allow');
   assert.equal(groupIdForRuleId(1200000), 'canary');
@@ -197,6 +218,7 @@ test('owned ID ranges and group mapping', () => {
     'category:gambling',
     'category:social',
     'personal',
+    'safesearch',
     'allow',
     'canary',
   ]);
@@ -258,6 +280,7 @@ test('budget arithmetic, exact boundaries and runtime quotas', () => {
     chunksPerCategory: { adult: 2, gambling: 1, social: 0 },
     personalCount: 3,
     allowCount: 2,
+    safeSearchRuleCount: 0,
     family: 'chromium',
   });
   assert.equal(base.categoryChunks, 3);
@@ -277,11 +300,26 @@ test('budget arithmetic, exact boundaries and runtime quotas', () => {
   assert.equal(base.withinAllBudgets, true);
   assert.deepEqual(base.failures, []);
 
+  const withSafeSearch = computeRuleBudget({
+    k: 500,
+    chunksPerCategory: { adult: 2, gambling: 1, social: 0 },
+    personalCount: 3,
+    allowCount: 2,
+    safeSearchRuleCount: 4,
+    family: 'chromium',
+  });
+  assert.equal(withSafeSearch.safeSearchRuleCount, 4);
+  assert.equal(withSafeSearch.totalDynamicRules, 18);
+  assert.equal(withSafeSearch.unsafeDynamicRules, 10);
+  assert.equal(withSafeSearch.safeDynamicRules, 8);
+  assert.equal(withSafeSearch.withinAllBudgets, true);
+
   const personalOver = computeRuleBudget({
     k: 500,
     chunksPerCategory: { adult: 0, gambling: 0, social: 0 },
     personalCount: 501,
     allowCount: 0,
+    safeSearchRuleCount: 0,
     family: 'chromium',
   });
   assert.equal(personalOver.withinAllBudgets, false);
@@ -292,6 +330,7 @@ test('budget arithmetic, exact boundaries and runtime quotas', () => {
     chunksPerCategory: { adult: 0, gambling: 0, social: 0 },
     personalCount: 0,
     allowCount: 1001,
+    safeSearchRuleCount: 0,
     family: 'chromium',
   });
   assert.equal(allowOver.withinAllBudgets, false);
@@ -302,6 +341,7 @@ test('budget arithmetic, exact boundaries and runtime quotas', () => {
     chunksPerCategory: { adult: 2250, gambling: 0, social: 0 },
     personalCount: 0,
     allowCount: 0,
+    safeSearchRuleCount: 0,
     family: 'chromium',
   });
   assert.equal(appCap.totalDynamicRules, 4501);
@@ -313,6 +353,7 @@ test('budget arithmetic, exact boundaries and runtime quotas', () => {
     chunksPerCategory: { adult: 2, gambling: 0, social: 0 },
     personalCount: 1,
     allowCount: 0,
+    safeSearchRuleCount: 0,
     family: 'chromium',
     quotas: { maxDynamicRules: 10, maxUnsafeDynamicRules: 2 },
   });
@@ -327,6 +368,7 @@ test('budget arithmetic, exact boundaries and runtime quotas', () => {
     chunksPerCategory: { adult: 2, gambling: 0, social: 0 },
     personalCount: 1,
     allowCount: 0,
+    safeSearchRuleCount: 0,
     family: 'chromium',
     quotas: { maxDynamicRules: 5, maxUnsafeDynamicRules: null },
   });
@@ -340,6 +382,7 @@ test('budget arithmetic, exact boundaries and runtime quotas', () => {
     chunksPerCategory: { adult: 100, gambling: 0, social: 0 },
     personalCount: 0,
     allowCount: 0,
+    safeSearchRuleCount: 0,
     family: 'firefox',
     quotas: { maxDynamicRules: null, maxUnsafeDynamicRules: 1 },
   });
@@ -354,14 +397,15 @@ test('worst-case budget for the real catalogue stays within every limit', () => 
     const report = worstCaseBudget(counts, family);
     assert.deepEqual(report.chunksPerCategory, { adult: 1017, gambling: 264, social: 2 });
     assert.equal(report.categoryChunks, 1283);
-    assert.equal(report.totalDynamicRules, 3569);
-    assert.equal(report.unsafeDynamicRules, 1783);
+    assert.equal(report.safeSearchRuleCount, SAFESEARCH_MAX_RULE_COUNT);
+    assert.equal(report.totalDynamicRules, 3569 + SAFESEARCH_MAX_RULE_COUNT);
+    assert.equal(report.unsafeDynamicRules, 1783 + SAFESEARCH_MAX_RULE_COUNT);
     assert.equal(report.safeDynamicRules, 1786);
-    assert.equal(report.headroomToAppCap, 931);
+    assert.equal(report.headroomToAppCap, 931 - SAFESEARCH_MAX_RULE_COUNT);
     assert.equal(report.withinAllBudgets, true);
     assert.deepEqual(report.failures, []);
   }
-  assert.equal(worstCaseBudget(counts, 'chromium').headroomToRuntimeUnsafe, 5000 - 1783);
+  assert.equal(worstCaseBudget(counts, 'chromium').headroomToRuntimeUnsafe, 5000 - (1783 + SAFESEARCH_MAX_RULE_COUNT));
   assert.equal(worstCaseBudget(counts, 'firefox').headroomToRuntimeUnsafe, null);
 });
 
@@ -394,10 +438,11 @@ test('disabled categories and empty lists compile to only the permanent canary r
     'category:gambling': 0,
     'category:social': 0,
     personal: 0,
+    safesearch: 0,
     allow: 0,
     canary: 1,
   });
-  assert.equal(report.groups.length, 6);
+  assert.equal(report.groups.length, 7);
 });
 
 test('disabled category ignores a non-empty dataset list and is not budgeted', async () => {
@@ -424,7 +469,16 @@ test('enabled category compiles redirect + fallback with sorted deduped domains'
   );
   assert.deepEqual(report.categoryDomainCounts, { adult: 2, gambling: 0, social: 0 });
   assert.deepEqual(report.categoryChunks, { adult: 1, gambling: 0, social: 0 });
-  assert.deepEqual(report.rules.map((rule) => rule.id), [100000, 500000, 1200000]);
+  assert.deepEqual(report.rules.map((rule) => rule.id), [
+    100000,
+    500000,
+    1090000,
+    1090001,
+    1090002,
+    1090003,
+    1090004,
+    1200000,
+  ]);
   assert.deepEqual(report.rules[0], {
     id: 100000,
     priority: 130,
@@ -445,6 +499,7 @@ test('enabled category compiles redirect + fallback with sorted deduped domains'
     'category:gambling': 0,
     'category:social': 0,
     personal: 0,
+    safesearch: 5,
     allow: 0,
     canary: 1,
   });
@@ -464,7 +519,18 @@ test('category lists chunk by K=500 per plan §4.3', async () => {
     basePolicy({ categoryToggles: { adult: true, gambling: false, social: false } }),
     baseDomains({ adult: [...domains].reverse() }),
   );
-  assert.deepEqual(report.rules.map((rule) => rule.id), [100000, 100001, 500000, 500001, 1200000]);
+  assert.deepEqual(report.rules.map((rule) => rule.id), [
+    100000,
+    100001,
+    500000,
+    500001,
+    1090000,
+    1090001,
+    1090002,
+    1090003,
+    1090004,
+    1200000,
+  ]);
   const redirect0 = report.rules.find((rule) => rule.id === 100000);
   const redirect1 = report.rules.find((rule) => rule.id === 100001);
   const fallback1 = report.rules.find((rule) => rule.id === 500001);
@@ -483,7 +549,16 @@ test('category lists chunk by K=500 per plan §4.3', async () => {
     basePolicy({ categoryToggles: { adult: true, gambling: false, social: false } }),
     baseDomains({ adult: domains.slice(0, 500) }),
   );
-  assert.deepEqual(exact.rules.map((rule) => rule.id), [100000, 500000, 1200000]);
+  assert.deepEqual(exact.rules.map((rule) => rule.id), [
+    100000,
+    500000,
+    1090000,
+    1090001,
+    1090002,
+    1090003,
+    1090004,
+    1200000,
+  ]);
 });
 
 test('compile output is deterministic under input permutation', async () => {
@@ -964,9 +1039,12 @@ test('compiler digest matches the Step 0 compiler for the same rules', async () 
     500,
     CHROMIUM_TYPES,
   );
-  assert.equal(report.digestHex, step0.digest);
-  assert.equal(report.digestHex, canonicalDigest(report.rules));
-  assert.equal(canonicalRulesText(report.rules), canonicalRulesText(step0.rules));
+  const withoutSafeSearch = report.rules.filter(
+    (rule) => groupIdForRuleId(rule.id) !== 'safesearch',
+  );
+  assert.equal(withoutSafeSearch.length, step0.rules.length);
+  assert.equal(canonicalDigest(withoutSafeSearch), step0.digest);
+  assert.equal(canonicalRulesText(withoutSafeSearch), canonicalRulesText(step0.rules));
 });
 
 test('snapshots round-trip through compile, JSON and parse', async () => {
@@ -1095,9 +1173,9 @@ test('computeSnapshotDelta emits only changed groups and exact add/remove rule I
   const snapA = await snapshotOf(base, baseDomains({ adult: ['a.example.com'] }));
 
   assert.deepEqual(computeSnapshotDelta(null, snapA), {
-    changedGroups: ['category:adult', 'allow', 'canary'],
+    changedGroups: ['category:adult', 'safesearch', 'allow', 'canary'],
     removeRuleIds: [],
-    addRuleIds: [100000, 500000, 1100000, 1200000],
+    addRuleIds: [100000, 500000, 1090000, 1090001, 1090002, 1090003, 1090004, 1100000, 1200000],
   });
   assert.deepEqual(computeSnapshotDelta(snapA, snapA), {
     changedGroups: [],
@@ -1153,5 +1231,302 @@ test('computeSnapshotDelta emits only changed groups and exact add/remove rule I
   );
   const deltaToEmpty = computeSnapshotDelta(snapA, empty);
   assert.ok(!deltaToEmpty.changedGroups.includes('canary'));
-  assert.deepEqual(deltaToEmpty.changedGroups, ['category:adult', 'allow']);
+  assert.deepEqual(deltaToEmpty.changedGroups, ['category:adult', 'safesearch', 'allow']);
+});
+
+test('SafeSearch rules compile only while the adult toggle is on', async () => {
+  const off = await compile(
+    basePolicy({ categoryToggles: { adult: false, gambling: true, social: false } }),
+    baseDomains({ adult: ['a.example.com'] }),
+  );
+  assert.equal(off.budget.safeSearchRuleCount, 0);
+  assert.equal(off.groupCounts.safesearch, 0);
+  assert.ok(!off.rules.some((rule) => groupIdForRuleId(rule.id) === 'safesearch'));
+
+  const on = await compile(
+    basePolicy({ categoryToggles: { adult: true, gambling: false, social: false } }),
+    baseDomains({ adult: ['a.example.com'] }),
+  );
+  assert.equal(on.budget.safeSearchRuleCount, SAFESEARCH_MAX_RULE_COUNT);
+  assert.equal(on.groupCounts.safesearch, SAFESEARCH_MAX_RULE_COUNT);
+  assert.equal(SAFESEARCH_RULE_COUNT, 4);
+  assert.equal(SAFESEARCH_MAX_RULE_COUNT, 5);
+  const safeRules = on.rules.filter((rule) => groupIdForRuleId(rule.id) === 'safesearch');
+  assert.deepEqual(safeRules, [
+    {
+      id: 1090000,
+      priority: 100,
+      action: {
+        type: 'redirect',
+        redirect: { transform: { queryTransform: { addOrReplaceParams: [{ key: 'safe', value: 'active' }] } } },
+      },
+      condition: {
+        requestDomains: ['www.google.co.ke', 'www.google.com'],
+        resourceTypes: ['main_frame'],
+        urlFilter: '/search',
+      },
+    },
+    {
+      id: 1090001,
+      priority: 100,
+      action: {
+        type: 'redirect',
+        redirect: { transform: { queryTransform: { addOrReplaceParams: [{ key: 'adlt', value: 'strict' }] } } },
+      },
+      condition: {
+        requestDomains: ['www.bing.com'],
+        resourceTypes: ['main_frame'],
+        urlFilter: '/search',
+      },
+    },
+    {
+      id: 1090002,
+      priority: 100,
+      action: {
+        type: 'redirect',
+        redirect: { transform: { queryTransform: { addOrReplaceParams: [{ key: 'kp', value: '1' }] } } },
+      },
+      condition: { requestDomains: ['duckduckgo.com'], resourceTypes: ['main_frame'] },
+    },
+    {
+      id: 1090003,
+      priority: 100,
+      action: { type: 'redirect', redirect: { transform: { host: 'familysearch.yandex.ru' } } },
+      condition: {
+        requestDomains: ['www.yandex.com', 'www.yandex.ru', 'yandex.com', 'yandex.ru'],
+        resourceTypes: ['main_frame'],
+      },
+    },
+    {
+      id: 1090004,
+      priority: 100,
+      action: {
+        type: 'modifyHeaders',
+        requestHeaders: [{ header: 'YouTube-Restrict', operation: 'set', value: 'Strict' }],
+      },
+      condition: {
+        requestDomains: [
+          'm.youtube.com',
+          'www.youtube-nocookie.com',
+          'www.youtube.com',
+          'youtube.googleapis.com',
+          'youtubei.googleapis.com',
+        ],
+        resourceTypes: [...CHROMIUM_RESOURCE_TYPES].sort(),
+      },
+    },
+  ]);
+  for (const rule of safeRules) {
+    assert.ok(rule.priority < PRIORITIES.adultFallback);
+    assert.ok(rule.priority < PRIORITIES.allow);
+  }
+  const group = on.groups.find((entry) => entry.groupId === 'safesearch');
+  assert.equal(group.kind, 'safesearch');
+  assert.equal(group.category, null);
+  assert.equal(group.ruleCount, 5);
+  assert.equal(group.digestHex, await canonicalRuleDigestHex(group.rules));
+  assert.deepEqual(SAFESEARCH_RULE_TEMPLATES.map((template) => template.provider), [
+    'google_search',
+    'bing_search',
+    'duckduckgo',
+    'yandex_search',
+  ]);
+});
+
+test('YouTube Restricted Mode header rule follows youtubeRestricted (absent means on)', async () => {
+  const explicitOff = await compile(
+    basePolicy({ categoryToggles: { adult: true, gambling: false, social: false }, youtubeRestricted: false }),
+    baseDomains({ adult: ['a.example.com'] }),
+  );
+  assert.equal(explicitOff.budget.safeSearchRuleCount, SAFESEARCH_RULE_COUNT);
+  assert.equal(explicitOff.groupCounts.safesearch, SAFESEARCH_RULE_COUNT);
+  assert.ok(!explicitOff.rules.some((rule) => rule.id === 1090004));
+
+  const explicitOn = await compile(
+    basePolicy({ categoryToggles: { adult: true, gambling: false, social: false }, youtubeRestricted: true }),
+    baseDomains({ adult: ['a.example.com'] }),
+  );
+  assert.equal(explicitOn.budget.safeSearchRuleCount, SAFESEARCH_MAX_RULE_COUNT);
+  assert.equal(explicitOn.groupCounts.safesearch, SAFESEARCH_MAX_RULE_COUNT);
+
+  const adultOff = await compile(
+    basePolicy({ categoryToggles: { adult: false, gambling: true, social: false }, youtubeRestricted: true }),
+    baseDomains({ adult: ['a.example.com'], gambling: ['g.example.com'] }),
+  );
+  assert.equal(adultOff.groupCounts.safesearch, 0);
+});
+
+test('redirect transform rules canonicalize and normalize browser readback', () => {
+  const chromeShape = {
+    id: 1090000,
+    priority: 100,
+    action: {
+      type: 'redirect',
+      redirect: {
+        transform: { queryTransform: { addOrReplaceParams: [{ key: 'safe', value: 'active' }] } },
+      },
+    },
+    condition: { requestDomains: ['www.google.com'], resourceTypes: ['main_frame'], urlFilter: '/search' },
+  };
+  const normalized = normalizeReturnedDnrRule(chromeShape);
+  assert.deepEqual(normalized, chromeShape);
+
+  const firefoxHost = {
+    id: 1090003,
+    priority: 100,
+    action: {
+      type: 'redirect',
+      redirect: { extensionPath: null, url: null, transform: { host: 'familysearch.yandex.ru' } },
+    },
+    condition: {
+      requestDomains: ['yandex.com'],
+      resourceTypes: ['main_frame'],
+      urlFilter: null,
+      requestMethods: null,
+    },
+  };
+  assert.deepEqual(normalizeReturnedDnrRule(firefoxHost), {
+    id: 1090003,
+    priority: 100,
+    action: { type: 'redirect', redirect: { transform: { host: 'familysearch.yandex.ru' } } },
+    condition: { requestDomains: ['yandex.com'], resourceTypes: ['main_frame'] },
+  });
+
+  const replaceOnlyFalse = canonicalizeDnrRule({
+    ...chromeShape,
+    action: {
+      type: 'redirect',
+      redirect: {
+        transform: {
+          queryTransform: { addOrReplaceParams: [{ key: 'safe', value: 'active', replaceOnly: false }] },
+        },
+      },
+    },
+  });
+  assert.deepEqual(replaceOnlyFalse, chromeShape);
+
+  const badTransforms = [
+    {},
+    { host: 'familysearch.yandex.ru', queryTransform: { addOrReplaceParams: [{ key: 'a', value: 'b' }] } },
+    { host: '' },
+    { host: 'bad host' },
+    { host: 'a/b' },
+    { queryTransform: {} },
+    { queryTransform: { addOrReplaceParams: [] } },
+    { queryTransform: { removeParams: ['safe'], addOrReplaceParams: [{ key: 'a', value: 'b' }] } },
+    { queryTransform: { addOrReplaceParams: [{ key: '', value: 'b' }] } },
+    { queryTransform: { addOrReplaceParams: [{ key: 'a', value: '' }] } },
+    { queryTransform: { addOrReplaceParams: [{ key: 'a', value: 'b', replaceOnly: true }] } },
+    'host.example.com',
+  ];
+  for (const transform of badTransforms) {
+    const rule = {
+      ...chromeShape,
+      action: { type: 'redirect', redirect: { transform } },
+    };
+    assert.throws(() => canonicalizeDnrRule(rule), isDnrError('rule_invalid'));
+    assert.throws(() => normalizeReturnedDnrRule(rule), isDnrError('rule_invalid'));
+  }
+  assert.throws(
+    () =>
+      canonicalizeDnrRule({
+        ...chromeShape,
+        action: {
+          type: 'redirect',
+          redirect: {
+            extensionPath: '/blocked.html?category=adult',
+            transform: { host: 'familysearch.yandex.ru' },
+          },
+        },
+      }),
+    isDnrError('rule_invalid'),
+  );
+});
+
+test('modifyHeaders rules canonicalize and normalize browser readback', () => {
+  const headerRule = {
+    id: 1090004,
+    priority: 100,
+    action: {
+      type: 'modifyHeaders',
+      requestHeaders: [{ header: 'YouTube-Restrict', operation: 'set', value: 'Strict' }],
+    },
+    condition: {
+      requestDomains: [
+        'm.youtube.com',
+        'www.youtube-nocookie.com',
+        'www.youtube.com',
+        'youtube.googleapis.com',
+        'youtubei.googleapis.com',
+      ],
+      resourceTypes: ['main_frame', 'xmlhttprequest'],
+    },
+  };
+  assert.deepEqual(canonicalizeDnrRule(headerRule), headerRule);
+  const reordered = canonicalizeDnrRule({
+    ...headerRule,
+    action: {
+      type: 'modifyHeaders',
+      requestHeaders: [{ value: 'Strict', operation: 'set', header: 'YouTube-Restrict' }],
+    },
+    condition: {
+      resourceTypes: ['xmlhttprequest', 'main_frame'],
+      requestDomains: [...headerRule.condition.requestDomains].reverse(),
+    },
+  });
+  assert.deepEqual(reordered, headerRule);
+  assert.equal(canonicalRulesText([reordered]), canonicalRulesText([headerRule]));
+
+  const firefoxShape = {
+    id: 1090004,
+    priority: 100,
+    action: {
+      type: 'modifyHeaders',
+      requestHeaders: [{ header: 'YouTube-Restrict', operation: 'set', value: 'Strict' }],
+      responseHeaders: null,
+      redirect: null,
+    },
+    condition: {
+      requestDomains: [...headerRule.condition.requestDomains],
+      resourceTypes: ['main_frame', 'xmlhttprequest'],
+      urlFilter: null,
+    },
+  };
+  assert.deepEqual(normalizeReturnedDnrRule(firefoxShape), headerRule);
+
+  const badActions = [
+    { type: 'modifyHeaders' },
+    { type: 'modifyHeaders', requestHeaders: [] },
+    { type: 'modifyHeaders', requestHeaders: [{ header: '', operation: 'set', value: 'x' }] },
+    { type: 'modifyHeaders', requestHeaders: [{ header: 'X', operation: 'set' }] },
+    { type: 'modifyHeaders', requestHeaders: [{ header: 'X', operation: 'append', value: '' }] },
+    { type: 'modifyHeaders', requestHeaders: [{ header: 'X', operation: 'remove', value: 'v' }] },
+    { type: 'modifyHeaders', requestHeaders: [{ header: 'X', operation: 'delete' }] },
+    {
+      type: 'modifyHeaders',
+      requestHeaders: [{ header: 'X', operation: 'set', value: 'v' }],
+      redirect: { extensionPath: '/x' },
+    },
+  ];
+  for (const action of badActions) {
+    assert.throws(() => canonicalizeDnrRule({ ...headerRule, action }), isDnrError('rule_invalid'));
+  }
+  assert.deepEqual(
+    canonicalizeDnrRule({
+      ...headerRule,
+      action: { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Test', operation: 'remove' }] },
+    }).action,
+    { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Test', operation: 'remove' }] },
+  );
+  assert.throws(
+    () =>
+      normalizeReturnedDnrRule({
+        ...firefoxShape,
+        action: {
+          ...firefoxShape.action,
+          responseHeaders: [{ header: 'X', operation: 'set', value: 'v' }],
+        },
+      }),
+    isDnrError('rule_invalid'),
+  );
 });

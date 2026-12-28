@@ -146,7 +146,7 @@ function pairedDeviceDoc(record, overrides = {}) {
     lastActivationId: null,
     hostAccess: 'unknown',
     enforcement: 'unknown',
-    privateWindowCoverage: 'unsupported',
+    privateWindowCoverage: 'unknown',
     createdAtServerMs: NOW - 60_000,
     lastSeenAtServerMs: null,
     lastAckAtServerMs: null,
@@ -168,7 +168,7 @@ const SYNC_BODY = {
   browserVersion: '150.0.0.0',
   extensionVersion: '0.1.0',
   hostAccess: 'all_sites',
-  privateWindowCoverage: 'unsupported',
+  privateWindowCoverage: 'covered',
   enforcement: 'active',
 };
 

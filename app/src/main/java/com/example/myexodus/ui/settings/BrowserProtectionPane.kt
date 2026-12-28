@@ -3,6 +3,7 @@ package com.example.myexodus.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -526,7 +527,7 @@ private fun DevicesSection(
             actionLabel = stringResource(R.string.browser_devices_open_account),
             onAction = onOpenAccount,
         )
-        state.loadFailed != null -> InfoCard(
+        state.loadFailed != null && state.devices.isEmpty() -> InfoCard(
             title = stringResource(R.string.browser_devices_load_failed_title),
             body = stringResource(browserErrorRes(state.loadFailed)),
             actionLabel = stringResource(R.string.browser_try_again),
@@ -534,7 +535,7 @@ private fun DevicesSection(
         )
         state.loading && state.devices.isEmpty() -> ProgressCard(
             title = stringResource(R.string.browser_devices_loading),
-            body = stringResource(R.string.browser_devices_title),
+            body = stringResource(R.string.browser_devices_loading_body),
         )
         state.devices.isEmpty() -> InfoCard(
             title = stringResource(R.string.browser_devices_empty_title),
@@ -542,14 +543,24 @@ private fun DevicesSection(
             actionLabel = null,
             onAction = null,
         )
-        else -> state.devices.forEach { device ->
-            DeviceCard(
-                device = device,
-                busy = state.busyDeviceId == device.deviceId,
-                actionsEnabled = state.busyDeviceId == null,
-                onRevoke = { onRevoke(device) },
-                onDecideUnpair = { approve -> onDecideUnpair(device, approve) },
-            )
+        else -> {
+            if (state.loadFailed != null) {
+                InfoCard(
+                    title = stringResource(R.string.browser_devices_load_failed_title),
+                    body = stringResource(browserErrorRes(state.loadFailed)),
+                    actionLabel = stringResource(R.string.browser_try_again),
+                    onAction = onRefresh,
+                )
+            }
+            state.devices.forEach { device ->
+                DeviceCard(
+                    device = device,
+                    busy = state.busyDeviceId == device.deviceId,
+                    actionsEnabled = state.busyDeviceId == null,
+                    onRevoke = { onRevoke(device) },
+                    onDecideUnpair = { approve -> onDecideUnpair(device, approve) },
+                )
+            }
         }
     }
 }
@@ -594,6 +605,8 @@ private fun DeviceCard(
     onRevoke: () -> Unit,
     onDecideUnpair: (Boolean) -> Unit,
 ) {
+    var expanded by remember(device.deviceId) { mutableStateOf(false) }
+    val paired = device.deviceStatus == "paired"
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.medium,
@@ -612,69 +625,33 @@ private fun DeviceCard(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                val revoked = device.deviceStatus == "revoked"
                 StatusPill(
                     text = stringResource(
-                        if (revoked) R.string.browser_device_status_revoked
-                        else R.string.browser_device_status_paired
+                        if (paired) R.string.browser_device_status_paired
+                        else R.string.browser_device_status_revoked
                     ),
-                    tone = if (revoked) PillTone.NEGATIVE else PillTone.POSITIVE,
+                    tone = if (paired) PillTone.POSITIVE else PillTone.NEGATIVE,
+                )
+            }
+            val family = stringResource(BrowserDeviceNotifications.familyLabelRes(device.browserFamily))
+            val seen = if (device.lastSeenAtServerMs == null) {
+                stringResource(R.string.browser_device_never_seen)
+            } else {
+                stringResource(
+                    R.string.browser_device_last_seen,
+                    relativeTimeText(System.currentTimeMillis(), device.lastSeenAtServerMs),
                 )
             }
             Text(
-                stringResource(BrowserDeviceNotifications.familyLabelRes(device.browserFamily)),
-                style = MaterialTheme.typography.bodyMedium,
+                stringResource(R.string.browser_device_meta_line, family, seen),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                if (device.lastSeenAtServerMs == null) {
-                    stringResource(R.string.browser_device_never_seen)
-                } else {
-                    stringResource(
-                        R.string.browser_device_last_seen,
-                        relativeTimeText(System.currentTimeMillis(), device.lastSeenAtServerMs),
-                    )
-                },
+                stringResource(deviceSummaryRes(device)),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                stringResource(
-                    R.string.browser_device_policy_line,
-                    device.activePolicyRevision ?: stringResource(R.string.browser_device_none),
-                    device.acknowledgedPolicyRevision ?: stringResource(R.string.browser_device_not_yet),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                stringResource(
-                    R.string.browser_device_dataset_line,
-                    device.activeDatasetVersion ?: stringResource(R.string.browser_device_none),
-                    device.acknowledgedDatasetVersion ?: stringResource(R.string.browser_device_not_yet),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                stringResource(
-                    R.string.browser_device_access_line,
-                    stringResource(hostAccessRes(device.hostAccess)),
-                    stringResource(enforcementRes(device.enforcement)),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                stringResource(
-                    R.string.browser_device_presence_line,
-                    stringResource(presenceRes(device.presence)),
-                    stringResource(freshnessRes(device.policyFreshness)),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (device.pendingUnpairRequestId != null && device.deviceStatus == "paired") {
+            if (device.pendingUnpairRequestId != null && paired) {
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 6.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -702,8 +679,20 @@ private fun DeviceCard(
                     }
                 }
             }
-            if (device.deviceStatus == "paired") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        stringResource(
+                            if (expanded) R.string.browser_device_details_hide
+                            else R.string.browser_device_details_show
+                        )
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (paired) {
                     TextButton(
                         onClick = onRevoke,
                         enabled = actionsEnabled,
@@ -712,13 +701,67 @@ private fun DeviceCard(
                         ),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text(stringResource(R.string.browser_device_revoke)) }
-                    if (busy) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
                 }
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+            }
+            if (expanded) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                DeviceDetailLine(
+                    stringResource(
+                        R.string.browser_device_policy_line,
+                        device.activePolicyRevision ?: stringResource(R.string.browser_device_none),
+                        device.acknowledgedPolicyRevision ?: stringResource(R.string.browser_device_not_yet),
+                    )
+                )
+                DeviceDetailLine(
+                    stringResource(
+                        R.string.browser_device_dataset_line,
+                        device.activeDatasetVersion ?: stringResource(R.string.browser_device_none),
+                        device.acknowledgedDatasetVersion ?: stringResource(R.string.browser_device_not_yet),
+                    )
+                )
+                DeviceDetailLine(
+                    stringResource(
+                        R.string.browser_device_access_line,
+                        stringResource(hostAccessRes(device.hostAccess)),
+                        stringResource(enforcementRes(device.enforcement)),
+                    )
+                )
+                DeviceDetailLine(
+                    stringResource(
+                        R.string.browser_device_presence_line,
+                        stringResource(presenceRes(device.presence)),
+                        stringResource(freshnessRes(device.policyFreshness)),
+                    )
+                )
             }
         }
     }
+}
+
+@Composable
+private fun DeviceDetailLine(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+private fun deviceSummaryRes(device: BrowserDeviceItem): Int = when {
+    device.deviceStatus == "revoked" -> R.string.browser_device_summary_revoked
+    device.lastSeenAtServerMs == null -> R.string.browser_device_summary_not_connected
+    device.enforcement == "active" -> R.string.browser_device_summary_active
+    device.enforcement == "partial" -> R.string.browser_device_summary_partial
+    device.hostAccess == "missing" -> R.string.browser_device_summary_site_access_missing
+    device.hostAccess == "restricted" -> R.string.browser_device_summary_site_access_restricted
+    device.enforcement == "unavailable" -> R.string.browser_device_summary_unavailable
+    else -> R.string.browser_device_summary_pending
 }
 
 internal fun browserErrorRes(code: String): Int = when (code) {

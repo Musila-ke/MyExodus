@@ -136,10 +136,14 @@ errors show an inline error line; nothing is uploaded or stored.
    fixed UUID `requestId`) — held in memory with the transcript and SAS. `pairing_prepared`.
 
 **Confirm card (`ConfirmSas`)** — browser label + family line, fingerprint, the eight-digit
-code (chunked 4+4, headline, monospace), the comparison instruction, a warning, and a
-"both screens show the same code" checkbox that is required to enable Approve; Cancel is
-always available. The QR must be scanned from the target browser screen; approving from a
-screenshot or message is forbidden by the copy and the flow (no paste/photo import exists).
+code (chunked 4+4, headline, monospace), the instruction ("You don't type this code
+anywhere. After you approve, the browser screen shows this same eight-digit code. Confirm it
+there only if every digit matches."), a warning, and the "I started pairing on the computer
+in front of me" checkbox that is required to enable Approve; Cancel is always available.
+Copy clarified 2026-12-28 (#188): the code is compared on the browser screen after approval,
+never typed into the phone. The QR must be scanned from the target browser screen; approving
+from a screenshot or message is forbidden by the copy and the flow (no paste/photo import
+exists).
 
 **`approve(prepared)`** — sign-in and UID equality first (`ACCOUNT_CHANGED`), then
 `POST /api/v1/android/browser-pairing-sessions/{sessionId}/approve`; success →
@@ -181,13 +185,20 @@ mismatch the user cancels; nothing is pinned.
   `unpair_decided` (detail = decision) / `unpair_decision_failed` (`code:<code>`).
 - `NOT_SIGNED_IN` returns before any API call and writes no diagnostic row.
 
-**Device card (`DeviceCard`)** — browser label + status pill (`paired` / `revoked`), family,
-last seen (relative time or "never"), policy line (active / acknowledged revision),
-dataset line (active / acknowledged version), access line (host access + enforcement),
-presence + freshness line; when a pending unpair exists on a paired device, an unpair
-request row with Approve / Deny; paired devices show Revoke with a confirmation dialog
-(error-colored confirm). Actions run one at a time (`busyDeviceId`), success shows a notice
-and refreshes the list.
+**Device card (`DeviceCard`)** — compact summary card (owner-reported 2026-12-28, #189):
+browser label + status pill (`paired` / `revoked`), a meta line (`family · last seen`, or
+"never connected"), and one plain-language summary line from `deviceSummaryRes` — revoked /
+open this browser to finish setup / protection is active / partly active / site access off /
+site access limited / protection not running yet / waiting for the browser to report its
+status. A Show details / Hide details toggle (`expanded`, remembered per device ID) reveals
+the detail lines: policy line (active / acknowledged revision), dataset line (active /
+acknowledged version), access line (host access + enforcement), presence + freshness line.
+When a pending unpair exists on a paired device, an unpair request row with Approve / Deny;
+only paired devices show Revoke with a confirmation dialog (error-colored confirm). The
+devices pane shows a dedicated loading card (`browser_devices_loading_body`) while the first
+load runs, and the "Couldn't check your browsers" card only when there are no devices to show
+(or above the list when a refresh failed). Actions run one at a time (`busyDeviceId`),
+success shows a notice and refreshes the list.
 
 **Key-epoch recovery** — `NeedsReauth` renders the reauth card; its action routes to the
 Account pane (`AccountOperation.REAUTHENTICATE`). After reauthentication the next scan
@@ -199,7 +210,10 @@ key is never exported or restored.
 ## 7. API client contract (plan §4.11)
 
 `BrowserApiClient` (base URL default `https://myexodus-53804.web.app`, 10 s timeouts,
-`HttpURLConnection`) sends exact JCS UTF-8 bodies with `Accept: application/json`,
+`HttpURLConnection`) runs every blocking connection in `withContext(Dispatchers.IO)` (fix
+#188: a blocking `HttpURLConnection` call on the caller's main thread froze the UI on
+"Confirming…"; regression test `networkConnectionRunsOffTheCallingThread`) and sends exact
+JCS UTF-8 bodies with `Accept: application/json`,
 `X-MX-Request-ID` (UUID) and `Authorization: Bearer <Firebase ID token>`; poll adds
 `X-MX-Pairing-Capability` and sends no auth/content-type; `Content-Type: application/json`
 only when a body exists; redirects and caches disabled; the connection is disconnected in a

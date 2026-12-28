@@ -31,8 +31,17 @@ import {
   groupIdForRuleId,
   personalFallbackRuleId,
   personalRedirectRuleId,
+  safeSearchRuleId,
   type RuleGroupId,
 } from './ruleIds.ts';
+import {
+  SAFESEARCH_RULE_COUNT,
+  SAFESEARCH_RULE_TEMPLATES,
+  SAFESEARCH_YOUTUBE_HEADER,
+  SAFESEARCH_YOUTUBE_HEADER_VALUE,
+  SAFESEARCH_YOUTUBE_HOSTS,
+  SAFESEARCH_YOUTUBE_RULE_COUNT,
+} from './safeSearchRules.ts';
 import { computeRuleBudget, type RuleBudgetReport, type RuntimeRuleQuotas } from './ruleBudget.ts';
 import {
   canonicalRuleDigestHex,
@@ -53,7 +62,7 @@ export interface CompileDnrInput {
 
 export interface CompiledGroup {
   groupId: RuleGroupId;
-  kind: 'category' | 'personal' | 'allow' | 'canary';
+  kind: 'category' | 'personal' | 'safesearch' | 'allow' | 'canary';
   category: CategoryId | null;
   rules: DnrRule[];
   ruleCount: number;
@@ -126,6 +135,40 @@ function validateCanaryRule(rule: DnrRule): void {
   if (rule.condition.urlFilter !== CANARY_URL_FILTER) throw new DnrCompileError('rule_invalid');
 }
 
+function validateSafeSearchRule(rule: DnrRule): void {
+  if (rule.priority !== PRIORITIES.safeSearchRedirect) throw new DnrCompileError('rule_invalid');
+  if (rule.action.type === 'modifyHeaders') {
+    const headers = rule.action.requestHeaders;
+    if (headers === undefined || headers.length !== 1) throw new DnrCompileError('rule_invalid');
+    const operation = headers[0];
+    if (
+      operation.header !== SAFESEARCH_YOUTUBE_HEADER ||
+      operation.operation !== 'set' ||
+      operation.value !== SAFESEARCH_YOUTUBE_HEADER_VALUE
+    ) {
+      throw new DnrCompileError('rule_invalid');
+    }
+    if (rule.condition.urlFilter !== undefined) throw new DnrCompileError('rule_invalid');
+    const expectedDomains = [...SAFESEARCH_YOUTUBE_HOSTS].sort(compareText);
+    if (
+      rule.condition.requestDomains.length !== expectedDomains.length ||
+      rule.condition.requestDomains.some((domain, index) => domain !== expectedDomains[index])
+    ) {
+      throw new DnrCompileError('rule_invalid');
+    }
+    if (!rule.condition.resourceTypes.includes('main_frame')) throw new DnrCompileError('rule_invalid');
+    return;
+  }
+  const redirect = rule.action.redirect;
+  if (rule.action.type !== 'redirect' || redirect === undefined) throw new DnrCompileError('rule_invalid');
+  if (redirect.transform === undefined || redirect.url !== undefined || redirect.extensionPath !== undefined) {
+    throw new DnrCompileError('rule_invalid');
+  }
+  if (rule.condition.resourceTypes.length !== 1 || rule.condition.resourceTypes[0] !== 'main_frame') {
+    throw new DnrCompileError('rule_invalid');
+  }
+}
+
 function validateRedirectRule(rule: DnrRule, groupId: RuleGroupId, redirectBase: string | null): void {
   if (rule.condition.resourceTypes.length !== 1 || rule.condition.resourceTypes[0] !== 'main_frame') {
     throw new DnrCompileError('rule_invalid');
@@ -169,6 +212,10 @@ function validateCompiledRule(rule: DnrRule, allowedTypes: ReadonlySet<string>, 
     validateCanaryRule(rule);
     return;
   }
+  if (groupId === 'safesearch') {
+    validateSafeSearchRule(rule);
+    return;
+  }
   if (rule.condition.urlFilter !== undefined) throw new DnrCompileError('rule_invalid');
   if (rule.action.type === 'redirect') {
     validateRedirectRule(rule, groupId, redirectBase);
@@ -192,6 +239,7 @@ function validateCompiledRule(rule: DnrRule, allowedTypes: ReadonlySet<string>, 
 
 function groupKind(groupId: RuleGroupId): CompiledGroup['kind'] {
   if (groupId === 'personal') return 'personal';
+  if (groupId === 'safesearch') return 'safesearch';
   if (groupId === 'allow') return 'allow';
   if (groupId === 'canary') return 'canary';
   return 'category';
@@ -273,6 +321,8 @@ export async function compileDnrRules(input: CompileDnrInput): Promise<CompileDn
     !policy.categoryToggles[category] || categoryLists[category].length === 0
       ? 0
       : Math.ceil(categoryLists[category].length / CHUNK_SIZE_K);
+  // Legacy records predate youtubeRestricted (ADR #377); absent means the phone default (on).
+  const youtubeRestricted = policy.categoryToggles.adult && policy.youtubeRestricted !== false;
   const budget = computeRuleBudget({
     k: CHUNK_SIZE_K,
     chunksPerCategory: {
@@ -282,6 +332,8 @@ export async function compileDnrRules(input: CompileDnrInput): Promise<CompileDn
     },
     personalCount: activePersonal.length,
     allowCount: allowDomains.length,
+    safeSearchRuleCount:
+      (policy.categoryToggles.adult ? SAFESEARCH_RULE_COUNT : 0) + (youtubeRestricted ? SAFESEARCH_YOUTUBE_RULE_COUNT : 0),
     family,
     quotas: input.quotas ?? null,
   });
@@ -348,6 +400,39 @@ export async function compileDnrRules(input: CompileDnrInput): Promise<CompileDn
         resourceTypes: [...typesSorted],
       },
     });
+  }
+
+  if (policy.categoryToggles.adult) {
+    for (let index = 0; index < SAFESEARCH_RULE_TEMPLATES.length; index += 1) {
+      const template = SAFESEARCH_RULE_TEMPLATES[index];
+      const condition: DnrRule['condition'] = {
+        requestDomains: [...template.requestDomains],
+        resourceTypes: ['main_frame'],
+      };
+      if (template.urlFilter !== null) condition.urlFilter = template.urlFilter;
+      addRule({
+        id: safeSearchRuleId(index),
+        priority: PRIORITIES.safeSearchRedirect,
+        action: { type: 'redirect', redirect: { transform: template.transform } },
+        condition,
+      });
+    }
+    if (youtubeRestricted) {
+      addRule({
+        id: safeSearchRuleId(SAFESEARCH_RULE_COUNT),
+        priority: PRIORITIES.safeSearchRedirect,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [
+            { header: SAFESEARCH_YOUTUBE_HEADER, operation: 'set', value: SAFESEARCH_YOUTUBE_HEADER_VALUE },
+          ],
+        },
+        condition: {
+          requestDomains: [...SAFESEARCH_YOUTUBE_HOSTS],
+          resourceTypes: [...typesSorted],
+        },
+      });
+    }
   }
 
   addRule({

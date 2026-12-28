@@ -40,8 +40,9 @@ browser-extension/
 
 One priority table (`priorities.ts`) is the only source of rule priorities: allow-list
 `1000` (`allow`); personal redirect `500` / fallback `499`; adult `130`/`129`; gambling
-`120`/`119`; social `110`/`109`; enforcement canary `2000`. No rule is ever generated with
-a priority outside this table (`validateCompiledRule` rejects any drift).
+`120`/`119`; social `110`/`109`; D5 SafeSearch rewrite `100` (`safeSearchRedirect`);
+enforcement canary `2000`. No rule is ever generated with a priority outside this table
+(`validateCompiledRule` rejects any drift).
 
 - **Category chunk** (K = `500`, `ruleIds.ts`): two rules with the same `requestDomains`
   slice of the sorted, deduped category list: a `main_frame` `redirect` to
@@ -65,8 +66,25 @@ a priority outside this table (`validateCompiledRule` rejects any drift).
 - **IDs**: category redirect `100000 + slot*100000 + chunk` (adult 0, gambling 1, social 2),
   category fallback `500000 + slot*100000 + chunk`; personal redirect `1000000 + index`,
   fallback `1001000 + index` (index over active personal rules sorted by domain then
-  ruleId); allow `1100000 + chunk`; canary `1200000`. Duplicate IDs fail compilation
+  ruleId); SafeSearch redirect `1090000 + index` (D5, 1090000–1090999, below the allow-list
+  band); allow `1100000 + chunk`; canary `1200000`. Duplicate IDs fail compilation
   (`rule_id_conflict`); a rule landing outside its group's range fails validation.
+- **SafeSearch (D5, ADR #376, ADR #377)**: 4 `main_frame` `redirect` rules with
+  `action.redirect.transform` (google_search `safe=active` on `/search`, bing_search
+  `adlt=strict` on `/search`, duckduckgo `kp=1`, yandex_search host
+  `familysearch.yandex.ru`) plus 1 YouTube `modifyHeaders` rule (ID `1090004`,
+  `requestHeaders: [{header: "YouTube-Restrict", operation: "set", value: "Strict"}]` on
+  the 5 `youtube_strict` hosts, all family-supported resource types), priority `100`, IDs
+  `1090000`–`1090004`, group `safesearch` (in `RULE_GROUP_IDS` between `personal` and
+  `allow`; `CompiledGroup.kind` `'safesearch'`). The 4 rewrites compile only while
+  `policy.categoryToggles.adult` is on (the phone's SafeSearch gate); the YouTube header
+  rule additionally requires `policy.youtubeRestricted !== false` (absent = on, the phone
+  default). `validateSafeSearchRule` requires priority `100`; for redirects a `transform`
+  redirect without `url`/`extensionPath` and `resourceTypes` exactly `["main_frame"]`; for
+  the `modifyHeaders` rule the single header operation above, no `urlFilter`, the exact 5
+  hosts and `main_frame` present in `resourceTypes`. `ruleModel.ts` supports the
+  `modifyHeaders` action shape (`DnrHeaderOperation`, normalization, readback).
+  Full spec and live evidence: `browser-extension-safesearch-addendum.md`.
 - **Normalization and validation**: every compiled rule passes `canonicalizeDnrRule` (fixed
   key order, sorted arrays, redirect shape for the family), then `validateCompiledRule`
   checks priority, resource types against the family's allowed set, redirect prefix/category
@@ -80,13 +98,17 @@ a priority outside this table (`validateCompiledRule` rejects any drift).
 
 ## 3. Budget (plan §4.3)
 
-`computeRuleBudget` computes `total = 2*C + 2*B + ceil(A/K) + 1`, unsafe (redirects) `C + B`,
-safe `C + B + ceil(A/K) + 1` (C = enabled-category chunk count — a disabled category's
-domains are counted in `categoryDomainCounts` but emit no rules and `categoryChunks` is 0
-for it). Enforced limits, each a closed `RuleBudgetFailureCode`: app total `4500`, personal
+`computeRuleBudget` computes `total = 2*C + 2*B + ceil(A/K) + S + 1`, unsafe (redirects +
+`modifyHeaders`) `C + B + S`, safe `C + B + ceil(A/K) + S + 1` (C = enabled-category chunk
+count — a disabled category's domains are counted in `categoryDomainCounts` but emit no rules
+and `categoryChunks` is 0 for it; S = `safeSearchRuleCount`, 4 rewrite rules + 1 YouTube
+header rule while `categoryToggles.adult` is on, minus the header rule when
+`youtubeRestricted === false`, 0 when adult is off). Enforced limits, each a closed
+`RuleBudgetFailureCode`: app total `4500`, personal
 `500`, allow `1000`, Chromium `30000` total / `5000` unsafe, Firefox `5000` total; optional
 runtime quotas (`maxDynamicRules` / `maxUnsafeDynamicRules`) tighten further.
-`worstCaseBudget` computes the pre-release maxima check (all categories, B = 500, A = 1000).
+`worstCaseBudget` computes the pre-release maxima check (all categories, B = 500, A = 1000,
+S = `SAFESEARCH_MAX_RULE_COUNT` = 5).
 A budget failure is `DnrCompileError('dnr_capacity_exceeded')`; nothing is truncated.
 `FAMILY_RULE_QUOTAS` carries the default per-family quotas; the live runtime quotas come
 from the `DnrApi` (`browserDnrApi` reads the `MAX_NUMBER_OF_DYNAMIC_RULES` /
@@ -317,10 +339,13 @@ Test coverage highlights:
   Step 11 (#167): policy sync, dataset staging/activation (#166), startup recovery, 6-hourly
   full readback, 15-minute cheap check, alarm lifecycle. Until then no extension build ships
   active DNR rules.
-- **D5 SafeSearch rule group is not built.** Owner decision D5 specifies a SafeSearch DNR
-  redirect group "implementation detail to be specified in the addendum"; no addendum exists
-  in `app/plans/` or `app/docs/`, and `PolicySnapshot` schema v1 has no SafeSearch field. No
-  constants were invented; the group is pending the owner's addendum.
+- **D5 SafeSearch rule group** — implemented 2026-12-28 (ADR #376,
+  `browser-extension-safesearch-addendum.md`): the rewrite group is gated by the existing
+  signed `categoryToggles.adult`. ADR #377 (2026-12-29) adds the YouTube Restricted Mode
+  header rule (`modifyHeaders`, ID `1090004`) gated by the additive
+  `youtubeRestricted` policy field (absent = on; phone default). Not mirrored: the phone's
+  `edge_sidebar` DNS provider (documented gap); no Firefox packed-browser leg for the
+  transform / `modifyHeaders` readback shapes (unit-tested).
 - **`no_change` + drift gap (carried to Step 11).** An identical `activate()` returns
   `no_change` without consulting observed DNR, and a zero-delta metadata commit does not
   repair observed drift; Step 11 must decide how a failing `fullReadback()` triggers a

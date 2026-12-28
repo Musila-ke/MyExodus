@@ -38,8 +38,8 @@ export async function readHostAccess(
   return classifyHostAccess({ containsAllUrls, grantedOrigins, requiredOrigins });
 }
 
-// Plan §4.8 / FR-20: detect a user-manually-enabled private-window access (Chromium only);
-// null when the browser exposes no check (Firefox) or the check fails.
+// Plan §4.8 / FR-20 as amended by Revision 2.2: read the user-controlled private-window toggle
+// (Chromium "Allow in Incognito", Firefox "Run in Private Windows"); null when check absent/throws.
 export async function readPrivateWindowAccess(api: BrowserApiLike): Promise<boolean | null> {
   const check = api.extension?.isAllowedIncognitoAccess;
   if (typeof check !== 'function') return null;

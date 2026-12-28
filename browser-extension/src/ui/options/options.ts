@@ -2,6 +2,7 @@ import { getBrowserApi } from '../../core/browser.ts';
 import { MESSAGE_GET_STATUS, MESSAGE_UNPAIR_REQUEST } from '../../core/messages.ts';
 import type { SummaryLabel } from '../../core/status/deriveSummary.ts';
 import type { StatusSnapshot } from '../../core/status/snapshot.ts';
+import { PRIVATE_WINDOW_TEXT, privateWindowGuide } from '../shared/privateWindow.ts';
 
 const api = getBrowserApi();
 
@@ -65,6 +66,9 @@ function summaryDetail(snapshot: StatusSnapshot): string {
   if (dims.datasetFreshness === 'update_available') return 'A newer site list is waiting to be applied.';
   if (dims.datasetFreshness === 'stale' || dims.datasetFreshness === 'invalid') return 'The site list needs attention.';
   if (dims.enforcementSelfTest === 'failed') return 'The protection self-test failed.';
+  if (dims.privateWindowCoverage === 'not_covered') {
+    return 'Private windows are not covered. Allow MyExodus in private windows in your browser settings.';
+  }
   return 'MyExodus cannot confirm protection yet.';
 }
 
@@ -101,10 +105,8 @@ function render(snapshot: StatusSnapshot): void {
     grantButton.textContent = dims.hostAccess === 'all_sites' ? 'Site access is on' : 'Grant site access';
   }
 
-  const privateWindowNote = document.getElementById('private-window-note');
-  if (privateWindowNote) {
-    privateWindowNote.dataset.hidden = snapshot.privateWindowAccessEnabled === true ? 'false' : 'true';
-  }
+  setText('private-windows', PRIVATE_WINDOW_TEXT[dims.privateWindowCoverage]);
+  setText('private-window-guide', privateWindowGuide(snapshot.browserFamily, dims.privateWindowCoverage));
 
   setText(
     'pending-unpair',

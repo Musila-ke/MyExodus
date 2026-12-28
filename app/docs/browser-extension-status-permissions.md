@@ -1,15 +1,17 @@
 # Browser Extension Permission and Status UI (Step 14)
 
-*Status 2026-12-28 — IMPLEMENTED (ADR #373). Plan reference: `app/plans/myexodus-desktop-browser-accountability-implementation-plan.md` §7 Step 14, §4.7, §4.8, §4.8.1, FR-20, FR-21, §8.13; Revision 2.1 §2.6, §2.8, §3; owner decision D8 (canary host), D12 (honest coverage gaps).*
+*Status 2026-12-28 — IMPLEMENTED (ADR #373), as amended by Revision 2.2 (ADR #374: private windows are covered while the user enables the browser's own private-window toggle). Plan reference: `app/plans/myexodus-desktop-browser-accountability-implementation-plan.md` §7 Step 14, §4.7, §4.8, §4.8.1, FR-20, FR-21, §8.13; Revision 2.1 §2.6, §2.8, §3; Revision 2.2 §2.1–§2.8; owner decision D8 (canary host), D12 (honest coverage gaps), D13 (private windows covered via the browser toggle).*
 
 This step adds the optional host-access onboarding page, the site-access checks and permission-change
 listeners, the protection-unavailable status semantics (a failed canary reports enforcement
 `unavailable`, an incomplete health control reports `unknown`), the enforcement canary that runs
 against the D8 canary host and persists `enforcementSelfTest` + its observation time, the six-hour
-self-test freshness bound, the permanent private-window limitation with an incognito telemetry guard,
-and the options-page repair/coverage/pending-unpair/request-unpair UI. The popup already satisfied
-§8.13 from Step 5 and is unchanged. The backend canary endpoints (`functions/canary.js`, Step 3)
-and the DNR canary rule (Step 9) are reused unchanged; no new network route exists.
+self-test freshness bound, the options-page repair/coverage/pending-unpair/request-unpair UI, and —
+as superseded by Revision 2.2 — private-window coverage as the independent closed dimension
+`privateWindowCoverage` (`covered` / `not_covered` / `unknown`), with private windows covered while
+the user enables the browser's own toggle (see §6). The backend canary endpoints
+(`functions/canary.js`, Step 3) and the DNR canary rule (Step 9) are reused unchanged; no new
+network route exists.
 
 ## 1. Files (created / changed in Step 14)
 
@@ -55,6 +57,38 @@ browser-extension/
   tests/unit/telemetry.test.mjs          CHANGED: +1 test (private-window never counted)
 ```
 
+**Revision 2.2 changes (ADR #374):**
+
+```text
+browser-extension/
+  src/core/status/dimensions.ts          CHANGED: PRIVATE_WINDOW_COVERAGE_VALUES =
+                                              ['covered','not_covered','unknown'],
+                                              privateWindowCoverageFromAccess(enabled: boolean|null)
+  src/core/status/deriveSummary.ts       CHANGED: not_covered is a definite failure;
+                                              protected now requires privateWindowCoverage 'covered'
+  src/core/status/snapshot.ts            CHANGED: privateWindowCoverage composed from
+                                              privateWindowAccessEnabled (was the 'unsupported' literal)
+  src/core/status/permissionHealth.ts    CHANGED: readPrivateWindowAccess comment (browser toggle)
+  src/core/sync/coordinator.ts           CHANGED: + optional readPrivateWindowCoverage dep; observed
+                                              closed-set value in the /sync body ('unknown' default)
+  src/core/runtime.ts                    CHANGED: default coordinator readPrivateWindowCoverage
+  src/core/api/client.ts                 CHANGED: SyncRequestBody.privateWindowCoverage:
+                                              PrivateWindowCoverage (was 'unsupported')
+  src/core/telemetry/blockPageHandler.ts CHANGED: removed the private_window counting refusal —
+                                              private windows count like normal when covered
+  src/ui/shared/privateWindow.ts         NEW: PRIVATE_WINDOW_TEXT + privateWindowGuide(family, coverage)
+  src/ui/{popup,options,onboarding}/*    CHANGED: private-windows row/guide, summaryDetail for
+                                              not_covered, coverage-limits wording
+  src/firefox/manifest.json              CHANGED: incognito "not_allowed" → "spanning"
+  scripts/lib/extension-manifest.mjs     CHANGED: chromium default spanning, firefox spanning,
+                                              never "split"
+  step0/lib/cdp.mjs                      CHANGED: send() rejects on a dead socket
+functions/browser-extension/
+  validators.js                          CHANGED: + PRIVATE_WINDOW_COVERAGE closed set
+  routes-device.js                       CHANGED: /sync validates the closed set
+  routes-public.js                       CHANGED: paired device init privateWindowCoverage 'unknown'
+```
+
 ## 2. Optional host-access onboarding (§4.8, FR-21)
 
 - **Install opens the page once.** `api.runtime.onInstalled` with `details.reason === 'install'`
@@ -68,14 +102,17 @@ browser-extension/
   blocked and matching top-level navigations show the local block page; browsing URLs are never
   transmitted; when `hostAccess === 'all_sites'` the button is disabled and reads
   "Site access is on".
-- **Permanent private-window statement** — "Private windows are not supported. MyExodus never asks
-  for access to them. If your browser lets you enable this extension in private windows manually,
-  MyExodus still does not protect or count pages there."
-- **Coverage limits card** (plan §4.8 / line 41, D12) — listed identically in onboarding and the
-  options page: browser profile + pairing; private/incognito windows, guest sessions, other
-  profiles; browser-internal pages and traffic outside the browser; other devices, VPN/proxy,
-  remote desktop; tabs already open before a policy change and same-document page changes;
-  content served entirely from a site's offline cache without a network request.
+- **Private-window coverage card (Revision 2.2)** — a "Current coverage" row showing
+  Covered / Not covered / Unknown and a guide line from `privateWindowGuide(family, coverage)`
+  with the exact steps for the browser family (Chromium: extensions page → Details → "Allow in
+  Incognito"/"Allow in InPrivate"; Firefox: `about:addons` → MyExodus → Permissions → "Run in
+  Private Windows"). MyExodus never asks for this access itself; the page says so.
+- **Coverage limits card** (plan §4.8 / line 41, D12; Rev 2.2 wording) — listed identically in
+  onboarding and the options page: browser profile + pairing; private/incognito windows until
+  your browser allows MyExodus there, guest sessions and other browser profiles; browser-internal
+  pages and traffic outside the browser; other devices, VPN/proxy, remote desktop; tabs already
+  open before a policy change and same-document page changes; content served entirely from a
+  site's offline cache without a network request.
 - **Next steps** — Pair this browser (`pairing.html`, new tab) and Open settings (`options.html`).
 
 ## 3. Site-access checks and permission listeners (§4.8)
@@ -98,8 +135,9 @@ browser-extension/
   `enforcementSelfTest: 'failed'` reports the `enforcement` dimension as `unavailable`;
   `'unknown'` reports it as `unknown`; `'passed'` reports the stored `enforcement` value.
   `protected` remains impossible unless `hostAccess all_sites`, `blockPage redirect_available`,
-  paired, `enforcement active`, `enforcementSelfTest passed`, `datasetFreshness current` and
-  `policyFreshness current` all hold.
+  paired, `enforcement active`, `enforcementSelfTest passed`, `datasetFreshness current`,
+  `policyFreshness current` and (Revision 2.2) `privateWindowCoverage covered` all hold;
+  `privateWindowCoverage not_covered` is a definite failure (`not_protecting`).
 - **Six-hour freshness bound.** Every stored status carries `enforcementSelfTestAtMs`.
   `applyLocalElapsedDowngrades` (local clock, downgrade only) flips a `passed` self-test to
   `unknown` when the observation is older than `ENFORCEMENT_SELF_TEST_MAX_AGE_MS` (6 h) or has no
@@ -132,28 +170,44 @@ browser-extension/
 - **Never sends telemetry** — the canary never touches the telemetry outbox/batcher; it makes only
   the three capability-URL fetches above.
 
-## 6. Private-window limitation and incognito guard (FR-20, §4.8)
+## 6. Private-window coverage (FR-20, §4.8 as replaced by Revision 2.2 / D13)
 
-- **Permanent UI statement** — onboarding and options state private windows are not supported and
-  never requested; the popup shows "Private windows: Not supported". No browser API is called to ask
-  for incognito access and the manifests keep `incognito: "not_allowed"` (no split mode).
-- **Detection without claiming coverage** — `readPrivateWindowAccess` calls
-  `extension.isAllowedIncognitoAccess()` when the browser exposes it (Chromium); the snapshot's
-  `privateWindowAccessEnabled` is `true`/`false`, or `null` when the API is absent (Firefox) or
-  throws. When `true`, options reveals a note that private windows remain outside coverage and
-  nothing from them is counted or reported (the `data-hidden` attribute toggles the note).
-- **No counting in private windows** — `handleBlockPageMessage` returns
-  `{ok: true, counted: false, reason: 'private_window'}` when `sender.tab?.incognito === true`,
-  after the context lookup (so the block page still renders) and before consent/dedupe/outbox, even
-  if the user manually enabled the extension in private windows.
+- **Coverage is an independent closed dimension** — `PRIVATE_WINDOW_COVERAGE_VALUES = ['covered',
+  'not_covered','unknown']`; `privateWindowCoverageFromAccess(enabled: boolean | null)` maps
+  `true → covered`, `false → not_covered`, `null → unknown`. `readPrivateWindowAccess` calls
+  `extension.isAllowedIncognitoAccess()` and returns `null` when the check is absent or throws;
+  `composeStatusSnapshot` maps `privateWindowAccessEnabled` to the coverage value. `not_covered` is
+  a definite failure and `protected` requires `covered` (see §4).
+- **The user enables it via the browser's own toggle — never programmatically.** Chromium keeps
+  the default `spanning` manifest behavior (validator: `undefined` or `"spanning"`); Firefox sets
+  `incognito: "spanning"` (validator requires it). `"split"` is rejected everywhere. Permission set
+  unchanged.
+- **UI shows the state and the enable steps** — popup and options show a Private windows row
+  (Covered / Not covered / Unknown); options and onboarding show the per-family guide from
+  `src/ui/shared/privateWindow.ts` (`privateWindowGuide`); popup/options `summaryDetail` explain
+  `not_covered`. Copy never claims protection while coverage is not `covered`.
+- **Private windows are counted when covered** — the Step 14 `private_window` refusal was removed
+  from `handleBlockPageMessage`; when the extension runs in a private window (only possible once
+  coverage is `covered`), block-page displays count like normal windows (category-only, no URLs).
+  The unused-refusal reason set is now `'duplicate' | 'rate_limited'`.
+- **Sync transport** — the coordinator reads coverage via the optional `readPrivateWindowCoverage`
+  dep (missing/throwing/non-closed → `'unknown'`) and sends `privateWindowCoverage` in the `/sync`
+  body; the backend validates it against the closed set and stores `'unknown'` on a newly paired
+  device record.
+- **Chrome landing limitation (recorded, not a defect)** — with Chrome 150 spanning a DNR redirect
+  of an incognito main frame fires (the matched domain never loads) but Chrome renders no
+  extension-package page there (`chrome-error://chromewebdata/`); Firefox renders the block page in
+  the private window. The block-page message handler's incognito counting path is unit-tested;
+  packed evidence: `browser-extension-release-validation.md` §3.
 
 ## 7. Options / device page additions (§8.13)
 
 - **Site access card** — current access, explanation, `HOST_ACCESS_REPAIR` hint, **Grant site
   access** (disabled when on), **Setup guide** link to `onboarding.html`.
-- **Privacy scope** — private-window bullet rewritten to "never asks for access to them, does not
-  see or block pages there, and never counts pages displayed there", plus the conditional
-  `privateWindowAccessEnabled` note.
+- **Privacy scope (Rev 2.2 wording)** — private-window bullet: "Private windows are covered only
+  while your browser allows MyExodus in private windows. Block-page counts there are category-only,
+  exactly like normal windows." The private-window row shows Covered / Not covered / Unknown and
+  the guide line (`private-window-guide`).
 - **Coverage limits card** — the six plan line 41 limits (same list as onboarding).
 - **Device card** — `Pending unpair` shows "None" or `Requested <local time>` from
   `snapshot.pendingUnpair` (`META_KEYS.unpairRequest`); **Request unpair** is enabled only when
@@ -165,28 +219,37 @@ browser-extension/
 
 ## 8. Verification (2026-12-28)
 
-- `npm test` 291/291 (17 new: 7 canary, 3 status, 6 runtime, 1 telemetry) — includes the full
-  28,800-combination summary sweep, canary classification per family, health/probe/health order and
-  fetch flags, 6 h expiry boundary (exactly 6 h stays `passed`, +1 ms → `unknown`), coalescing,
-  every canary trigger, onboarding open only on `reason: 'install'`, pending-unpair +
-  private-window snapshot fields, and the incognito `private_window` refusal.
+- `npm test` 304/304 — includes the full 86,400-combination summary sweep (private-window coverage
+  added as a swept dimension; every `not_covered` combination → `not_protecting`, `unknown` never
+  protects), `privateWindowCoverageFromAccess` + `readPrivateWindowAccess` mapping, canary
+  classification per family, health/probe/health order and fetch flags, 6 h expiry boundary
+  (exactly 6 h stays `passed`, +1 ms → `unknown`), coalescing, every canary trigger, onboarding
+  open only on `reason: 'install'`, pending-unpair + private-window snapshot fields, and
+  private-window block-page views counted like normal windows (`telemetry.test.mjs`).
 - `npm run typecheck` exit 0; `npm run test:crypto-vectors` 11/11; `npm run test:dataset` 18/18.
-- `npm run lint` → `lint ok: 70 TypeScript files, 5 HTML pages, 2 manifests` (onboarding page
+- `npm run lint` → `lint ok: 71 TypeScript files, 5 HTML pages, 2 manifests` (onboarding page
   passes the CSP/inline checks; canary fetches live only in `client.ts`).
-- `npm run build` → chromium + firefox v0.1.0, both builds contain `onboarding.{html,css,js}`.
+- `npm run build` → chromium + firefox v1.0.0, both builds contain `onboarding.{html,css,js}`.
+- functions `npm test` 334/334; emulator `test:browser-extension` 32/32 +
+  `test:browser-extension-step6` 6/6 (closed-set `/sync` validation, paired device init
+  `'unknown'`).
+- Packed-browser evidence on the 1.0.0 zips (ADR #375,
+  `browser-extension-release-validation.md` §3): Chrome 150 / Edge / Brave / Opera 68/68 and
+  Firefox 162 41/41, including the Rev 2.2 flow — fresh install `isAllowedIncognitoAccess` false →
+  toggle on (Chromium: `chrome.developerPrivate.updateExtensionConfiguration`; Firefox: `about:addons`
+  "Run in Private Windows") → coverage Covered → block in private window → toggle off → Not covered
+  → normal blocking remains.
 
 ## 9. Open / honest limits
 
-- **No real-browser or live-VPS leg in this step.** The canary fetch/classification, private-window
-  detection, onboarding page and request-unpair flow are covered in Node with fake APIs and
-  fake-indexeddb only. Packed Chrome 150 / Firefox 162 legs (D7) with the live canary host
-  (`functions/canary.js`), real DNR canary-rule blocking and real `permissions.request` /
-  `isAllowedIncognitoAccess` behavior are Step 15 under the physical-device-proof-before-publish
-  gate.
+- **Chrome incognito landing limitation** — see §6 and `browser-extension-release-validation.md`
+  §3: enforced but the block-page display is not rendered/counted on Chrome incognito.
 - **Canary skipped when no DNR API exists** — `registerRuntime` only runs the canary when a
   coordinator (DNR-capable browser) exists; a browser where `browserDnrApi` throws reports
   `enforcementSelfTest: unknown` (never `passed`).
 - **No extension diagnostics rows yet** — the extension still has only closed-token console
   warnings and the bounded local telemetry counter; the device-side diagnostics rail described at
   §7 Steps 12–14 has not been added (`diagnostics-coverage.md` notes this step adds no new rows).
-- **D5 SafeSearch addendum still missing** — not referenced by this step; no invented constants.
+- **D5 SafeSearch shipped 2026-12-28/29** (ADR #376 search-engine rewrite rules; ADR #377
+  YouTube Restricted Mode) — not referenced by this step; see
+  `browser-extension-safesearch-addendum.md`.

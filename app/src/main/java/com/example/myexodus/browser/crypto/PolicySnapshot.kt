@@ -14,6 +14,7 @@ data class PolicySnapshot(
     val revision: String,
     val issuedAtUtc: String,
     val categoryToggles: CategoryToggles,
+    val youtubeRestricted: Boolean,
     val personalRestrictions: List<PersonalRestriction>,
     val allowList: List<String>,
 ) {
@@ -32,6 +33,7 @@ data class PolicySnapshot(
                     "social" to JsonValue.Bool(categoryToggles.social),
                 )
             ),
+            "youtubeRestricted" to JsonValue.Bool(youtubeRestricted),
             "personalRestrictions" to JsonValue.Arr(
                 personalRestrictions.map { restriction ->
                     JsonValue.Obj(
@@ -63,6 +65,7 @@ data class PolicySnapshot(
             "revision",
             "issuedAtUtc",
             "categoryToggles",
+            "youtubeRestricted",
             "personalRestrictions",
             "allowList",
         )
@@ -107,6 +110,10 @@ data class PolicySnapshot(
                     adult = requireBooleanField(toggleFields.getValue("adult"), "policy.categoryToggles.adult"),
                     gambling = requireBooleanField(toggleFields.getValue("gambling"), "policy.categoryToggles.gambling"),
                     social = requireBooleanField(toggleFields.getValue("social"), "policy.categoryToggles.social"),
+                ),
+                youtubeRestricted = requireBooleanField(
+                    fields.getValue("youtubeRestricted"),
+                    "policy.youtubeRestricted",
                 ),
                 personalRestrictions = personalRestrictions,
                 allowList = allowList,

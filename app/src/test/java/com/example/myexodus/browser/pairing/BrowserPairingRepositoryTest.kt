@@ -76,6 +76,7 @@ class BrowserPairingRepositoryTest {
             adult = true,
             gambling = false,
             social = true,
+            youtubeRestricted = true,
             rules = listOf(
                 PolicyRuleInput(ruleId = "rule-b", domain = "b.example", expiresAtMs = 0),
                 PolicyRuleInput(ruleId = "rule-a", domain = "a.example", expiresAtMs = NOW + 3_600_000),

@@ -62,8 +62,13 @@ is the only public entry point, so concurrent passes serialize on the one alloca
    revision in the same pass.
 6. Load `BrowserPolicySource.load(nowMs)` and compute
    `PolicySnapshotBuilder.contentDigestHex(input)` — SHA-256 hex over the JCS of
-   `{categoryToggles, personalRestrictions, allowList}` only (no device, revision or time
-   fields). Equal to the stored `lastContentDigest` → `UpToDate` (or the drained outcome).
+   `{categoryToggles, youtubeRestricted, personalRestrictions, allowList}` only (no device,
+   revision or time fields). Equal to the stored `lastContentDigest` → `UpToDate` (or the
+   drained outcome). `youtubeRestricted` was added to the snapshot and the digest by ADR
+   #377; a stored digest from a pre-#377 install therefore differs once and the first pass
+   republishes (ADDITIVE field, schemaVersion stays 1; `RoomBrowserPolicySource.load` reads
+   `SafeSearchSettings.youtubeRestricted` with the phone default `true` when prefs are not
+   readable yet — `DomainIntelRuntime.youtubeRestricted`'s setter enqueues a publish pass).
 7. Recipients are the enrolled devices still on the active epoch; none → `NoDevices` (no
    write).
 8. `Hkdf.nextRevision(lastRevision ?: "1")` uses `BigInteger` decimal strings; `null` at the
@@ -243,6 +248,12 @@ public keys, labels or request IDs are recorded.
   expiry authority (§8.9).
 - **`allowList` is always empty** in the projected snapshot (same as Step 7); no allow-list UI
   exists to populate it.
+- **`youtubeRestricted` policy field (ADR #377, 2026-12-29).** Additive boolean in the
+  snapshot (Android `PolicySnapshot.youtubeRestricted` required and always emitted; the
+  extension parse accepts legacy 9-key snapshots and treats absence as the phone default
+  `true`); mirrored from `SafeSearchSettings.youtubeRestricted`, included in
+  `contentDigestHex`, and verified live on the X6532 → Chrome 150 pairing
+  (`browser-extension-safesearch-addendum.md` §6).
 - **The VPS publish route was not re-run against the emulator in Step 8** — its emulator
   proof is Step 3's; Step 8's client contract test pins the request/response shape.
 - **A device revoked on the server out-of-band** is pruned only when a publish pass receives

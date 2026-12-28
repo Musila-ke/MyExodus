@@ -733,17 +733,20 @@ test('buildStatus exposes pending unpair and private-window access state', async
   const base = await runtime.buildStatus(makeApi({ contains: true }), now);
   assert.equal(base.pendingUnpair, null);
   assert.equal(base.privateWindowAccessEnabled, null);
+  assert.equal(base.dimensions.privateWindowCoverage, 'unknown');
 
-  assert.equal(
-    (await runtime.buildStatus(makeApi({ contains: true, extension: { isAllowedIncognitoAccess: async () => true } }), now))
-      .privateWindowAccessEnabled,
-    true,
+  const covered = await runtime.buildStatus(
+    makeApi({ contains: true, extension: { isAllowedIncognitoAccess: async () => true } }),
+    now,
   );
-  assert.equal(
-    (await runtime.buildStatus(makeApi({ contains: true, extension: { isAllowedIncognitoAccess: async () => false } }), now))
-      .privateWindowAccessEnabled,
-    false,
+  assert.equal(covered.privateWindowAccessEnabled, true);
+  assert.equal(covered.dimensions.privateWindowCoverage, 'covered');
+  const notCovered = await runtime.buildStatus(
+    makeApi({ contains: true, extension: { isAllowedIncognitoAccess: async () => false } }),
+    now,
   );
+  assert.equal(notCovered.privateWindowAccessEnabled, false);
+  assert.equal(notCovered.dimensions.privateWindowCoverage, 'not_covered');
   assert.equal(
     (
       await runtime.buildStatus(

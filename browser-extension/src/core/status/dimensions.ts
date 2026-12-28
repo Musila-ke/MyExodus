@@ -1,4 +1,4 @@
-// Independent protection state dimensions (plan §4.7 as amended by Revision 2.1 §2.6).
+// Independent protection state dimensions (plan §4.7 as amended by Revision 2.1 §2.6 and Revision 2.2 §2.5).
 
 export const ENFORCEMENT_VALUES = ['active', 'partial', 'unavailable', 'unknown'] as const;
 export type Enforcement = (typeof ENFORCEMENT_VALUES)[number];
@@ -12,8 +12,15 @@ export type DeviceAuthorization = (typeof DEVICE_AUTHORIZATION_VALUES)[number];
 export const HOST_ACCESS_VALUES = ['all_sites', 'restricted', 'missing', 'unknown'] as const;
 export type HostAccess = (typeof HOST_ACCESS_VALUES)[number];
 
-export const PRIVATE_WINDOW_COVERAGE_VALUES = ['unsupported'] as const;
+// Revision 2.2 §2.1/§2.5: private windows are covered while the user enables the browser's own toggle.
+export const PRIVATE_WINDOW_COVERAGE_VALUES = ['covered', 'not_covered', 'unknown'] as const;
 export type PrivateWindowCoverage = (typeof PRIVATE_WINDOW_COVERAGE_VALUES)[number];
+
+export function privateWindowCoverageFromAccess(enabled: boolean | null): PrivateWindowCoverage {
+  if (enabled === true) return 'covered';
+  if (enabled === false) return 'not_covered';
+  return 'unknown';
+}
 
 // Revision 2.1 §2.6: no native_block_fallback value — with host access absent no DNR rule applies.
 export const BLOCK_PAGE_VALUES = ['redirect_available', 'unavailable'] as const;

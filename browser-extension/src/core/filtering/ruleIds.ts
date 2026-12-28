@@ -21,6 +21,9 @@ export const CATEGORY_REDIRECT_BASE = 100000;
 export const CATEGORY_FALLBACK_BASE = 500000;
 export const PERSONAL_REDIRECT_BASE = 1000000;
 export const PERSONAL_FALLBACK_BASE = 1001000;
+// D5 SafeSearch rewrite band sits below the allow-list band.
+export const SAFESEARCH_REDIRECT_BASE = 1090000;
+export const SAFESEARCH_REDIRECT_LAST = 1090999;
 export const ALLOW_BASE = 1100000;
 
 export const RULE_GROUP_IDS = Object.freeze([
@@ -28,6 +31,7 @@ export const RULE_GROUP_IDS = Object.freeze([
   'category:gambling',
   'category:social',
   'personal',
+  'safesearch',
   'allow',
   'canary',
 ] as const);
@@ -38,6 +42,7 @@ export const OWNED_RULE_ID_RANGES: readonly (readonly [number, number])[] = Obje
   [500000, 899999],
   [1000000, 1000499],
   [1001000, 1001499],
+  [SAFESEARCH_REDIRECT_BASE, SAFESEARCH_REDIRECT_LAST],
   [1100000, 1100999],
   [1200000, 1200000],
 ]);
@@ -77,6 +82,10 @@ export function personalFallbackRuleId(index: number): number {
   return checkedRuleId(PERSONAL_FALLBACK_BASE + index, 1001000, 1001499);
 }
 
+export function safeSearchRuleId(index: number): number {
+  return checkedRuleId(SAFESEARCH_REDIRECT_BASE + index, SAFESEARCH_REDIRECT_BASE, SAFESEARCH_REDIRECT_LAST);
+}
+
 export function allowRuleId(index: number): number {
   return checkedRuleId(ALLOW_BASE + index, 1100000, 1100999);
 }
@@ -92,6 +101,7 @@ export function groupIdForRuleId(id: number): RuleGroupId | null {
   }
   if (id >= 1000000 && id <= 1000499) return 'personal';
   if (id >= 1001000 && id <= 1001499) return 'personal';
+  if (id >= SAFESEARCH_REDIRECT_BASE && id <= SAFESEARCH_REDIRECT_LAST) return 'safesearch';
   if (id >= 1100000 && id <= 1100999) return 'allow';
   if (id === CANARY_RULE_ID) return 'canary';
   return null;

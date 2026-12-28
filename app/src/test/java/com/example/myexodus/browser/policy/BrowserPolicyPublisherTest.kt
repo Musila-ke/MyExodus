@@ -41,6 +41,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -71,6 +72,7 @@ class BrowserPolicyPublisherTest {
         adult = true,
         gambling = false,
         social = true,
+        youtubeRestricted = true,
         rules = listOf(
             PolicyRuleInput(ruleId = "rule-b", domain = "b.example", expiresAtMs = 0),
             PolicyRuleInput(ruleId = "rule-a", domain = "a.example", expiresAtMs = NOW + 3_600_000),
@@ -168,6 +170,7 @@ class BrowserPolicyPublisherTest {
         assertEquals("2", payload.policy.revision)
         assertEquals("2023-11-14T22:13:20Z", payload.policy.issuedAtUtc)
         assertEquals(CategoryToggles(adult = true, gambling = false, social = true), payload.policy.categoryToggles)
+        assertTrue(payload.policy.youtubeRestricted)
         assertEquals(
             listOf(
                 PersonalRestriction("rule-a", "a.example", "2023-11-14T23:13:20Z"),
@@ -200,6 +203,14 @@ class BrowserPolicyPublisherTest {
         val payload = decryptAndVerify(key, api.publishCalls[1].third.envelope)
         assertEquals("3", payload.policy.revision)
         assertTrue(payload.policy.categoryToggles.gambling)
+
+        input = input.copy(youtubeRestricted = false)
+        assertEquals(
+            PolicyPublishOutcome.Published("4", listOf(DEVICE_A)),
+            publisher().publishPolicyChange(NOW + 120_000),
+        )
+        assertFalse(decryptAndVerify(key, api.publishCalls[2].third.envelope).policy.youtubeRestricted)
+        assertEquals(PolicySnapshotBuilder.contentDigestHex(input), publishStore.read(ACCOUNT_UID)!!.lastContentDigest)
     }
 
     @Test
@@ -494,7 +505,7 @@ class BrowserPolicyPublisherTest {
         const val OLD_EPOCH = "11111111-2222-4333-8444-999999999999"
         const val UINT64_MAX = "18446744073709551615"
         const val BROWSER_ECDH =
-            "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg"
+            "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI"
         const val OTHER_POINT =
             "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY"
     }

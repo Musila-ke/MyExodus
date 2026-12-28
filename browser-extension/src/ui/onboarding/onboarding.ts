@@ -1,6 +1,7 @@
 import { getBrowserApi } from '../../core/browser.ts';
 import { MESSAGE_GET_STATUS } from '../../core/messages.ts';
 import type { StatusSnapshot } from '../../core/status/snapshot.ts';
+import { PRIVATE_WINDOW_TEXT, privateWindowGuide } from '../shared/privateWindow.ts';
 
 const api = getBrowserApi();
 
@@ -22,6 +23,11 @@ function render(snapshot: StatusSnapshot): void {
     `MyExodus browser extension v${snapshot.extensionVersion} · ${snapshot.browserFamily === 'chromium' ? 'Chromium' : 'Firefox'}`,
   );
   setText('host-access', HOST_ACCESS_TEXT[snapshot.dimensions.hostAccess]);
+  setText('private-windows', PRIVATE_WINDOW_TEXT[snapshot.dimensions.privateWindowCoverage]);
+  setText(
+    'private-window-guide',
+    privateWindowGuide(snapshot.browserFamily, snapshot.dimensions.privateWindowCoverage),
+  );
   const grantButton = document.getElementById('grant-access') as HTMLButtonElement | null;
   if (grantButton) {
     grantButton.disabled = snapshot.dimensions.hostAccess === 'all_sites';

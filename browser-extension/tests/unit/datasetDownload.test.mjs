@@ -14,6 +14,7 @@ import {
 
 const BASE = 'https://dataset.example.test';
 const CORRELATION = '11111111-2222-4333-8444-555555555555';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function headersOf(entries = {}) {
   const lower = {};
@@ -74,12 +75,14 @@ test('fetchDatasetCurrentManifest sends conditional headers and returns manifest
   assert.equal(fetchImpl.calls[0].init.method, 'GET');
   assert.equal(fetchImpl.calls[0].init.credentials, 'omit');
   assert.equal(fetchImpl.calls[0].init.redirect, 'error');
-  assert.deepEqual(fetchImpl.calls[0].init.headers, {});
+  assert.deepEqual(Object.keys(fetchImpl.calls[0].init.headers), ['x-mx-request-id']);
+  assert.match(fetchImpl.calls[0].init.headers['x-mx-request-id'], UUID_RE);
 
   const withEtag = recordingFetch(jsonResponse({ status: 304, text: '' }));
   const notModified = await fetchDatasetCurrentManifest({ datasetBaseUrl: BASE, etag: '"abc"', fetchImpl: withEtag });
   assert.deepEqual(notModified, { status: 'not_modified' });
-  assert.deepEqual(withEtag.calls[0].init.headers, { 'if-none-match': '"abc"' });
+  assert.equal(withEtag.calls[0].init.headers['if-none-match'], '"abc"');
+  assert.match(withEtag.calls[0].init.headers['x-mx-request-id'], UUID_RE);
 });
 
 test('fetchDatasetCurrentManifest maps contract violations and transport failures', async () => {
@@ -164,6 +167,7 @@ test('fetchDatasetPack streams bounded bytes and enforces the cap and content ty
   assert.equal(result.status, 'ok');
   assert.deepEqual([...result.bytes], [1, 2, 3, 4, 5]);
   assert.equal(fetchImpl.calls[0].url, `${BASE}/api/v1/browser/datasets/1/pack.ndjson.gz`);
+  assert.match(fetchImpl.calls[0].init.headers['x-mx-request-id'], UUID_RE);
 
   let cancelled = false;
   const tooLargeLength = await fetchDatasetPack({

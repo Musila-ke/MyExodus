@@ -18,6 +18,8 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** A failed browser-API call: [code] is a server error code or one of the client codes
  *  (NETWORK_FAILURE, TIMEOUT, INVALID_RESPONSE, INVALID_REQUEST) — closed vocabulary only. */
@@ -323,14 +325,14 @@ class BrowserApiClient(
 
     private data class RawResponse(val status: Int, val body: String, val retryAfter: String?)
 
-    private fun send(
+    private suspend fun send(
         method: String,
         path: String,
         token: BrowserAuthToken? = null,
         pairingCapability: String? = null,
         requestId: String,
         requestBody: JsonValue? = null,
-    ): RawResponse {
+    ): RawResponse = withContext(Dispatchers.IO) {
         val payload = requestBody?.let { body ->
             try {
                 Jcs.canonicalize(body).toByteArray(Charsets.UTF_8)
@@ -366,7 +368,7 @@ class BrowserApiClient(
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
             val mediaType = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
             if (mediaType != "application/json") throw BrowserApiException("INVALID_RESPONSE", status, false)
-            return RawResponse(status, text, connection.getHeaderField("Retry-After"))
+            RawResponse(status, text, connection.getHeaderField("Retry-After"))
         } catch (e: SocketTimeoutException) {
             throw BrowserApiException("TIMEOUT", null, true)
         } catch (e: IOException) {

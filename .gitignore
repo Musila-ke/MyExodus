@@ -67,3 +67,5 @@ app/plans/*.docx
 # Step 0 harness working outputs (catalogue export, rulesets, raw results, throwaway profiles)
 browser-extension/step0/build/
 browser-extension/build/
+# Step 15 harness: compiled macOS AX helper binary (built from step15/auto-allow.swift)
+browser-extension/step15/.bin/

@@ -330,7 +330,7 @@ function syncBodyOf(overrides = {}) {
     browserVersion: '150.0.0.0',
     extensionVersion: '1.0.0',
     hostAccess: 'all_sites',
-    privateWindowCoverage: 'unsupported',
+    privateWindowCoverage: 'covered',
     enforcement: 'active',
     ...overrides,
   };
@@ -530,7 +530,7 @@ test('pairing: create → poll → approve → complete provisions the device, p
   assert.strictEqual(deviceSnap.get('acknowledgedDatasetVersion'), null);
   assert.strictEqual(deviceSnap.get('hostAccess'), 'unknown');
   assert.strictEqual(deviceSnap.get('enforcement'), 'unknown');
-  assert.strictEqual(deviceSnap.get('privateWindowCoverage'), 'unsupported');
+  assert.strictEqual(deviceSnap.get('privateWindowCoverage'), 'unknown');
   assert.strictEqual(deviceSnap.get('lastSeenAtServerMs'), null);
   assert.strictEqual(deviceSnap.get('uninstallCapability'), null);
   assert.strictEqual(deviceSnap.get('revocation'), null);
@@ -1094,6 +1094,15 @@ test('device list: closed field projection, presence/freshness and opaque cursor
   assert.strictEqual(afterSync.devices[0].hostAccess, 'restricted');
   assert.strictEqual(afterSync.devices[0].enforcement, 'partial');
 
+  const badCoverage = await deviceRequest({
+    deviceId,
+    signingKey: device.browserSigning,
+    method: 'POST',
+    path: `/api/v1/browser/devices/${deviceId}/sync`,
+    body: syncBodyOf({ privateWindowCoverage: 'unsupported' }),
+  });
+  assertError(badCoverage.res, 400, 'VALIDATION_FAILED', badCoverage.requestId);
+
   clockMs = NOW + 24 * HOUR_MS + 1000;
   const staleList = jsonOf(await send('GET', '/api/v1/android/browser-devices', {
     headers: androidHeaders('owner-token', nodeCrypto.randomUUID()),
@@ -1637,7 +1646,7 @@ test('sync: challenge ticket, policy envelope, uninstall capability, signed serv
   assert.strictEqual(deviceSnap.get('extensionVersion'), '1.0.0');
   assert.strictEqual(deviceSnap.get('hostAccess'), 'all_sites');
   assert.strictEqual(deviceSnap.get('enforcement'), 'active');
-  assert.strictEqual(deviceSnap.get('privateWindowCoverage'), 'unsupported');
+  assert.strictEqual(deviceSnap.get('privateWindowCoverage'), 'covered');
   assert.strictEqual(deviceSnap.get('lastSeenAtServerMs'), NOW);
   assert.deepStrictEqual(deviceSnap.get('uninstallCapability'), {
     hash: capabilityHash,

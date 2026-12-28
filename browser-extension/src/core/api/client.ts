@@ -50,7 +50,7 @@ import {
 } from './schemas.ts';
 import type { BrowserFamily } from '../config.ts';
 import type { TelemetryCategory } from '../telemetry/blockPageMessage.ts';
-import type { Enforcement, HostAccess } from '../status/dimensions.ts';
+import type { Enforcement, HostAccess, PrivateWindowCoverage } from '../status/dimensions.ts';
 
 export const DEFAULT_API_TIMEOUT_MS = 10_000;
 export const DATASET_MANIFEST_TIMEOUT_MS = 10_000;
@@ -68,7 +68,7 @@ export type SyncRequestBody = {
   browserVersion: string;
   extensionVersion: string;
   hostAccess: HostAccess;
-  privateWindowCoverage: 'unsupported';
+  privateWindowCoverage: PrivateWindowCoverage;
   enforcement: Enforcement;
 };
 
@@ -204,7 +204,8 @@ export async function fetchDatasetCurrentManifest(
   const baseUrl = normalizeBaseUrl(input.datasetBaseUrl);
   const fetchImpl = input.fetchImpl ?? defaultFetch;
   const timeoutMs = input.timeoutMs ?? DATASET_MANIFEST_TIMEOUT_MS;
-  const headers: Record<string, string> = {};
+  // The gateway rejects any route without a UUID request id, even the public dataset GETs.
+  const headers: Record<string, string> = { 'x-mx-request-id': createRequestId() };
   if (input.etag !== undefined && input.etag !== null) headers['if-none-match'] = input.etag;
 
   const controller = new AbortController();
@@ -270,7 +271,7 @@ export async function fetchDatasetPack(input: DatasetPackFetchInput): Promise<Da
   try {
     const response = await fetchImpl(`${baseUrl}${path}`, {
       method: 'GET',
-      headers: {},
+      headers: { 'x-mx-request-id': createRequestId() },
       credentials: 'omit',
       redirect: 'error',
       signal: controller.signal,

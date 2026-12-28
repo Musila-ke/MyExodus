@@ -157,7 +157,12 @@ class DomainIntelRuntime @Inject constructor(
      */
     var youtubeRestricted: Boolean
         get() = safeSearchSettings.youtubeRestricted
-        set(value) { safeSearchSettings.youtubeRestricted = value }
+        set(value) {
+            safeSearchSettings.youtubeRestricted = value
+            // The browser policy mirrors the phone toggle; the publisher skips a revision
+            // when the projected content is unchanged.
+            enqueueBrowserPolicyPublishNow(context)
+        }
 
     /** True when a dataset snapshot is published — raw classification is possible. */
     val classificationReady: Boolean

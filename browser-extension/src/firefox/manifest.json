@@ -2,7 +2,7 @@
   "background": {
     "scripts": ["background.js"]
   },
-  "incognito": "not_allowed",
+  "incognito": "spanning",
   "browser_specific_settings": {
     "gecko": {
       "id": "myexodus-browser-extension@myexodus-53804.web.app",

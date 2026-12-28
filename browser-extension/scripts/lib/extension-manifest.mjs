@@ -52,7 +52,7 @@ export function validateManifest(family, manifest, { expectCanaryOrigin } = {}) 
   require(manifest.optional_host_permissions?.includes('<all_urls>'), 'optional_host_permissions must include <all_urls>');
   require(!(manifest.host_permissions ?? []).includes('<all_urls>'), '<all_urls> must not be a required host permission');
   require(manifest.content_scripts === undefined, 'content scripts are not allowed');
-  require(manifest.incognito !== 'split' && manifest.incognito !== 'spanning', 'private-window spanning/split unsupported');
+  require(manifest.incognito !== 'split', 'private-window split unsupported');
 
   const hosts = manifest.host_permissions ?? [];
   require(hosts.length > 0 && hosts.every((h) => h.startsWith('https://') || h.startsWith('http://127.0.0.1')), 'host permissions must be fixed HTTPS origins');
@@ -68,10 +68,11 @@ export function validateManifest(family, manifest, { expectCanaryOrigin } = {}) 
     require(manifest.minimum_chrome_version === '121', 'minimum_chrome_version must be "121"');
     require(background.service_worker === 'background.js', 'background.service_worker must point to the compiled worker');
     require(background.scripts === undefined, 'background.scripts is not allowed on chromium');
+    require(manifest.incognito === undefined || manifest.incognito === 'spanning', 'chromium incognito must be default spanning');
   } else {
     require(background.scripts?.includes('background.js'), 'background.scripts must include the compiled event page');
     require(background.service_worker === undefined, 'background.service_worker is not allowed on firefox');
-    require(manifest.incognito === 'not_allowed', 'firefox incognito must be not_allowed');
+    require(manifest.incognito === 'spanning', 'firefox incognito must be spanning');
     const gecko = manifest.browser_specific_settings?.gecko;
     require(typeof gecko?.id === 'string' && gecko.id.length > 0, 'gecko.id is required');
     require(gecko?.strict_min_version === '149.0', 'gecko.strict_min_version must be "149.0"');

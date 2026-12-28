@@ -117,113 +117,113 @@
       {
         "name": "plain",
         "messageHex": "6d782d70313336332d766563746f723a706c61696e3a30",
-        "publicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
-        "derHex": "304402200dc71a18979f9c4fcd624c3415fc5392765479aaebfaeed3442ccd22633b58270220098aac5e3abc92963a4e19c3dad1de94c6dc061d0955b69840ba80059fb2dc98",
-        "p1363Hex": "0dc71a18979f9c4fcd624c3415fc5392765479aaebfaeed3442ccd22633b5827098aac5e3abc92963a4e19c3dad1de94c6dc061d0955b69840ba80059fb2dc98"
+        "publicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
+        "derHex": "304402207a819c27ab2497b4d4c9d109b5fedacb8cf83f4a85db5afa5fc1447f41ceaa150220518afc072f7c4f967fbf081074cf7df7dc66a93577ba4e525835c2e1cea3c63b",
+        "p1363Hex": "7a819c27ab2497b4d4c9d109b5fedacb8cf83f4a85db5afa5fc1447f41ceaa15518afc072f7c4f967fbf081074cf7df7dc66a93577ba4e525835c2e1cea3c63b"
       },
       {
         "name": "r-high-bit-der-prefix",
         "messageHex": "6d782d70313336332d766563746f723a722d686967682d6269742d6465722d7072656669783a30",
-        "publicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
-        "derHex": "3045022100a8030a10d559b7f4c5f1f91ce29b1948f440872a5b9730d9c9fd598b7b2c052002203fd57b5243149ca157d2ed2446d8349a79cd5d3abffe6b45fcbe18f1a8e56cea",
-        "p1363Hex": "a8030a10d559b7f4c5f1f91ce29b1948f440872a5b9730d9c9fd598b7b2c05203fd57b5243149ca157d2ed2446d8349a79cd5d3abffe6b45fcbe18f1a8e56cea"
+        "publicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
+        "derHex": "3045022100d8dab326938bcc0c21b84f5f3751353c219dcd037645e208e26fffa21c1fd4c30220494e5f5dbc51bc2a582d96c5313efa41f8698eee9a18c6e7f5e72fc8448c5cfa",
+        "p1363Hex": "d8dab326938bcc0c21b84f5f3751353c219dcd037645e208e26fffa21c1fd4c3494e5f5dbc51bc2a582d96c5313efa41f8698eee9a18c6e7f5e72fc8448c5cfa"
       },
       {
         "name": "r-left-pad-one-byte",
-        "messageHex": "6d782d70313336332d766563746f723a722d6c6566742d7061642d6f6e652d627974653a3339",
-        "publicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
-        "derHex": "3044022000c025f11c7e7202fbeefbf19b6b1fe29a423b2a5720d7127e17035b5492fb0102200f9b602c3800b2d45ea36802f37166049feec158bd32303379cb843df097be7b",
-        "p1363Hex": "00c025f11c7e7202fbeefbf19b6b1fe29a423b2a5720d7127e17035b5492fb010f9b602c3800b2d45ea36802f37166049feec158bd32303379cb843df097be7b"
+        "messageHex": "6d782d70313336332d766563746f723a722d6c6566742d7061642d6f6e652d627974653a313338",
+        "publicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
+        "derHex": "3044021f7d4946079e96448d6c1ca8d62185d86b11b564b92fd051c3cef323e65e91c0022100a645608a6b09a8cc060b084cb55454e35f53b4e6ed4a54a86f9eae4b29107cc9",
+        "p1363Hex": "007d4946079e96448d6c1ca8d62185d86b11b564b92fd051c3cef323e65e91c0a645608a6b09a8cc060b084cb55454e35f53b4e6ed4a54a86f9eae4b29107cc9"
       },
       {
         "name": "r-left-pad-two-bytes",
-        "messageHex": "6d782d70313336332d766563746f723a722d6c6566742d7061642d74776f2d62797465733a323433383836",
-        "publicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
-        "derHex": "3043021e3d0e362a8a101a51479798bfd87de4f95ff78023fa017a4c2e2ab5f02f7f0221009129435bb1bebf14c706b3f9c57ebc6c0800cc31f6e7d40ec94fe3a6540d870f",
-        "p1363Hex": "00003d0e362a8a101a51479798bfd87de4f95ff78023fa017a4c2e2ab5f02f7f9129435bb1bebf14c706b3f9c57ebc6c0800cc31f6e7d40ec94fe3a6540d870f"
+        "messageHex": "6d782d70313336332d766563746f723a722d6c6566742d7061642d74776f2d62797465733a3136383236",
+        "publicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
+        "derHex": "3043021e4730fcba6a756ddbb017856c0ad9f3569bcccf7a495c294e779db28c5add022100cf50b154ae250db1c3088d6794cc8c563ec791d639b8c432456e5db243decea6",
+        "p1363Hex": "00004730fcba6a756ddbb017856c0ad9f3569bcccf7a495c294e779db28c5addcf50b154ae250db1c3088d6794cc8c563ec791d639b8c432456e5db243decea6"
       },
       {
         "name": "s-left-pad-one-byte",
-        "messageHex": "6d782d70313336332d766563746f723a732d6c6566742d7061642d6f6e652d627974653a323733",
-        "publicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
-        "derHex": "304402203f2d5deefe02b2b50ac86f68e65ad10ca637d56115f4b7369cae2a9d3964cb580220009902e10dacd627fa63c84eb9ae99451185587c5d9543374bae3c9cdc6423f8",
-        "p1363Hex": "3f2d5deefe02b2b50ac86f68e65ad10ca637d56115f4b7369cae2a9d3964cb58009902e10dacd627fa63c84eb9ae99451185587c5d9543374bae3c9cdc6423f8"
+        "messageHex": "6d782d70313336332d766563746f723a732d6c6566742d7061642d6f6e652d627974653a313339",
+        "publicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
+        "derHex": "30440220532dfc79959b68a4c8616b4b6e4291822cb811ec01dbbda72d3dcf7da21e07800220008c78cc5f2172bac525794bd056ea9a4f93104bc75919c05a60624ca21cff6e",
+        "p1363Hex": "532dfc79959b68a4c8616b4b6e4291822cb811ec01dbbda72d3dcf7da21e0780008c78cc5f2172bac525794bd056ea9a4f93104bc75919c05a60624ca21cff6e"
       },
       {
         "name": "both-left-pad-one-byte",
-        "messageHex": "6d782d70313336332d766563746f723a626f74682d6c6566742d7061642d6f6e652d627974653a313633373739",
-        "publicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
-        "derHex": "3044022000f0bee7bd177dc128ac3bd8d7919b69e4505ae60726b70a33361c9954dde09c022000e7326002e910fd2cace7dfd53bd911139198cd07d5af857ce79eacac5c30d2",
-        "p1363Hex": "00f0bee7bd177dc128ac3bd8d7919b69e4505ae60726b70a33361c9954dde09c00e7326002e910fd2cace7dfd53bd911139198cd07d5af857ce79eacac5c30d2"
+        "messageHex": "6d782d70313336332d766563746f723a626f74682d6c6566742d7061642d6f6e652d627974653a34393334",
+        "publicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
+        "derHex": "3042021f666daf3929d4435083f5b6c75808b9aa2460326e303478f42a5a59667c3456021f309153a3f6036336f25fd425a17b341526e2bd49caa52008a3ed4c3b02b473",
+        "p1363Hex": "00666daf3929d4435083f5b6c75808b9aa2460326e303478f42a5a59667c345600309153a3f6036336f25fd425a17b341526e2bd49caa52008a3ed4c3b02b473"
       }
     ],
     "rejectVerify": [
       {
         "name": "flipped-r-bit",
         "messageHex": "6d782d70313336332d766563746f723a706c61696e3a30",
-        "publicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
-        "p1363Hex": "0cc71a18979f9c4fcd624c3415fc5392765479aaebfaeed3442ccd22633b5827098aac5e3abc92963a4e19c3dad1de94c6dc061d0955b69840ba80059fb2dc98"
+        "publicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
+        "p1363Hex": "7b819c27ab2497b4d4c9d109b5fedacb8cf83f4a85db5afa5fc1447f41ceaa15518afc072f7c4f967fbf081074cf7df7dc66a93577ba4e525835c2e1cea3c63b"
       },
       {
         "name": "wrong-message",
         "messageHex": "6d782d70313336332d766563746f723a6f74686572",
-        "publicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
-        "p1363Hex": "0dc71a18979f9c4fcd624c3415fc5392765479aaebfaeed3442ccd22633b5827098aac5e3abc92963a4e19c3dad1de94c6dc061d0955b69840ba80059fb2dc98"
+        "publicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
+        "p1363Hex": "7a819c27ab2497b4d4c9d109b5fedacb8cf83f4a85db5afa5fc1447f41ceaa15518afc072f7c4f967fbf081074cf7df7dc66a93577ba4e525835c2e1cea3c63b"
       }
     ],
-    "androidPolicyPublicKeyUncompressed": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
-    "browserSigningPublicKeyUncompressed": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU"
+    "androidPolicyPublicKeyUncompressed": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
+    "browserSigningPublicKeyUncompressed": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4"
   },
   "ecdh": [
     {
       "name": "normal",
       "browserPrivateJwk": {
-        "d": "MrspMJ2bQcdm7BB72JJLwdHRzV0Chn0G-UNesoIXbIk",
-        "x": "xmfWrIJbbuMhqxA_jsbhEqGP5RZNIm_jzyB_vrwvRqM",
-        "y": "cuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg"
+        "d": "bEGUvU4IFnw4cniIdRrHhpIXk8x6tjS5zgHegt6NE48",
+        "x": "lJika-qujS8fT9jz3i9HWgcpa0tDavraWnC1yMRa8n4",
+        "y": "wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI"
       },
-      "browserPublicUncompressed": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
+      "browserPublicUncompressed": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
       "ephemeralPrivateJwk": {
-        "d": "6_OVnsNhBHqlz-qkLm73qTW99aMB-Xv7elv4QN6VUt4",
-        "x": "gB56npAnhfuMXhdXE5FUv-ODsikDKuOOtzDHyLbOWTE",
-        "y": "lvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw"
+        "d": "mGoy_CZT1KOgySGjQifx3UPA-BeW7XuAXNv1kyVFBwc",
+        "x": "vy6N8SrwjoOdlvJjhVDSNOnd-s0f4wq1MZYGwM3D0Ek",
+        "y": "_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI"
       },
-      "ephemeralPublicUncompressed": "BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw",
-      "sharedSecretHex": "e7f2f4ec87ae8d717a8903103d41abf80ee531aac71a55c46cd15f50efc09921",
+      "ephemeralPublicUncompressed": "BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI",
+      "sharedSecretHex": "1bedfc3a587652eb6fdeb0bf12d7f8e7e462deddb891b9ecc04a10e8d3845b42",
       "leadingZeroBytes": 0
     },
     {
       "name": "leading-zero-one-byte",
       "browserPrivateJwk": {
-        "d": "MrspMJ2bQcdm7BB72JJLwdHRzV0Chn0G-UNesoIXbIk",
-        "x": "xmfWrIJbbuMhqxA_jsbhEqGP5RZNIm_jzyB_vrwvRqM",
-        "y": "cuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg"
+        "d": "bEGUvU4IFnw4cniIdRrHhpIXk8x6tjS5zgHegt6NE48",
+        "x": "lJika-qujS8fT9jz3i9HWgcpa0tDavraWnC1yMRa8n4",
+        "y": "wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI"
       },
-      "browserPublicUncompressed": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
+      "browserPublicUncompressed": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
       "ephemeralPrivateJwk": {
-        "d": "wKrjyplx2b0KBl6XlU7zP2amYMyzHdMvNhgYExxvxfs",
-        "x": "E4OFkZGU-3ytLLv5ddwONVN2nXD1s5F3efQ8r4A651U",
-        "y": "4-c9o9fqLYFn2sUCbnvwSrlEg01p9cCgPxns_iWqb3E"
+        "d": "6k1Gr1-dn07BK6tkagYHk7Ju7zo_qFOwYs3cqHFSpvk",
+        "x": "9K9kLnex5sM8T4Jj0clk8PJKPTMO4-9gjv75G_suK-s",
+        "y": "QzUO06QafHf7AoInN5G4EmcJ6UeIY4I1bSydEjlv-Hc"
       },
-      "ephemeralPublicUncompressed": "BBODhZGRlPt8rSy7-XXcDjVTdp1w9bORd3n0PK-AOudV4-c9o9fqLYFn2sUCbnvwSrlEg01p9cCgPxns_iWqb3E",
-      "sharedSecretHex": "007441c236bd8854bc61e01ae8012654528940f7582b395fdbcbc58b34309345",
+      "ephemeralPublicUncompressed": "BPSvZC53sebDPE-CY9HJZPDySj0zDuPvYI7--Rv7LivrQzUO06QafHf7AoInN5G4EmcJ6UeIY4I1bSydEjlv-Hc",
+      "sharedSecretHex": "00e1d5e5e6f5bf236f89301407238dae4fc4f99bb61451ea8d7f38a6fc77f9d8",
       "leadingZeroBytes": 1
     },
     {
       "name": "leading-zero-two-bytes",
       "browserPrivateJwk": {
-        "d": "MrspMJ2bQcdm7BB72JJLwdHRzV0Chn0G-UNesoIXbIk",
-        "x": "xmfWrIJbbuMhqxA_jsbhEqGP5RZNIm_jzyB_vrwvRqM",
-        "y": "cuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg"
+        "d": "bEGUvU4IFnw4cniIdRrHhpIXk8x6tjS5zgHegt6NE48",
+        "x": "lJika-qujS8fT9jz3i9HWgcpa0tDavraWnC1yMRa8n4",
+        "y": "wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI"
       },
-      "browserPublicUncompressed": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
+      "browserPublicUncompressed": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
       "ephemeralPrivateJwk": {
-        "d": "nn1mUM7iVBonb2zEEkbY-qnKx-tEBzR7v95uvr6oWbA",
-        "x": "HrSEqdW2_7jNqzp_fA_jlOqhbMbpHS78a16c_3CC7bU",
-        "y": "hrCIBJkpB7DB1fuWC7zHXrTT7sS9jMymonZz6iiytwY"
+        "d": "8dFjhBBkfvSajK1IYDDNn2ipkMNfToisTYn9b24XNfo",
+        "x": "9jTv5mGMVeeqqULN0dGyJyDUYGJVzjJvBEd7y17bEHw",
+        "y": "_ha6k84h9mAElavDViglaqlb4VpXBlzY5P-OZdDMP8s"
       },
-      "ephemeralPublicUncompressed": "BB60hKnVtv-4zas6f3wP45TqoWzG6R0u_GtenP9wgu21hrCIBJkpB7DB1fuWC7zHXrTT7sS9jMymonZz6iiytwY",
-      "sharedSecretHex": "000032b425e1244c13b4c5c97688d7cc9591cfc57ee550ad125311e63acf2e6f",
+      "ephemeralPublicUncompressed": "BPY07-ZhjFXnqqlCzdHRsicg1GBiVc4ybwRHe8te2xB8_ha6k84h9mAElavDViglaqlb4VpXBlzY5P-OZdDMP8s",
+      "sharedSecretHex": "00009d348ae304b8e7c888d94a95aeae0dbc1b6be99eb7cbac530adb0f5af97d",
       "leadingZeroBytes": 2
     }
   ],
@@ -249,39 +249,39 @@
     "policyKey": [
       {
         "name": "revision-1",
-        "sharedSecretHex": "e7f2f4ec87ae8d717a8903103d41abf80ee531aac71a55c46cd15f50efc09921",
+        "sharedSecretHex": "1bedfc3a587652eb6fdeb0bf12d7f8e7e462deddb891b9ecc04a10e8d3845b42",
         "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
         "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
         "revision": "1",
         "saltHex": "168b75d886bcf45a91bc595673582621d8602fd9c52874f776067e4460e16577",
         "infoUtf8": "myexodus/browser-policy/aes-256-gcm/v1",
-        "keyHex": "aefbc716d9e501478163846e2c746cbfba369d1c32be88f1561d52f1aa13f5ba",
-        "wrongSaltKeyHex": "49bcdb528d2b1bac097ee7d20684333d21528718f2a1554b2d3be2dc4d717918",
-        "wrongInfoKeyHex": "1dba5b4bd2805eded150c839cb2e47ff10da7785d8d485578c1dcee0d2004b15"
+        "keyHex": "e6749b88684d5a37aed6a31756c0c36884b3e0c1fd046f657494f318a3bfdf66",
+        "wrongSaltKeyHex": "873a242fc72b123f172335957daa048b213164f339485f984132d6893b78f856",
+        "wrongInfoKeyHex": "7860c922e7e2cd568dcb65030922ac8a32d308bb334ccf75233a66dbbba4a5b9"
       },
       {
         "name": "revision-max-uint64",
-        "sharedSecretHex": "007441c236bd8854bc61e01ae8012654528940f7582b395fdbcbc58b34309345",
+        "sharedSecretHex": "00e1d5e5e6f5bf236f89301407238dae4fc4f99bb61451ea8d7f38a6fc77f9d8",
         "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
         "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
         "revision": "18446744073709551615",
         "saltHex": "50f0a7335235f92c77c6f564389f6201734cecf6a21765803833b13e1c48dc4a",
         "infoUtf8": "myexodus/browser-policy/aes-256-gcm/v1",
-        "keyHex": "d67c97c6f5138a7751629fc6631d671869c19ec618657a2bac2dffb053f709f0",
-        "wrongSaltKeyHex": "8329f0441728e96ce9d9249ce2621da1de4eb3268f9bb79ae1c8e36fd53c1d31",
-        "wrongInfoKeyHex": "0c7d82077433bcb13f3133007f5af81c681cb1198b8a2c1578ccd99079174693"
+        "keyHex": "9d3b39c0430582d7494e8a4b962193aecd636a839841f12fad8e8f360aa8f833",
+        "wrongSaltKeyHex": "6b432e9ae3e37099b7120f40de28c7218336a489db6be96e859572f65a3048f1",
+        "wrongInfoKeyHex": "b8b8fb199741927abc81592cbf96460609c256495fcaff531af086220dc96c74"
       },
       {
         "name": "revision-7",
-        "sharedSecretHex": "e7f2f4ec87ae8d717a8903103d41abf80ee531aac71a55c46cd15f50efc09921",
+        "sharedSecretHex": "1bedfc3a587652eb6fdeb0bf12d7f8e7e462deddb891b9ecc04a10e8d3845b42",
         "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
         "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
         "revision": "7",
         "saltHex": "acbb03879d9d7c8a37a458190200578dbad5ef033fc138972bc676590639f4c2",
         "infoUtf8": "myexodus/browser-policy/aes-256-gcm/v1",
-        "keyHex": "dcd7900c25fd01e09956ffb5c5f1848738089bf980cc46f90d47ac280d83db36",
-        "wrongSaltKeyHex": "9edaea772794f5d2921c1f83cedd51d88e17d4f90780815e99b6214a9a1645bc",
-        "wrongInfoKeyHex": "c353b93f04a419b6495ee5792ae523db85005851145483e143ca03581444e75d"
+        "keyHex": "348ca269373e0fea353ae9d21502952e8c2d35cc63ea9dd688e9963b4a60ca1d",
+        "wrongSaltKeyHex": "d38b8b02bb0b59b6339c63da67834764e9ace3c64042d6b994a50fd1891cfea3",
+        "wrongInfoKeyHex": "72b83c3d36ea4673ff7a9e065760f46b522bf9b027cc409f9f59ac625e260982"
       }
     ]
   },
@@ -289,11 +289,11 @@
     "cases": [
       {
         "name": "envelope-baseline",
-        "keyHex": "dcd7900c25fd01e09956ffb5c5f1848738089bf980cc46f90d47ac280d83db36",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1},\"signature\":\"fiAbomx64hR2gT925w9f_Elv7F8Y8UjTuqeTLYJhGnii9h6OgGcJk9wJdoTadydYpyVJkC_ABTsxvWekBOvUPA\"}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "348ca269373e0fea353ae9d21502952e8c2d35cc63ea9dd688e9963b4a60ca1d",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1,\"youtubeRestricted\":true},\"signature\":\"tdD9fSTEE4_9U7LaZmk0mAu93qekO_N1EtjvMfpIy8juDzrv_fhV84uJIRzlTvrYx74_bsfT7c3ZtDDHoaTnSw\"}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       }
     ]
   },
@@ -301,86 +301,86 @@
     "decryptFailures": [
       {
         "name": "tampered-aad",
-        "keyHex": "dcd7900c25fd01e09956ffb5c5f1848738089bf980cc46f90d47ac280d83db36",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"8\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "348ca269373e0fea353ae9d21502952e8c2d35cc63ea9dd688e9963b4a60ca1d",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"8\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       },
       {
         "name": "tampered-ciphertext",
-        "keyHex": "dcd7900c25fd01e09956ffb5c5f1848738089bf980cc46f90d47ac280d83db36",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5c89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "348ca269373e0fea353ae9d21502952e8c2d35cc63ea9dd688e9963b4a60ca1d",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "21c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       },
       {
         "name": "tampered-tag",
-        "keyHex": "dcd7900c25fd01e09956ffb5c5f1848738089bf980cc46f90d47ac280d83db36",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5d"
+        "keyHex": "348ca269373e0fea353ae9d21502952e8c2d35cc63ea9dd688e9963b4a60ca1d",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201f"
       },
       {
         "name": "wrong-nonce",
-        "keyHex": "dcd7900c25fd01e09956ffb5c5f1848738089bf980cc46f90d47ac280d83db36",
-        "nonceHex": "779f6d8ab3db0b93d4f97838",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "348ca269373e0fea353ae9d21502952e8c2d35cc63ea9dd688e9963b4a60ca1d",
+        "nonceHex": "d8a93e858d9f64f39d969899",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       },
       {
         "name": "wrong-key",
-        "keyHex": "9edaea772794f5d2921c1f83cedd51d88e17d4f90780815e99b6214a9a1645bc",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "d38b8b02bb0b59b6339c63da67834764e9ace3c64042d6b994a50fd1891cfea3",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       },
       {
         "name": "wrong-device-id",
-        "keyHex": "2b46f5997d3dc59e4feb66d32a8a1049aa00ef1d55cb5ebbb04851861b9fd8e2",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "3c43aa789aafbebba83e5cd1d78b4543c991958d0f02e20a8e56de1fef5f5abb",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       },
       {
         "name": "wrong-account-uid",
-        "keyHex": "dcd7900c25fd01e09956ffb5c5f1848738089bf980cc46f90d47ac280d83db36",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account-other\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "348ca269373e0fea353ae9d21502952e8c2d35cc63ea9dd688e9963b4a60ca1d",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account-other\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       },
       {
         "name": "wrong-epoch",
-        "keyHex": "3f5ca9b263d6ec9ccd426b458cfcc3c3c0da3c19ba5238d464d39b0ae7bd23d4",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"d5e6f7a8-b9c0-4d1e-9f2a-3b4c5d6e7f80\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "3f9fda6772f4847e8d46b6c9c8bd5bb43951bdde649eddff9ef3fbda3cf42592",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"d5e6f7a8-b9c0-4d1e-9f2a-3b4c5d6e7f80\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       },
       {
         "name": "wrong-revision",
-        "keyHex": "3ec28e2ee1bea52ce11a4d0e343fc822a0c29c0293ba4aec5c8a169564da50a9",
-        "nonceHex": "351ece8fe094cf8c90f70263",
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"8\",\"schemaVersion\":1}",
-        "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c"
+        "keyHex": "912b9711c0312ccf0910ded6a4342c33071570d05253eca0edc70e1f4cac7628",
+        "nonceHex": "1d484abb60714229ec765a8c",
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"8\",\"schemaVersion\":1}",
+        "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e"
       }
     ],
     "signatureFailures": [
       {
         "name": "wrong-policy-key",
-        "publicKeyUncompressed": "BOUUh1dExDL3RFqZJErur3EDG-idz67-UxyqQ0H708rJ3fTEn0_gFXHJmGNU3QtiK0B2QXjfrmt6jMoRHx1xGB4",
-        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1},\"signature\":\"fiAbomx64hR2gT925w9f_Elv7F8Y8UjTuqeTLYJhGnii9h6OgGcJk9wJdoTadydYpyVJkC_ABTsxvWekBOvUPA\"}",
-        "signatureBase64Url": "fiAbomx64hR2gT925w9f_Elv7F8Y8UjTuqeTLYJhGnii9h6OgGcJk9wJdoTadydYpyVJkC_ABTsxvWekBOvUPA"
+        "publicKeyUncompressed": "BLgI9lCWO6qKorCfgl6lEwNNfujYJYVwf6pup-Wfh3oY5kJwtpU0UoGQf3bNncc7RHp8idJAEtSLnZ-cux5wLYQ",
+        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1,\"youtubeRestricted\":true},\"signature\":\"tdD9fSTEE4_9U7LaZmk0mAu93qekO_N1EtjvMfpIy8juDzrv_fhV84uJIRzlTvrYx74_bsfT7c3ZtDDHoaTnSw\"}",
+        "signatureBase64Url": "tdD9fSTEE4_9U7LaZmk0mAu93qekO_N1EtjvMfpIy8juDzrv_fhV84uJIRzlTvrYx74_bsfT7c3ZtDDHoaTnSw"
       },
       {
         "name": "tampered-policy",
-        "publicKeyUncompressed": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
-        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":true},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1},\"signature\":\"fiAbomx64hR2gT925w9f_Elv7F8Y8UjTuqeTLYJhGnii9h6OgGcJk9wJdoTadydYpyVJkC_ABTsxvWekBOvUPA\"}",
-        "signatureBase64Url": "fiAbomx64hR2gT925w9f_Elv7F8Y8UjTuqeTLYJhGnii9h6OgGcJk9wJdoTadydYpyVJkC_ABTsxvWekBOvUPA"
+        "publicKeyUncompressed": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
+        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":true},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1,\"youtubeRestricted\":true},\"signature\":\"tdD9fSTEE4_9U7LaZmk0mAu93qekO_N1EtjvMfpIy8juDzrv_fhV84uJIRzlTvrYx74_bsfT7c3ZtDDHoaTnSw\"}",
+        "signatureBase64Url": "tdD9fSTEE4_9U7LaZmk0mAu93qekO_N1EtjvMfpIy8juDzrv_fhV84uJIRzlTvrYx74_bsfT7c3ZtDDHoaTnSw"
       },
       {
         "name": "tampered-signature",
-        "publicKeyUncompressed": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
-        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1},\"signature\":\"fiAbomx64hR2gT925w9f_Elv7F8Y8UjTuqeTLYJhGnii9h6OgGcJk9wJdoTadydYpyVJkC_ABTsxvWekBOvUPA\"}",
-        "signatureBase64Url": "N2YyMDFiYTI2YzdhZTIxNDc2ODEzZjc2ZTcwZjVmZmM0OTZmZWM1ZjE4ZjE0OGQzYmFhNzkzMmQ4MjYxMWE3OGEyZjYxZThlODA2NzA5OTNkYzA5NzY4NGRhNzcyNzU4YTcyNTQ5OTAyZmMwMDUzYjMxYmQ2N2E0MDRlYmQ0M2M"
+        "publicKeyUncompressed": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
+        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1,\"youtubeRestricted\":true},\"signature\":\"tdD9fSTEE4_9U7LaZmk0mAu93qekO_N1EtjvMfpIy8juDzrv_fhV84uJIRzlTvrYx74_bsfT7c3ZtDDHoaTnSw\"}",
+        "signatureBase64Url": "YjRkMGZkN2QyNGM0MTM4ZmZkNTNiMmRhNjY2OTM0OTgwYmJkZGVhN2E0M2JmMzc1MTJkOGVmMzFmYTQ4Y2JjOGVlMGYzYWVmZmRmODU1ZjM4Yjg5MjExY2U1NGVmYWQ4YzdiZTNmNmVjN2QzZWRjZGQ5YjQzMGM3YTFhNGU3NGI"
       }
     ]
   },
@@ -394,8 +394,8 @@
       "schemaVersion": 1,
       "issuedAtUtc": "2026-12-27T10:00:00Z",
       "androidPolicyKeyId": "android-policy-key-vector-1",
-      "ephemeralEcdhPublicKey": "BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw",
-      "nonce": "NR7Oj-CUz4yQ9wJj"
+      "ephemeralEcdhPublicKey": "BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI",
+      "nonce": "HUhKu2BxQinsdlqM"
     },
     "signedPayload": {
       "policy": {
@@ -424,36 +424,37 @@
         ],
         "allowList": [
           "allowed.example"
-        ]
+        ],
+        "youtubeRestricted": true
       },
-      "signature": "fiAbomx64hR2gT925w9f_Elv7F8Y8UjTuqeTLYJhGnii9h6OgGcJk9wJdoTadydYpyVJkC_ABTsxvWekBOvUPA"
+      "signature": "tdD9fSTEE4_9U7LaZmk0mAu93qekO_N1EtjvMfpIy8juDzrv_fhV84uJIRzlTvrYx74_bsfT7c3ZtDDHoaTnSw"
     },
-    "policyDigestHex": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe",
-    "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"NR7Oj-CUz4yQ9wJj\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-    "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1},\"signature\":\"fiAbomx64hR2gT925w9f_Elv7F8Y8UjTuqeTLYJhGnii9h6OgGcJk9wJdoTadydYpyVJkC_ABTsxvWekBOvUPA\"}",
-    "keyHex": "dcd7900c25fd01e09956ffb5c5f1848738089bf980cc46f90d47ac280d83db36",
-    "nonceHex": "351ece8fe094cf8c90f70263",
-    "ciphertextAndTagHex": "5d89badfbd8427437b84b12e156938f3f930ce84f65b7c0bbbcc784eed30584dbb4a441d72323fab3f22d19756eed8b2b36b5b39f30dc5334c2e3ca4e767a9e6ba59df605eeaeff0f16d47d3f6d59d8a281289e62ae11375b9da3a59400524d07b5106942727197adb80bde922a01c3222d179d0ec1233a11d56aaecf1945fd4f365ac2bb98280cc26aa9639da8044b546bd57c743c00ac7d1ef6aa7a27b4d7b26beb4f26bb00ac7bb9bd63fdd9765b8758b89c0fd6bf18b94ec315040c84e75a2304ea5d7deaef3c9e83f54d8c06189668e49ad75b53c790bed2ed08c2b1a35654a2595ade7e1d7d2b68d10cda4c6ca2bb4205b578681533514b75fc6df93bd3a4dcc55017ba4dcf2c0cad97b309f6897a0058ac60f863c6ebd2074d6676436ec3962d76d43762f0964547f9d2c96e1ab619dd2e3091db70e4669d6ae4d616cda04072c8259b4e7e6ab7848212608c805b658efd6c9ce18de45f16f41fa62aca10165e4fbd3c0a4f9ab75fceb2479ba4626d2fde2fe43b2c59e956a863a47e01ea9907c17980951a081f0332b6062778381dd668532d39de8c69337e44f2304c581e6084e507faceeae5a285dfd185fd5b108604a268787e1736bbadae5b3bd7dd8584303999fe59f70d8d6faefe722c5c05f30821da57a871e276a520e9604448f53cd114f81448ceb5a6bf37cc703176b4ca46312f9f6259945dea956d40e465b67a7caee3a403ee356ec96522bf866bbfbfbf83121ab51ad00d8a49d1905bea54157197cd02798b4494094077d9c3e1f1b2d91843339d67dbdf5cd78678598ac9673d06e5e4f30e5e16c58ecd7d1f74e584f140d044a6f0e8338ff0349338231764131d05bd890d2790bcd7543a487335d976c225c195ceb7fddaec022a2f140a3702fe35535604b3b6d932adeb5ba4bd144435379fabc6c42219a2e2e60fa5c",
-    "androidPolicyPublicKeyUncompressed": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+    "policyDigestHex": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2",
+    "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"nonce\":\"HUhKu2BxQinsdlqM\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+    "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1,\"youtubeRestricted\":true},\"signature\":\"tdD9fSTEE4_9U7LaZmk0mAu93qekO_N1EtjvMfpIy8juDzrv_fhV84uJIRzlTvrYx74_bsfT7c3ZtDDHoaTnSw\"}",
+    "keyHex": "348ca269373e0fea353ae9d21502952e8c2d35cc63ea9dd688e9963b4a60ca1d",
+    "nonceHex": "1d484abb60714229ec765a8c",
+    "ciphertextAndTagHex": "20c4c19e26eb0979d06673afa60bf66fafc7f2184e806cbd94bc17de672122d300646a02e74f45efdd89f92191ff4d6e72f60d63044171b0cd81ef6c62f80bedc549b869bb386dde2e0e5a3e0e412ee2cdb754354ad502ca9889cfca61faebcb9c921eacdb9489b1fa5fc980234074f2db7cc150a1f60e07addaaa4af1ecb8ed5c2c4efee2b2d3bda92d5c725f0281f27846dfd3616d1624e540e97764294c065cabc7102a8c1b689aff485a28f2c9223d4f98f245aa0dfdda1db14c92218d88e61672ce3aa2b108d1ae37647bffe93a44cbb5a19fad62cd741561b038532ceb21b9af77e6def3403194b9169acec9da9811421f936688040b55fbe60908b1419407df2e44d10975f4bda878f1f967780d99d127d91b87b3048cdd1dd53d8506370f1f7f7a166bbafdc8fddad24922925f7a7aa30de6f243a6ead418f79fdd147d75710ed3ba4acc92db24a04386d11101bffd3a9e48a47f3fd382d6a23c98ea3eb99ec3c38bcbf37a446de1d623650aeb1236dfc0e48ad11c903e4a8a0adcc27cf9d71b9b0447e05f87720b7025b6d209b870a5d0d96e6cf1d53b903ef3c08f27e44731ec9fe2492f56c8b9b2c77f765a0c4c550c81e545a79a3f62e26a53ad01e05212dc9858578640c61d4b2412122c3ca51141f6fd5c062ed63d612d1fd058b0e4e796940adee224b7872b4dd8b66cb57fe1d4e7743a1388da824ccb92eb0ec88f2554a12060d9b29ec38cd7acb9aa4667db9b90aee1592ad3ea5a99fb12397b5fde5eea42672c663fa0a2a7533ecfe4c52b79e62e0c20544cd7af57a1d91f959d40b6ec28643a65d7b3def9290109e4923effbb1259c9ef0418f507d1832078cd2aae6b1b0185b116cdea8519bcdc4992e1599defde942a075b1e6e773cd9a05f648534c2de10179433dbc930d7bd7a1389e5e1c7025bc6a0315820fb8ef8544e415d4a7e873250808750bac955eff4c451af87ad51d9201e",
+    "androidPolicyPublicKeyUncompressed": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
     "ephemeralPrivateJwk": {
-      "d": "6_OVnsNhBHqlz-qkLm73qTW99aMB-Xv7elv4QN6VUt4",
-      "x": "gB56npAnhfuMXhdXE5FUv-ODsikDKuOOtzDHyLbOWTE",
-      "y": "lvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw"
+      "d": "mGoy_CZT1KOgySGjQifx3UPA-BeW7XuAXNv1kyVFBwc",
+      "x": "vy6N8SrwjoOdlvJjhVDSNOnd-s0f4wq1MZYGwM3D0Ek",
+      "y": "_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI"
     },
-    "ephemeralPublicUncompressed": "BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw",
+    "ephemeralPublicUncompressed": "BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI",
     "browserPrivateJwk": {
-      "d": "MrspMJ2bQcdm7BB72JJLwdHRzV0Chn0G-UNesoIXbIk",
-      "x": "xmfWrIJbbuMhqxA_jsbhEqGP5RZNIm_jzyB_vrwvRqM",
-      "y": "cuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg"
+      "d": "bEGUvU4IFnw4cniIdRrHhpIXk8x6tjS5zgHegt6NE48",
+      "x": "lJika-qujS8fT9jz3i9HWgcpa0tDavraWnC1yMRa8n4",
+      "y": "wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI"
     },
-    "browserPublicUncompressed": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-    "sharedSecretHex": "e7f2f4ec87ae8d717a8903103d41abf80ee531aac71a55c46cd15f50efc09921",
+    "browserPublicUncompressed": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+    "sharedSecretHex": "1bedfc3a587652eb6fdeb0bf12d7f8e7e462deddb891b9ecc04a10e8d3845b42",
     "decisionCases": [
       {
         "name": "replayed-same-revision",
         "expect": "idempotent_refresh",
         "currentRevision": "7",
-        "currentPolicyDigestHex": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe",
+        "currentPolicyDigestHex": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2",
         "header": {
           "protocol": "myexodus-browser-v1",
           "accountUid": "uid-vector-account",
@@ -463,17 +464,17 @@
           "schemaVersion": 1,
           "issuedAtUtc": "2026-12-27T10:00:00Z",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "ephemeralEcdhPublicKey": "BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw",
-          "nonce": "NR7Oj-CUz4yQ9wJj"
+          "ephemeralEcdhPublicKey": "BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI",
+          "nonce": "HUhKu2BxQinsdlqM"
         },
-        "ciphertext": "XYm6372EJ0N7hLEuFWk48_kwzoT2W3wLu8x4Tu0wWE27SkQdcjI_qz8i0ZdW7tiys2tbOfMNxTNMLjyk52ep5rpZ32Be6u_w8W1H0_bVnYooEonmKuETdbnaOllABSTQe1EGlCcnGXrbgL3pIqAcMiLRedDsEjOhHVaq7PGUX9TzZawruYKAzCaqljnagES1Rr1Xx0PACsfR72qnontNeya-tPJrsArHu5vWP92XZbh1i4nA_Wvxi5TsMVBAyE51ojBOpdfervPJ6D9U2MBhiWaOSa11tTx5C-0u0IwrGjVlSiWVrefh19K2jRDNpMbKK7QgW1eGgVM1FLdfxt-TvTpNzFUBe6Tc8sDK2Xswn2iXoAWKxg-GPG69IHTWZ2Q27Dli121Ddi8JZFR_nSyW4athndLjCR23DkZp1q5NYWzaBAcsglm05-areEghJgjIBbZY79bJzhjeRfFvQfpirKEBZeT708Ck-at1_OskebpGJtL94v5DssWelWqGOkfgHqmQfBeYCVGggfAzK2Bid4OB3WaFMtOd6MaTN-RPIwTFgeYITlB_rO6uWihd_Rhf1bEIYEomh4fhc2u62uWzvX3YWEMDmZ_ln3DY1vrv5yLFwF8wgh2leoceJ2pSDpYERI9TzRFPgUSM61pr83zHAxdrTKRjEvn2JZlF3qlW1A5GW2enyu46QD7jVuyWUiv4Zrv7-_gxIatRrQDYpJ0ZBb6lQVcZfNAnmLRJQJQHfZw-HxstkYQzOdZ9vfXNeGeFmKyWc9BuXk8w5eFsWOzX0fdOWE8UDQRKbw6DOP8DSTOCMXZBMdBb2JDSeQvNdUOkhzNdl2wiXBlc63_drsAiovFAo3Av41U1YEs7bZMq3rW6S9FEQ1N5-rxsQiGaLi5g-lw",
-        "policyDigestHex": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+        "ciphertext": "IMTBnibrCXnQZnOvpgv2b6_H8hhOgGy9lLwX3mchItMAZGoC509F792J-SGR_01ucvYNYwRBcbDNge9sYvgL7cVJuGm7OG3eLg5aPg5BLuLNt1Q1StUCypiJz8ph-uvLnJIerNuUibH6X8mAI0B08tt8wVCh9g4HrdqqSvHsuO1cLE7-4rLTvaktXHJfAoHyeEbf02FtFiTlQOl3ZClMBlyrxxAqjBtomv9IWijyySI9T5jyRaoN_dodsUySIY2I5hZyzjqisQjRrjdke__pOkTLtaGfrWLNdBVhsDhTLOshua935t7zQDGUuRaazsnamBFCH5NmiAQLVfvmCQixQZQH3y5E0Ql19L2oePH5Z3gNmdEn2RuHswSM3R3VPYUGNw8ff3oWa7r9yP3a0kkikl96eqMN5vJDpurUGPef3RR9dXEO07pKzJLbJKBDhtERAb_9Op5IpH8_04LWojyY6j65nsPDi8vzekRt4dYjZQrrEjbfwOSK0RyQPkqKCtzCfPnXG5sER-Bfh3ILcCW20gm4cKXQ2W5s8dU7kD7zwI8n5Ecx7J_iSS9WyLmyx392WgxMVQyB5UWnmj9i4mpTrQHgUhLcmFhXhkDGHUskEhIsPKURQfb9XAYu1j1hLR_QWLDk55aUCt7iJLeHK03Ytmy1f-HU53Q6E4jagkzLkusOyI8lVKEgYNmynsOM16y5qkZn25uQruFZKtPqWpn7Ejl7X95e6kJnLGY_oKKnUz7P5MUreeYuDCBUTNevV6HZH5WdQLbsKGQ6Zdez3vkpAQnkkj7_uxJZye8EGPUH0YMgeM0qrmsbAYWxFs3qhRm83EmS4Vmd796UKgdbHm53PNmgX2SFNMLeEBeUM9vJMNe9ehOJ5eHHAlvGoDFYIPuO-FROQV1KfocyUICHULrJVe_0xFGvh61R2SAe",
+        "policyDigestHex": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
       },
       {
         "name": "same-revision-different-digest",
         "expect": "integrity_failure",
         "currentRevision": "7",
-        "currentPolicyDigestHex": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe",
+        "currentPolicyDigestHex": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2",
         "header": {
           "protocol": "myexodus-browser-v1",
           "accountUid": "uid-vector-account",
@@ -483,19 +484,19 @@
           "schemaVersion": 1,
           "issuedAtUtc": "2026-12-27T10:00:01Z",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "ephemeralEcdhPublicKey": "BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw",
-          "nonce": "ojuDYbmF7Ai_zMFk"
+          "ephemeralEcdhPublicKey": "BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI",
+          "nonce": "RD0JR4R_F9lWFch2"
         },
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T10:00:01Z\",\"nonce\":\"ojuDYbmF7Ai_zMFk\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
-        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:01Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1},\"signature\":\"nIO_pLIhP-PF-mY3a1fSDDRfciOVrvXqBMGLwjbr0ltPdwgFne-JN1VsH61aCrNQ8I1YGsaJ1dIUUHJ2faRpnA\"}",
-        "ciphertext": "JBA8mqyA3kr6ROhaHlm1s5YYJlD0B06PNIL6CA_TJd-58qYiBWms0-pbdj4OTQgxTNgWSoW52nIfpo08xjs0OzWiSdWionmDe95zYYQoom7Br_XxWE9chDnZtQK66_5y1prAsDVeKPUGqthftgTtegOl_TB_diSP0JbLDHZ1HIkbnORkWlJxMD7bkSvW6eE0uYTQiX2FVjcuKQXt6vBR5USJ8qGFR3b8gpPPyfPhOIaBSp6R_BdPy-C9UBFd1DBJ5tu5iuX6xGZfYavYndyQ-CuOM1c9HQhFTkl2Pq97J14pGXZaGgJHxsrRiIPP2aUkcmonYYxpfmUK-s6EiFASN8SQRFfdemqQc9uNEAkpKiUiUiUyy83TGTgbCFAfsZhBumWu9HeVEQBNG-by0gsjigrWSTGMAEnSzXOuHB1gd-7ukm6e1z7NvSfQFA9MHNI9_Kl4BH9CJeg-2bC88bw3jLKSvsl2hvSg_CzltRb3HlrVRDxLqtwjicTrkx1T03oVi1FUTZ3Ssy1DsVoQTcgfzA4COVNVuxQWn6fJ0KhFeFskyl-ZSR4PbDOp24hzie9dI6YfQ9dtCNpDk96eMvoJzdKzo59hS7ssOhhZRSFHS0j_Hh80Mfr_X5ysa9JAba8WMySBUPDR0xX5yYluV4aDgp2EpwfysNfiGYG19KGMN-LBOd99_7bkTo6FrbW5gBf9iHHKs2RwvxcWVZY3NZ2B9OTZ3fDj3lQsohd0BSHwN4T3tB_auTmR91YoZJYYS-umoMuKcDeCI4hqKMso7wZDINSenJMOPrenP4BbN9g-aYSUnVgUi6iYEAfPQxOKhXLFHvFB7cTqe0y0hqjsCDmKdzJlQgQRSzQp1Cwx65g9oB7r8zYrOp7H96j-Ro7rzu_Ry7M",
-        "policyDigestHex": "1e4f923a5e4d8127fd66d1b8fa232e86ea3d2ae4ab2f45065a869234c3718aa8"
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T10:00:01Z\",\"nonce\":\"RD0JR4R_F9lWFch2\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"7\",\"schemaVersion\":1}",
+        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T10:00:01Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"7\",\"schemaVersion\":1,\"youtubeRestricted\":true},\"signature\":\"ffG8ntA8RjPitrEhPj4ZTJIDpEjGbtQRUE79nG5dXyLl-o1JcDfqdzhWoJoXhyW23eIuMPPL3b6TkvKwE05owg\"}",
+        "ciphertext": "d44CRpuzvnDscCOa_GlX5EQeHgQI3T0cRe-DdTwl-2bXVXF8LyYaJHLaIwcGxusJ3LeRtCWNUGExvqAXOaTwigAg9Qm-jnCNuuxF4-h0VdebnneE16DvbthPZDPqTxY_E4Lolj0sX-R3LMo1E8Cxl0MqR8KTj4rD1gRiIjjWwf-dYYjo_x15tBekfHUfWCJazkvGwDhLh3lwYx0kvcWT_98CmRl7fO7xEseN5D26a6YHaCqJWW6jswQuxQC7kOhibgcJuH3AtGmbpQkqKTaIWN7PPtCixwQbnSDmej0CbCOBjM1JkBs7U6-j3PGhhnBaU1I1GXJEtkVV6IY10-NyAl2L8JphG65IbMPo0sqjP1qJNDKxouVmit1r2gvF0yXh9-NNqn6TAhMDDhqgiP9onu4L7anWYEp9DuGI2SeLMczLwbvIDG5raQoqDIx0ExQzdUU2sgHwExs8fSGQXfK8wDvp2BN2DjfG0NmznV-t7Y28QEOmsFMEQvbG7okBHjC9wOWUH054SQX6yP4nxVsdcF3TULtuua_lrwCILeJyfKLG-Ney9b4kZNqjclgti7fqGw7LUl-YnvNtVgydmventPQbcF1RZxLQMWHL1G83Qqii7OfmNJUzINfgwIBfZ79e5FVWnMGl95mOVRhn_ZsG0RYFGrIJhoMBfRH_0QPVMfqBgdbJLfo4Q_dZLquB1BUCp9KPbroyVPTLe10KGGdwHbiC7Dy1YW7a0Jxfx2gjybvOYJN4t2GX-xI5CKq4J0rqEBa-wqTcfnUDA5_PRtcKA7gqO11K8fVSAXT1oLSo_tFJSn-MTN5quliLwCuK_qDEey_wkboj1hSN8WoGtie2mKSh-S-lqYAlPNJr2DwfbPyGk8puUGcz5VffM8b5SAG9FQbgCvkCQ_yITcAovSuIVEJvliejkQn5Ab9A",
+        "policyDigestHex": "4846e141b5793b14227cd483c58a5c616b2c01c87bbac062518dfb7980ec5741"
       },
       {
         "name": "lower-revision",
         "expect": "revision_lower_rejected",
         "currentRevision": "7",
-        "currentPolicyDigestHex": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe",
+        "currentPolicyDigestHex": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2",
         "header": {
           "protocol": "myexodus-browser-v1",
           "accountUid": "uid-vector-account",
@@ -505,13 +506,13 @@
           "schemaVersion": 1,
           "issuedAtUtc": "2026-12-27T09:00:00Z",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "ephemeralEcdhPublicKey": "BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw",
-          "nonce": "LS-BivbOmfYqNVnq"
+          "ephemeralEcdhPublicKey": "BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI",
+          "nonce": "3rWyTrv0LyBRC3pA"
         },
-        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BIAeep6QJ4X7jF4XVxORVL_jg7IpAyrjjrcwx8i2zlkxlvofjeZmAr6oOXBdXxvohjInpz4CN-gWGlkWQ4o7_pw\",\"issuedAtUtc\":\"2026-12-27T09:00:00Z\",\"nonce\":\"LS-BivbOmfYqNVnq\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"6\",\"schemaVersion\":1}",
-        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T09:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"6\",\"schemaVersion\":1},\"signature\":\"olWvyLnODnsZX1GHA4ZFXkq9STPVCzZJjGDagjewQZtRQYgHACt3HvrByhDls7vGqhW6FzkPA-EqtRXCUt8KyA\"}",
-        "ciphertext": "dyHg6FNTGTYz5zGcnRlOPoVrDaYy7O-0MMRS2Y4EJr-9gT764bn8p_fATXCOes-5Wo4xLaKMtlBno-u_BwQWBI07HcoihIHxyllUmJ409bbV0T4MC-HikTtCuY5FkEjNu2jdsPSP05Fk1uP6dfScPXsYgfS-UemFr-Q241rUcfmr2AEF5AeDJB_rfuSj52KYyz1iksOzu5ddRGG98NM0LEbw9NYnEXMfZqCl1BiC4aGav2X3Gt097aSR0BW1bcr-iJkiv8RUKk5ke7LooFjQNWMYCvohI71Bv9rmlKETYfNqoDJ8bd1eZiJnAQ3JH7QOth6qXtakhuoBciaS5HOIVsxl4PG1HXvV90-31h7uvkqe6_DxqiVN4Yuzk3ul3tsDSbNf5En1-WHbNrALWbFjNprlKCBz9LWn2Q_Ll6kvlKCNuuqR3JTumOMMP4fNXLgieaVZIZOcSZ8ShK0Lv9XK2QPGZFPC4LhNzUxjr_9WRlmhPxUzQFgWeyiSzX3oIX3mDiC7GSk-Xquo1JR8DUkF6R4_T96hC3-Kh1m73eqONT_Eycp0Cggf-OvhEILRUeFC5g36Uz8yg1nPufaJIo-QYnnV01bQr2Y_RvutZ4YzSGI56sI7Y6G1PjLpQIc-1AYX-ZUSeEDnlDlhilkRl_Ry5Oru16eIoXGFOgCyFos20Z8eujUZ3MZ2AMvraA12aPAp4SctcUKDLwpIxvITNmY_NMr25gRtE0D3vqhB0RrxdQnn2wYzreli2GXmaGrLpvVd8_DDj1qaw__x32X1xLfKsPnMcVAE_HQv-noRUvYw1IOgERad8KPgZBk3dmMIJB2mNVzn-DRE5bef6KoUdFFPrGdkkfCy3DVTmml28kIW5XvAegEsejCpeH2G3oLJ-o1G1ks",
-        "policyDigestHex": "4e49e8f6b8eb0599c4c1d60d81e5abc315942ffa21c4fb7be53060a6eb92b055"
+        "aadText": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"ephemeralEcdhPublicKey\":\"BL8ujfEq8I6DnZbyY4VQ0jTp3frNH-MKtTGWBsDNw9BJ_VT8TFJ2Ey_V1vxa3hohuw3BCHpu-ToRJ5-kqEXicEI\",\"issuedAtUtc\":\"2026-12-27T09:00:00Z\",\"nonce\":\"3rWyTrv0LyBRC3pA\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"revision\":\"6\",\"schemaVersion\":1}",
+        "plaintextText": "{\"policy\":{\"accountUid\":\"uid-vector-account\",\"allowList\":[\"allowed.example\"],\"categoryToggles\":{\"adult\":true,\"gambling\":true,\"social\":false},\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"issuedAtUtc\":\"2026-12-27T09:00:00Z\",\"personalRestrictions\":[{\"domain\":\"restricted.example\",\"expiresAtUtc\":\"2026-12-28T10:00:00Z\",\"ruleId\":\"11111111-1111-4111-8111-111111111111\"},{\"domain\":\"permanent.example\",\"expiresAtUtc\":null,\"ruleId\":\"22222222-2222-4222-8222-222222222222\"}],\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"revision\":\"6\",\"schemaVersion\":1,\"youtubeRestricted\":true},\"signature\":\"fp8rejWBa6KWBXZ7y5qI9BjL-lukiysc5EM7aZFgFL_BnROiN78TkBQf-HOSZNiiX26nEePvOBKm4J6cD4l5Fw\"}",
+        "ciphertext": "Zl6QzoXhaFoRJpSdHUG0sBhH3KWOJomvGOPaZ51rkR4_X2I6GrMJ8fbk5pjl3KxkzNoFNmCKgo-7n4wZv7LwJz0nB2373wvkgkYhPBEMJDHlTyxpNOJ3SsnNKc2MWrWfK84_291ql7MTE0JJSUSmszvmVrHR2PoClLL8871bdwDRdEi7m5mM8PAXUQ18ihZUHFDGr3Ha0EKFtTHwuwcRB2gI_RILh2t5fl5hXZtTi0_uuYh4RoJlWt0xdxqzGWFdTzm_2a7ReiMsET9nkFfeX67aQIDK79AIanMeTmfTG0MBAzkeXqHvvd6i78GdRWMNg2nCz789Wu9b0ZUmIQqk3Dg4pvYb6wqbCpwBgOKmWEZCdhxqLiB9KhT1BfDHl6U-rz_BIQ5urAoVzUJ58OFHjsEvsYK7_tPTSzyrGlgZaJQkdWgqbY49KwBSlJWMPnxcQbWwOO1HGvNZdJ1kNS6fo0Cq34nwHGV9NIMCSyCa8mBIZWm1yGBdBt2L1KR2lVPTNhbVg8m2b5CqrtGzELag84cG72AS1kqaHEzlVbLAq-qa5j7noSuCaDRyAFM6LbCKeYMkLnmcDhu-NcMANgGhP0YFjEVLJwGhxL5hvqxjPRMMdSgDRgF66EvluQEj6P4Tji_BNOJrzkiOjGVidZbJUwAG38Fbk7Qx2wI487XSZryYXcexfJ4AWsNHGT_3XAI_FVxQAlpn56kUeCRvO3zJsSp8-2R-ol9UeY5M2gQIejRGBqLXSnuUlwMpd8hh8o2cedmtVOXMfUaR3X6U026V4rLVg0iT__9Z8exMf-c4qj0OMUW5v7rEoITAQc3QPgG0IQUlB14b9Su7GrBIWNGmm1131GWwxwBQ1gstiiboUf2JrKV2PhjbjKDymTzlNGe6C2uZhFUs42PSw3wZGyZBW-iVlDQ5gpskhF_e",
+        "policyDigestHex": "979454da63b35979b04c11bc9e35e143a55f85d2a99bc4d7f1dbd2a5d92d5723"
       }
     ]
   },
@@ -522,308 +523,308 @@
         "changedField": null,
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "de7cd0b6bc044e566cf17aa8ac6010627fcbb8dc519a4d017552c784d0b09ba4",
-        "code": "32721846"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "b59463446121a2687b353b5328e63acca431b600150209a03c85843b85e9a6af",
+        "code": "46400836"
       },
       {
         "name": "code-leading-zero",
         "changedField": "sessionId",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "AAAACKK8o6oJ1BIsqpQT_MpXVvKjxJwf",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "AAAAGyyNgPn9smhwSyUZLQGWVpvqBRYo",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"AAAACKK8o6oJ1BIsqpQT_MpXVvKjxJwf\"}",
-        "digestHex": "59fa147bbbfa93912567d48aee35aef136af35c930e6bfe3514251cb9165ab7d",
-        "code": "09561467"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"AAAAGyyNgPn9smhwSyUZLQGWVpvqBRYo\"}",
+        "digestHex": "a14b8011d4a6fd4034dd6ccc465737af799d633a294c911f64dac10e3630be7a",
+        "code": "06079761"
       },
       {
         "name": "mutation-sessionId",
         "changedField": "sessionId",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "6k8E3Ga71bujYGRgUER51JSkTJbyRUha",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "WjlKCnvd0pJ-RjlV1gzfu1XG4ZBMzWfk",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"6k8E3Ga71bujYGRgUER51JSkTJbyRUha\"}",
-        "digestHex": "60ef7221cb81acb3841a62298004eb34db3cc2b2e27a26e1e3e053bc2ed11a13",
-        "code": "26305057"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"WjlKCnvd0pJ-RjlV1gzfu1XG4ZBMzWfk\"}",
+        "digestHex": "d9100d931c6d7b3cf98092e1e8b5b83ad8ed8f652b5474b3b32eb9c7835a8ca5",
+        "code": "41707923"
       },
       {
         "name": "mutation-serverNonce",
         "changedField": "serverNonce",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "xghTqHViksb4RZeD_mTqHhCFWe7mEoRxvYlThJslFgM",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "-TwGnfbEpl9tQ_GZ9oIza_ocMy2-6QDpgBcGTHnTpls",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"xghTqHViksb4RZeD_mTqHhCFWe7mEoRxvYlThJslFgM\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "dbbe314455a8b513e872f32f394b88e3a4c534ed8e8b200232eaf7dbb500264c",
-        "code": "86674756"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"-TwGnfbEpl9tQ_GZ9oIza_ocMy2-6QDpgBcGTHnTpls\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "121ba1304005fec1cd58f885cbb3050b2396e0ce09d40b63f416b1be036cacbe",
+        "code": "03800624"
       },
       {
         "name": "mutation-accountUid",
         "changedField": "accountUid",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account-2",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account-2\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "df69a44e4bd850a1174228bae6083fcf9e58b5f70f68bebc8616fb3b80332015",
-        "code": "48242510"
+        "jcs": "{\"accountUid\":\"uid-vector-account-2\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "46b3450f5ad92e280148c201387aebb6f193adbe1fd0e5e26bfd85fb8af84bf2",
+        "code": "86153743"
       },
       {
         "name": "mutation-deviceId",
         "changedField": "deviceId",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "d8b1b805bb47530566b0ba38b796cce4db03008e39099fbe64eb263780f0de95",
-        "code": "35525637"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "781a3daf7ddb7c7ea7086a741f3668830f0f694fe255b8a05f6676194ee2c554",
+        "code": "14985647"
       },
       {
         "name": "mutation-browserFamily",
         "changedField": "browserFamily",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "firefox",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"firefox\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "24596c73e7991b8b607728ac69b931245752742b96793a5d0bab7ca227bb47f1",
-        "code": "09840243"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"firefox\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "1d327770942bab5d6fd5a223a154d97ef77e2350d04c5377236d83c3a0554129",
+        "code": "89846640"
       },
       {
         "name": "mutation-browserEcdhPublicKey",
         "changedField": "browserEcdhPublicKey",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BL2vaTh3X3CFWXH-O8fry3Dki-2lY0NBQ3d0vtXtqmGeWoNb5JB7zH45i3O94Lm0UDESsAHRLsk_cqGJXOf9EQ8",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BAcSgoGTvilyHSxmwQj7ENKXw9nyAw-U-lG3znPBH-4ofZ78WW_fchYzGi_3BQ7ExIYcCMIUFBgNKMe6_NWrvn8",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BL2vaTh3X3CFWXH-O8fry3Dki-2lY0NBQ3d0vtXtqmGeWoNb5JB7zH45i3O94Lm0UDESsAHRLsk_cqGJXOf9EQ8\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "c48b45af97ef1047736609b7f497b8716cae2f54ff7658fcbb3bfbd785e30f53",
-        "code": "97461679"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BAcSgoGTvilyHSxmwQj7ENKXw9nyAw-U-lG3znPBH-4ofZ78WW_fchYzGi_3BQ7ExIYcCMIUFBgNKMe6_NWrvn8\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "877d7b703f372d5e3fbe48a4fb258a7e0c786b031c36de2e48570bde122bd1f9",
+        "code": "73147760"
       },
       {
         "name": "mutation-browserSigningPublicKey",
         "changedField": "browserSigningPublicKey",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BPf7uVZyD8SRP3mQDgc4w8iK7bNFxkbD-TsnAJMdpdu45ODghLutfZobhr0y8dIfwEaNMS68Ai2BxJ40kSShsxo",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BDVwrGGpBpbZeYetiDECDB27RxqivSn4C-SBq4oUV-8JKCWww0mzVhRtufQYHOnsmp-l222Bi3JrbEMMOJJJxOs",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPf7uVZyD8SRP3mQDgc4w8iK7bNFxkbD-TsnAJMdpdu45ODghLutfZobhr0y8dIfwEaNMS68Ai2BxJ40kSShsxo\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "98cd75e842cf629f5ef2d25ecf32f04612137caf055ac9044c5bc98c93810041",
-        "code": "63601896"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BDVwrGGpBpbZeYetiDECDB27RxqivSn4C-SBq4oUV-8JKCWww0mzVhRtufQYHOnsmp-l222Bi3JrbEMMOJJJxOs\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "b9ed863004a50e228bf2d5d70af6aed0b05b4cc7b5f6c7a646c6ff99f060c11b",
+        "code": "19351344"
       },
       {
         "name": "mutation-androidPolicyKeyId",
         "changedField": "androidPolicyKeyId",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-2",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-2\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "7f46e9627cef49ed13a2c92174c64000e9c1a677d7e2c7d51072be034a04cc83",
-        "code": "35353698"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-2\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "fa105a9f26047017d199e5e0c90425d4e802001632e9defcabfe8d680f7fd932",
+        "code": "95375775"
       },
       {
         "name": "mutation-androidPolicyPublicKey",
         "changedField": "androidPolicyPublicKey",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BKFCYihlfS66Uncf3AYvEqBT3AxUMcydJhF-W7PCLH5fL562FQkT_2A0jnrBZwzMHJSggZyH5i05_2Zd1_TtRZU",
+          "androidPolicyPublicKey": "BDoe32DnSBr6EHe_hoeLfLuzsUCxmY2VUu9dspNkMTxy5rAtj-AOPHgBxlplhb0fNVU-YycDV-EcM2qoR8AlVyI",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BKFCYihlfS66Uncf3AYvEqBT3AxUMcydJhF-W7PCLH5fL562FQkT_2A0jnrBZwzMHJSggZyH5i05_2Zd1_TtRZU\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "7ea19ff189e0d357218538e4188e4e9dde6482ed88e0cc0c76834a07bcc1aec0",
-        "code": "24521457"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BDoe32DnSBr6EHe_hoeLfLuzsUCxmY2VUu9dspNkMTxy5rAtj-AOPHgBxlplhb0fNVU-YycDV-EcM2qoR8AlVyI\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "8afebb6208b6bd5e2e9802fcf6989c80a802a6d47d32c1fb264fd2012fe056a6",
+        "code": "31949922"
       },
       {
         "name": "mutation-policyEpoch",
         "changedField": "policyEpoch",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "d5e6f7a8-b9c0-4d1e-9f2a-3b4c5d6e7f80",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"d5e6f7a8-b9c0-4d1e-9f2a-3b4c5d6e7f80\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "05588dd52e75e99d2879511c18f3030fda96096345ed3d0b0de112c99df36e0c",
-        "code": "89689557"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"d5e6f7a8-b9c0-4d1e-9f2a-3b4c5d6e7f80\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "1db7bed5a112cbbc1bd0243f707d037ec04e04b31e804ba8a9955e1b8794b2c4",
+        "code": "98581205"
       },
       {
         "name": "mutation-initialPolicyRevision",
         "changedField": "initialPolicyRevision",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "8",
-          "initialPolicyDigest": "def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe"
+          "initialPolicyDigest": "5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"def0b23da18197e655c614893a91f82683165cc07a9d98217731928f4754c5fe\",\"initialPolicyRevision\":\"8\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "2a28fa4be760ee65f2c140d75cbe1bbd1f11625e91ee69a588d32e10eaae2b76",
-        "code": "07328587"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"5a4397b8779b26b2b1f1b4579089603ebf57e87b1a27560376eafbc1fd6b00a2\",\"initialPolicyRevision\":\"8\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "3c661e8fbd0a58b520b249d26b551ee90b4fa336c6d06ca35b64b0d6abd594cc",
+        "code": "13325455"
       },
       {
         "name": "mutation-initialPolicyDigest",
         "changedField": "initialPolicyDigest",
         "transcript": {
           "protocol": "myexodus-browser-v1",
-          "sessionId": "mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg",
-          "serverNonce": "avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4",
+          "sessionId": "I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5",
+          "serverNonce": "pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ",
           "accountUid": "uid-vector-account",
           "deviceId": "7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f",
           "browserFamily": "chromium",
-          "browserEcdhPublicKey": "BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg",
-          "browserSigningPublicKey": "BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU",
+          "browserEcdhPublicKey": "BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI",
+          "browserSigningPublicKey": "BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4",
           "androidPolicyKeyId": "android-policy-key-vector-1",
-          "androidPolicyPublicKey": "BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY",
+          "androidPolicyPublicKey": "BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew",
           "policyEpoch": "c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f",
           "initialPolicyRevision": "7",
-          "initialPolicyDigest": "ade850f0998138e4fee1a35ca5dbcd9e447bb18f65a54cd14a1782a562e235d3"
+          "initialPolicyDigest": "e37003b3554771cc4f779be3432f85f870f5051590757af2fccad58bb1b22be8"
         },
-        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BPavaBmRP7R6G7OSybuisBe2lXu7lf-1twwGb0AgSAWTOsZ0hnBztJqURqg7b3JRXbayqZy0LWlKFvGTukatOgY\",\"browserEcdhPublicKey\":\"BMZn1qyCW27jIasQP47G4RKhj-UWTSJv488gf768L0ajcuAatMXcVydJFSpIPqgExHBpWBBxRzyEqIIxzkYH-Dg\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BHZ7K5hW7zOJubHCudCSAmROhbaNHxkGoy8_Pq5MLGOV-EJ0naDIwiElpuumOWTIgQkuk9xKZNKewJcgz1XPyQU\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"ade850f0998138e4fee1a35ca5dbcd9e447bb18f65a54cd14a1782a562e235d3\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"avJ-J5-aIkylMhCQQFOnSoy6PobEToeSed3QQW8YiP4\",\"sessionId\":\"mTcWwd6jYwE9e1VT9U1dYbhRuowvdbqg\"}",
-        "digestHex": "666abfcfc99989edabf48a63d2ecb5c29d67c7efb0905cae711fb3f84f8f6721",
-        "code": "18271951"
+        "jcs": "{\"accountUid\":\"uid-vector-account\",\"androidPolicyKeyId\":\"android-policy-key-vector-1\",\"androidPolicyPublicKey\":\"BMMthHtipVzMxQNabQsm-M-a8rrpIyR-m-dKXOBTN0ff33_DkNIS_gcJz4H5shUhbTyxpyAWf_6L5EcCg8Zolew\",\"browserEcdhPublicKey\":\"BJSYpGvqro0vH0_Y894vR1oHKWtLQ2r62lpwtcjEWvJ-wWOEk_cf4tWWTO3VXIiNOGehzITndDpjLd96Hj7EAWI\",\"browserFamily\":\"chromium\",\"browserSigningPublicKey\":\"BPNNqLaJ-DyAYKeVOTOp6Oga5jictEJv5KOrfDH0n6dGKalaO9FSym5Yeght1STmASCtgN7MGGem4EEjdxRNXj4\",\"deviceId\":\"7b0e6c3a-2f1d-4a6e-9c5b-1a2b3c4d5e6f\",\"initialPolicyDigest\":\"e37003b3554771cc4f779be3432f85f870f5051590757af2fccad58bb1b22be8\",\"initialPolicyRevision\":\"7\",\"policyEpoch\":\"c4d5e6f7-a8b9-4c0d-8e1f-2a3b4c5d6e7f\",\"protocol\":\"myexodus-browser-v1\",\"serverNonce\":\"pr4nZ3WLXp5MzjkWgJR6hLHFxEdv6Ral9C_b-bUFKjQ\",\"sessionId\":\"I3VNUHsmk8v8OIWmH_FaFwzF1OH389G5\"}",
+        "digestHex": "947663ee2643b962e681ae30c807321ee8a6b9986c61cf3db4fb1960d498edf5",
+        "code": "90786798"
       }
     ]
   }

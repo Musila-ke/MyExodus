@@ -16,6 +16,8 @@ import java.net.URL
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1085,6 +1087,26 @@ class BrowserApiClientTest {
         pendingUnpairRequestId = null,
         uninstallSignalReceivedAtServerMs = null,
     )
+
+    @Test
+    fun networkConnectionRunsOffTheCallingThread() = runTest {
+        val caller = Thread.currentThread()
+        var connectionThread: Thread? = null
+        val connection = FakeConnection(
+            status = 200,
+            body = json(obj("devices" to JsonValue.Arr(emptyList()), "nextCursor" to JsonValue.Null)),
+        )
+        val client = BrowserApiClient(
+            baseUrl = "https://api.test",
+            openConnection = {
+                connectionThread = Thread.currentThread()
+                connection
+            },
+        )
+        client.listDevices(BrowserAuthToken(UID, "id-token"), REQUEST_ID)
+        assertNotNull(connectionThread)
+        assertNotSame(caller, connectionThread)
+    }
 
     private fun obj(vararg pairs: Pair<String, JsonValue>): JsonValue.Obj = JsonValue.Obj(linkedMapOf(*pairs))
 

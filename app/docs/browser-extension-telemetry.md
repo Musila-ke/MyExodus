@@ -249,4 +249,6 @@ app/
   - The extension-side `telemetry` status dimension is surfaced in the options Status card
     ("Category reporting") from Step 14 (ADR #373, `browser-extension-status-permissions.md`);
     the popup does not show it.
-  - D5 SafeSearch addendum is still missing (not referenced by this step; no invented constants).
+  - D5 SafeSearch shipped 2026-12-28/29 (ADR #376 search-engine rewrite rules; ADR #377
+    YouTube Restricted Mode) — not referenced by this step; see
+    `browser-extension-safesearch-addendum.md`.

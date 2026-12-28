@@ -8,6 +8,7 @@ import {
   MESSAGE_PAIRING_STATE,
 } from '../../core/messages.ts';
 import type { PairingPhase, PairingSnapshot } from '../../core/pairing/flow.ts';
+import { readHostAccess } from '../../core/status/permissionHealth.ts';
 import type { SyncStatus } from '../../core/sync/coordinator.ts';
 
 const api = getBrowserApi();
@@ -53,7 +54,7 @@ const ERROR_TEXT: Record<string, string> = {
 const FALLBACK_ERROR_TEXT = 'Pairing stopped with an unrecognised error. Nothing was saved. Start again.';
 
 const SYNC_TEXT: Record<SyncStatus, string> = {
-  synced: 'The policy was applied and protection is on.',
+  synced: 'This browser synced with your account.',
   not_paired: 'The first sync will run shortly.',
   recovery_required: 'Open settings for details about the next step.',
   revoked: 'Open settings for details about the next step.',
@@ -76,7 +77,7 @@ const PHASE_DETAIL: Record<PairingPhase, string> = {
   idle: 'Pairing starts in the exact browser profile you want protected. This page shows a QR code for your MyExodus Android app to scan directly from this computer screen.',
   awaiting_scan: 'On your phone, open MyExodus and scan the QR code. Keep this page open until your phone approves this browser.',
   approved: 'Your phone approved this browser. Check that the eight-digit code below matches the one on your phone, then confirm here.',
-  completed: 'This browser is paired.',
+  completed: 'This browser profile is linked to your account.',
   cancelled: 'Pairing was cancelled and nothing was saved on this browser.',
   expired: 'The pairing session expired before it was confirmed. Nothing was saved.',
   failed: 'The pairing did not complete and nothing was saved on this browser.',
@@ -179,6 +180,9 @@ function render(snapshot: PairingSnapshot): void {
   setText('pairing-title', PHASE_TITLE[phase]);
   setText('pairing-detail', PHASE_DETAIL[phase]);
   for (const block of PHASE_BLOCKS) setHidden(block, block !== BLOCK_BY_PHASE[phase]);
+  if (phase !== 'idle') setText('idle-status', '');
+  if (phase !== 'awaiting_scan') setText('scan-status', '');
+  if (phase !== 'approved') setText('confirm-status', '');
 
   if (phase === 'idle') {
     setText('idle-status', errorText(snapshot.errorCode));
@@ -207,7 +211,8 @@ function render(snapshot: PairingSnapshot): void {
       snapshot.syncStatus === null
         ? 'The policy will sync now.'
         : SYNC_TEXT[snapshot.syncStatus];
-    setText('completed-detail', `This browser is paired. ${syncText}`);
+    setText('completed-detail', syncText);
+    void renderCompletedNextStep();
   }
   if (phase === 'cancelled' || phase === 'expired' || phase === 'failed') {
     setText('terminal-detail', phase === 'failed' ? errorText(snapshot.errorCode) : PHASE_DETAIL[phase]);
@@ -215,6 +220,22 @@ function render(snapshot: PairingSnapshot): void {
 
   renderCountdown();
   if (phase === 'awaiting_scan' || phase === 'approved') schedulePoll();
+}
+
+async function renderCompletedNextStep(): Promise<void> {
+  const hostAccess = await readHostAccess(
+    api.permissions,
+    api.runtime.getManifest().host_permissions ?? [],
+  );
+  if (currentPhase !== 'completed') return;
+  setText(
+    'completed-next',
+    hostAccess === 'missing'
+      ? 'Next step: open settings and allow site access so MyExodus can block sites.'
+      : hostAccess === 'restricted'
+        ? 'Next step: open settings and set site access to all sites.'
+        : '',
+  );
 }
 
 function schedulePoll(): void {

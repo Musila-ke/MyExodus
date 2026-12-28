@@ -164,16 +164,24 @@ function packFetchRouter(routes) {
 // Browser getDynamicRules() shape: unset optionals come back as null and extra fields appear.
 function browserShape(rule) {
   const redirect = rule.action.redirect;
-  const action =
-    rule.action.type === 'redirect'
-      ? {
-          type: 'redirect',
-          redirect:
-            redirect.extensionPath !== undefined
-              ? { extensionPath: redirect.extensionPath, url: null }
-              : { extensionPath: null, url: redirect.url },
-        }
-      : { type: rule.action.type, redirect: null };
+  let action;
+  if (rule.action.type === 'redirect') {
+    if (redirect.transform !== undefined) {
+      action = { type: 'redirect', redirect: { transform: structuredClone(redirect.transform) } };
+    } else if (redirect.extensionPath !== undefined) {
+      action = { type: 'redirect', redirect: { extensionPath: redirect.extensionPath, url: null } };
+    } else {
+      action = { type: 'redirect', redirect: { extensionPath: null, url: redirect.url } };
+    }
+  } else if (rule.action.type === 'modifyHeaders') {
+    action = {
+      type: 'modifyHeaders',
+      redirect: null,
+      requestHeaders: structuredClone(rule.action.requestHeaders),
+    };
+  } else {
+    action = { type: rule.action.type, redirect: null };
+  }
   const condition = {
     requestDomains: [...rule.condition.requestDomains],
     resourceTypes: [...rule.condition.resourceTypes],
@@ -636,7 +644,8 @@ test('refreshFromServer uses the active etag and handles 304 and fresh manifests
   assert.equal(noActive.status, 'download_failed');
   assert.equal(noActive.failure.code, 'dataset_invalid_response');
   assert.equal(noActive.failure.httpStatus, 304);
-  assert.deepEqual(manifestCalls[0].init.headers, {});
+  assert.deepEqual(Object.keys(manifestCalls[0].init.headers), ['x-mx-request-id']);
+  assert.match(manifestCalls[0].init.headers['x-mx-request-id'], /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal(
     manifestCalls[0].url,
     'https://dataset.example.test/api/v1/browser/datasets/current/manifest',
@@ -650,7 +659,8 @@ test('refreshFromServer uses the active etag and handles 304 and fresh manifests
       : manifestResponse(v2.manifestText);
   const notModified = await updater.refreshFromServer({ policy: policy() });
   assert.deepEqual(notModified, { status: 'up_to_date', datasetVersion: '1', manifestDigestHex: V1.digestHex });
-  assert.deepEqual(manifestCalls.at(-1).init.headers, { 'if-none-match': `"${V1.digestHex}"` });
+  assert.equal(manifestCalls.at(-1).init.headers['if-none-match'], `"${V1.digestHex}"`);
+  assert.match(manifestCalls.at(-1).init.headers['x-mx-request-id'], /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal((await readStoredStatus(db)).datasetFreshness, 'current');
 
   manifestHandler = () => manifestResponse(v2.manifestText);

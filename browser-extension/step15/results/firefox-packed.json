@@ -1,0 +1,287 @@
+{
+  "family": "firefox",
+  "zipPath": "/Users/musila/AndroidStudioProjects/MyExodus/browser-extension/build/myexodus-firefox-1.0.0.zip",
+  "zipSha256": "6923427d826816e83f71194235414f575b3cd001aee9e4982314d63d6d87daa5",
+  "startedAtLocalMs": 1798481249868,
+  "manifest": {
+    "version": "1.0.0",
+    "permissions": [
+      "declarativeNetRequest",
+      "storage",
+      "alarms",
+      "unlimitedStorage"
+    ],
+    "host_permissions": [
+      "https://myexodus-53804.web.app/*"
+    ],
+    "optional_host_permissions": [
+      "<all_urls>"
+    ],
+    "incognito": "spanning"
+  },
+  "browser": {
+    "family": "firefox",
+    "binary": "/tmp/mx-browsers/apps/Firefox.app/Contents/MacOS/firefox",
+    "sessionCapabilities": {
+      "buildId": "20261218144139"
+    },
+    "addonId": "myexodus-browser-extension@myexodus-53804.web.app",
+    "onboardingUrl": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/onboarding.html",
+    "onboardingText": "Set up this browser\n\nMyExodus browser extension v1.0.0 · Firefox\n\nSITE ACCESS\nCurrent access\nNot granted\n\nWebsite blocking uses your browser's site access to check each request against the MyExodus site list. With access to all sites, matching requests are blocked and matching top-level pages show the local MyExodus block page. MyExodus never sends browsing URLs anywhere; they stay in this browser.\n\nSite access is optional and is only requested when you select the button below. Without it the extension still installs and syncs your policy, but nothing is blocked.\n\nGrant site access\n\nPRIVATE WINDOWS\nCurrent coverage\nNot covered\n\nPrivate windows are not covered and can bypass website blocking. Open about:addons, select MyExodus, open Permissions and turn on \"Run in Private Windows\", then reload this page.\n\nCOVERAGE LIMITS\nThis browser profile only, and only after it is paired with your MyExodus app.\nPrivate or incognito windows until your browser allows MyExodus there, guest sessions and other browser profiles.\nBrowser-internal pages and traffic outside this browser.\nOther devices, VPN or proxy routes, and remote desktop sessions.\nTabs already open before a policy change, and page changes that do not load a new page.\nContent served entirely from a site's own offline cache without a network request.\nNEXT STEPS\n\nPair this browser with your MyExodus app to receive your policy. You can change site access at any time in settings.\n\nPair this browser\nOpen settings",
+    "optionsUrl": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/options.html",
+    "optionsText": "Device and settings\n\nMyExodus browser extension v1.0.0 · Firefox\n\nNot protecting\n\nSite access is not granted for all sites. Grant it below to turn blocking on.\n\nSTATUS\nDevice\nNot paired\nEnforcement\nUnavailable\nPolicy revision\nNone yet\nPolicy freshness\nUnknown\nSite list\nNot checked yet\nLast sync\nNever\nPresence\nUnknown\nSelf-test\nUnknown\nBlock page\nUnavailable\nCategory reporting\nOff\nPrivate windows\nNot covered\nSITE ACCESS\nCurrent access\nNot granted\n\nBlocking websites in your chosen categories needs access to all sites. MyExodus uses that access only to block matching pages in this browser and never sends browsing URLs anywhere.\n\nSite access is not granted. Select Grant site access and allow access on all sites to turn blocking on.\n\nGrant site access\nSetup guide\n\nPRIVACY SCOPE\nBrowsing URLs, page titles and page contents stay in this browser and are never sent.\nIf category reporting is enabled, only approximate daily counts per blocked category are sent.\nPrivate windows are covered only while your browser allows MyExodus in private windows. Block-page counts there are category-only, exactly like normal windows.\nAlways-on website rules apply in this browser. Time limits and schedule windows apply on the phone only.\n\nPrivate windows are not covered and can bypass website blocking. Open about:addons, select MyExodus, open Permissions and turn on \"Run in Private Windows\", then reload this page.\n\nCOVERAGE LIMITS\nThis browser profile only, and only after it is paired with your MyExodus app.\nPrivate or incognito windows until your browser allows MyExodus there, guest sessions and other browser profiles.\nBrowser-internal pages and traffic outside this browser.\nOther devices, VPN or proxy routes, and remote desktop sessions.\nTabs already open before a policy change, and page changes that do not load a new page.\nContent served entirely from a site's own offline cache without a network request.\nDEVICE\nBrowser profile\nThis browser profile only\nPending unpair\nNone\nPair browser\nRequest unpair\n\nUnpairing becomes available after this browser is paired.",
+    "blockedUrl": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html",
+    "blockedAdultText": "Adult content is blocked\n\nYou tried to open a site in a category you have chosen to block with MyExodus (Adult content). For your safety, access to it is not allowed on this browser.\n\nGo back\n\nBlocked by MyExodus on this browser.",
+    "privateWindow": {
+      "allowedBefore": {
+        "v": false
+      },
+      "permissionsAfterGrant": {
+        "v": true
+      },
+      "armed": {
+        "count": 1,
+        "ok": true
+      },
+      "normalNav": {
+        "href": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html?category=adult",
+        "blocked": true
+      },
+      "privateBeforeEnable": {
+        "err": "Error: Extension does not have permission for incognito mode"
+      },
+      "addonsAllowClicked": true,
+      "afterAllow": {
+        "covered": true,
+        "notCovered": false
+      },
+      "allowedAfter": {
+        "v": true
+      },
+      "privateCreate": {
+        "id": 36,
+        "incognito": true
+      },
+      "privateNav": {
+        "url": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html?category=adult",
+        "blocked": true
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "manifest_version is 3",
+      "pass": true
+    },
+    {
+      "name": "manifest name MyExodus",
+      "pass": true
+    },
+    {
+      "name": "permissions are the exact V1 set",
+      "pass": true,
+      "detail": [
+        "alarms",
+        "declarativeNetRequest",
+        "storage",
+        "unlimitedStorage"
+      ]
+    },
+    {
+      "name": "optional_host_permissions has <all_urls> only",
+      "pass": true
+    },
+    {
+      "name": "required host_permissions has no <all_urls>",
+      "pass": true
+    },
+    {
+      "name": "required host_permissions includes the canary host",
+      "pass": true
+    },
+    {
+      "name": "no content_scripts",
+      "pass": true
+    },
+    {
+      "name": "manifest version matches zip filename",
+      "pass": true,
+      "detail": {
+        "manifest": "1.0.0",
+        "zip": "1.0.0"
+      }
+    },
+    {
+      "name": "firefox gecko id is the stable id",
+      "pass": true,
+      "detail": "myexodus-browser-extension@myexodus-53804.web.app"
+    },
+    {
+      "name": "firefox strict_min_version is 149.0",
+      "pass": true,
+      "detail": "149.0"
+    },
+    {
+      "name": "firefox data_collection_permissions required none",
+      "pass": true
+    },
+    {
+      "name": "firefox manifest has no service_worker",
+      "pass": true
+    },
+    {
+      "name": "firefox manifest is incognito spanning",
+      "pass": true,
+      "detail": "spanning"
+    },
+    {
+      "name": "firefox temporary addon install returns the stable gecko id",
+      "pass": true,
+      "detail": "myexodus-browser-extension@myexodus-53804.web.app"
+    },
+    {
+      "name": "firefox onboarding tab opened on install",
+      "pass": true
+    },
+    {
+      "name": "firefox onboarding contains \"Set up this browser\"",
+      "pass": true
+    },
+    {
+      "name": "firefox onboarding contains \"Site access\"",
+      "pass": true
+    },
+    {
+      "name": "firefox onboarding contains \"Private windows\"",
+      "pass": true
+    },
+    {
+      "name": "firefox onboarding contains \"Current coverage\"",
+      "pass": true
+    },
+    {
+      "name": "firefox onboarding contains \"Not covered\"",
+      "pass": true
+    },
+    {
+      "name": "firefox onboarding contains \"Coverage limits\"",
+      "pass": true
+    },
+    {
+      "name": "firefox options page opened via the onboarding link",
+      "pass": true
+    },
+    {
+      "name": "firefox options contains \"Device and settings\"",
+      "pass": true
+    },
+    {
+      "name": "firefox options contains \"Grant site access\"",
+      "pass": true
+    },
+    {
+      "name": "firefox options contains \"Coverage limits\"",
+      "pass": true
+    },
+    {
+      "name": "firefox options contains \"Not paired\"",
+      "pass": true
+    },
+    {
+      "name": "firefox options contains \"Not covered\"",
+      "pass": true
+    },
+    {
+      "name": "firefox options contains \"Run in Private Windows\"",
+      "pass": true
+    },
+    {
+      "name": "firefox options status resolved (no Checking)",
+      "pass": true
+    },
+    {
+      "name": "firefox blocked adult page renders",
+      "pass": true
+    },
+    {
+      "name": "firefox returned to the options page",
+      "pass": true
+    },
+    {
+      "name": "firefox fresh profile reports private-window access not allowed",
+      "pass": true,
+      "detail": {
+        "v": false
+      }
+    },
+    {
+      "name": "firefox site access granted through the options button",
+      "pass": true,
+      "detail": {
+        "v": true
+      }
+    },
+    {
+      "name": "firefox probe rule armed from the extension page",
+      "pass": true,
+      "detail": {
+        "count": 1,
+        "ok": true
+      }
+    },
+    {
+      "name": "firefox normal-window navigation is redirected to the block page",
+      "pass": true,
+      "detail": {
+        "href": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html?category=adult",
+        "blocked": true
+      }
+    },
+    {
+      "name": "firefox private window refused before Allow in Private Windows",
+      "pass": true,
+      "detail": {
+        "err": "Error: Extension does not have permission for incognito mode"
+      }
+    },
+    {
+      "name": "firefox about:addons addon detail view loaded",
+      "pass": true,
+      "detail": "ok"
+    },
+    {
+      "name": "firefox about:addons Run in Private Windows switched to Allow",
+      "pass": true
+    },
+    {
+      "name": "firefox coverage reads Covered after enabling Run in Private Windows",
+      "pass": true,
+      "detail": {
+        "covered": true,
+        "notCovered": false
+      }
+    },
+    {
+      "name": "firefox isAllowedIncognitoAccess is true after Allow",
+      "pass": true,
+      "detail": {
+        "v": true
+      }
+    },
+    {
+      "name": "firefox private-window navigation is redirected to the block page",
+      "pass": true,
+      "detail": {
+        "url": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html?category=adult",
+        "blocked": true
+      }
+    }
+  ],
+  "summary": {
+    "total": 41,
+    "passed": 41,
+    "failed": 0
+  },
+  "passed": true,
+  "finishedAtLocalMs": 1798481277411
+}

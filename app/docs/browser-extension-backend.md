@@ -195,7 +195,7 @@ the API only reads them for the manifest and pack routes.
   exactly-once per `sessionId`: same `completionRequestId` replays the stored 201 body, a
   different request ID after completion → 409 `PAIRING_CONSUMED`; completion creates the
   device doc (paired, `activePolicyRevision = initialPolicyRevision`, ack fields `null`,
-  host/access `unknown`, `privateWindowCoverage: 'unsupported'`) and the initial policy doc
+  host/access `unknown`, `privateWindowCoverage: 'unknown'`) and the initial policy doc
   in the same transaction.
 - **Policy key.** `registered` (fresh), `already_registered` (same epoch, same key → 200),
   409 `POLICY_KEY_CONFLICT` (same epoch, different key), or a new epoch rotation: requires

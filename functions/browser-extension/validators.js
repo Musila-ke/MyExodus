@@ -18,6 +18,7 @@ const UINT64_MAX = (1n << 64n) - 1n;
 const BROWSER_FAMILIES = new Set(['chromium', 'firefox']);
 const TELEMETRY_CATEGORIES = new Set(['adult', 'gambling', 'social', 'personal_rule']);
 const HOST_ACCESS = new Set(['all_sites', 'restricted', 'missing', 'unknown']);
+const PRIVATE_WINDOW_COVERAGE = new Set(['covered', 'not_covered', 'unknown']);
 const ENFORCEMENT = new Set(['active', 'partial', 'unavailable', 'unknown']);
 const SCOPES = new Set(['normal', 'revocation']);
 const REVOKE_REASONS = new Set(['android_revoked', 'android_key_epoch_rotated', 'account_recovery']);
@@ -114,6 +115,7 @@ module.exports = {
   BROWSER_FAMILIES,
   TELEMETRY_CATEGORIES,
   HOST_ACCESS,
+  PRIVATE_WINDOW_COVERAGE,
   ENFORCEMENT,
   SCOPES,
   REVOKE_REASONS,

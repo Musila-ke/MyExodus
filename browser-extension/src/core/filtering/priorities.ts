@@ -9,6 +9,8 @@ export const PRIORITIES = Object.freeze({
   gamblingFallback: 119,
   socialRedirect: 110,
   socialFallback: 109,
+  // D5 SafeSearch rewrite band: below every block/allow decision so a user block still wins.
+  safeSearchRedirect: 100,
   canary: 2000,
 });
 

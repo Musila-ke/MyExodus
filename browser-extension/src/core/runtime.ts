@@ -12,6 +12,7 @@ import { getDatabase } from './persistence/database.ts';
 import { META_KEYS, readMeta, readStoredStatus, writeMeta } from './persistence/repositories.ts';
 import { recordCanaryOutcome, runEnforcementCanary, type CanaryRunResult } from './status/canary.ts';
 import { readHostAccess, readPrivateWindowAccess } from './status/permissionHealth.ts';
+import { privateWindowCoverageFromAccess } from './status/dimensions.ts';
 import { composeStatusSnapshot, parsePendingUnpair, type StatusSnapshot } from './status/snapshot.ts';
 import { createSyncCoordinator, type SyncCoordinator, type SyncOutcome, type UnpairRequestResult } from './sync/coordinator.ts';
 import { applyLocalElapsedDowngrades, readSyncState } from './sync/state.ts';
@@ -219,6 +220,7 @@ function createDefaultCoordinator(
     browserVersion: options.browserVersion ?? parseBrowserVersion(),
     extensionVersion: manifest.version,
     readHostAccess: () => readHostAccess(api.permissions, manifest.host_permissions ?? []),
+    readPrivateWindowCoverage: async () => privateWindowCoverageFromAccess(await readPrivateWindowAccess(api)),
     ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
     ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
     scheduleRetry: hooks.scheduleRetry,

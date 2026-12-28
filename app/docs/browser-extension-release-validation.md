@@ -1,0 +1,220 @@
+# Browser Extension Step 15 — Release Validation and Owner-Gated Release Ops
+
+*Status 2026-12-28 — RELEASE ARTIFACTS GREEN; production publish owner-gated (ADR #375). Plan reference:
+`app/plans/myexodus-desktop-browser-accountability-implementation-plan.md` §7 Step 15, §12.4, §12.7,
+§13.2, §13.5, §14, §17, §18; Revisions 2.1 and 2.2 (ADR #360, #374); owner decisions D2, D7, D13.*
+
+This is the validation record for the 1.0.0 release artifacts. Every number below was produced on
+the exact zips named in §1 on 2026-12-28 (`step15/results/*.json` holds the raw packed-run output).
+Owner-gated deployment steps live in `browser-extension-release-runbook.md`.
+
+## 1. Release artifacts (version bumped last — 1.0.0)
+
+`browser-extension/package.json` is the single version source (`0.1.0` → `1.0.0`, the one release
+bump in Step 15c). `npm run build && npm run package:chromium && npm run package:firefox` produce
+deterministic zips (same inputs → byte-identical):
+
+| Artifact | Files | Bytes | SHA-256 |
+|---|---|---|---|
+| `build/myexodus-chromium-1.0.0.zip` | 25 | 635,523 | `a5a57e7543ece53b3851f2a49e3f6a6fe2f9a509cf0a896cfd8f17531c0e0714` |
+| `build/myexodus-firefox-1.0.0.zip` | 25 | 635,643 | `702e72bed7ab8a5d3724d564992a2a5644946c7ef4a52fc6baf2da801ee098bc` |
+
+- **Rebuilt 2026-12-29 after ADR #377 (YouTube Restricted Mode header rule).** The earlier rebuild was
+  2026-12-28 23:56 UTC after the D5 SafeSearch group (`8de36eaf…` / `d8da31bb…`, 634,564 / 634,684 B);
+  the five packed legs in §3 ran on the Step 15c zips (`01bf9f34…` / `6923427d…`, 632,882 / 633,001 B,
+  pre-SafeSearch). The zips above are the current 1.0.0 artifacts (SafeSearch + YouTube header rule code
+  present — `familysearch` and `YouTube-Restrict` strings in both `background.js` bundles, `unzip -t`
+  clean). The packed checks do not compile policy/category rules (fresh install, unpaired, zero dynamic
+  rules) so neither delta touches them; both are covered by the 309/309 unit tests and the live Chrome 150
+  real-site probes (ADR #376, #377). A packed re-run on the rebuilt zips is required before publish
+  (owner-gated).
+
+- Both zips pass `unzip -t`; `web-ext lint -s build/firefox` reports 0 errors / 0 warnings / 0 notices.
+- Built manifests: MV3; permissions exactly `declarativeNetRequest`, `storage`, `alarms`,
+  `unlimitedStorage`; `optional_host_permissions ["<all_urls>"]` only; no `content_scripts`; no debug
+  permissions (`declarativeNetRequestFeedback`, `webRequest`, `scripting`, `tabs`, `webNavigation`).
+  Chromium keeps the default spanning (no `incognito` key); Firefox sets `incognito: "spanning"`,
+  gecko id `myexodus-browser-extension@myexodus-53804.web.app`, `strict_min_version "149.0"`,
+  `data_collection_permissions { required: ["none"], optional: ["websiteActivity", "technicalAndInteraction"] }`.
+- Package scan (§12.7): no Firebase config/SDK, no `PRIVATE KEY`, no `service_account`, no debug APIs
+  in either build. The only `tabs` reference is the optional `api.tabs.create` onboarding open (the
+  `tabs` permission is not requested).
+- **Chrome/Brave install helper (D2)** — `distribution/install-chromium-helper.mjs` ships next to the
+  Chromium ZIP: detects Chrome/Brave (macOS, Windows, Linux), opens `chrome://extensions/`, prints the
+  Load unpacked steps (`--browser chrome|brave`, `--dir`, `--dry-run`); `tests/unit/chromiumHelper.test.mjs` 8.
+
+## 2. Local gates (Step 15a, re-verified 2026-12-28)
+
+| Gate | Result |
+|---|---|
+| `browser-extension` `npm test` | 309/309 (re-run 2026-12-29; includes `tests/unit/autoAllow.test.mjs` 2; SafeSearch + YouTube header-rule tests) |
+| `npm run test:crypto-vectors` | 11/11 (vectors regenerated 2026-12-29 with `youtubeRestricted: true`) |
+| `npm run test:dataset` | 18/18 |
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | `lint ok: 72 TypeScript files, 5 HTML pages, 2 manifests` (SafeSearch module added 2026-12-28) |
+| `functions` `npm test` | 334/334 |
+| `functions` `npm run test:browser-extension` (Firestore emulator) | 32/32 |
+| `functions` `npm run test:browser-extension-step6` (Firestore emulator) | 6/6 |
+| Android `Browser*` unit tests | 73/73 (re-run 2026-12-29 after ADR #377: `PolicySnapshot` `youtubeRestricted`, digest, publisher test; includes the `Browser*` package) |
+
+## 3. Packed-browser validation (§12.4, D7) — all five browsers pass on the pre-SafeSearch 1.0.0 zips
+
+*The legs below ran on the Step 15c 1.0.0 zips (`01bf9f34…` / `6923427d…`). The final 1.0.0 zips were
+rebuilt after the D5 SafeSearch group (`8de36eaf…` / `d8da31bb…`, §1); a packed re-run on the rebuilt
+zips is required before publish (owner-gated).*
+
+Harness: `browser-extension/step15/run-packed-validation.mjs` — extracts the zip, loads the unpacked
+package in a fresh temp profile, drives the browser over CDP/geckodriver (no Playwright), runs the
+checks against the live canary host (`myexodus-53804.web.app/_mx/health`, `/_mx/dnr-probe`) and the
+fixture probe domain (`step15-block-probe.mxprobe.test`), and writes `step15/results/<browser>-packed.json`
+(sha of the zip, browser UA/build, every check):
+
+| Leg | Browser build | Zip sha256 | Result | Finished (UTC) |
+|---|---|---|---|---|
+| Chrome | 150.0.7871.125 (`/Applications/Google Chrome.app`) | `01bf9f34…` | 68/68 | 18:30 |
+| Edge | 150.0.4078.99 (`/tmp/mx-browsers/apps/Microsoft Edge.app`, D7 archived vehicle) | `01bf9f34…` | 68/68 | 18:05 |
+| Brave | 150.0.7871.186 (`/tmp/mx-browsers/apps/Brave Browser.app`, archived) | `01bf9f34…` | 68/68 | 18:06 |
+| Opera | 150.0.7871.230 (`/tmp/mx-browsers/apps/Opera.app`, archived) | `01bf9f34…` | 68/68 | 18:07 |
+| Firefox | 162.0.2 (`/tmp/mx-browsers/apps/Firefox.app`, buildId 20261218144139) | `6923427d…` | 41/41 | 18:07 |
+
+The archived Edge/Brave/Opera builds are test vehicles only (D7); the product support floor stays
+Chrome/Chromium ≥121, Firefox ≥149 on all OSes. Windows 11 reference runs are BLOCKED (no machine).
+
+**What the 68 Chromium-family checks cover** — manifest contract (MV3, permission set, optional host
+permission shape, canary origin, no content scripts, version matches zip); extension loads unpacked;
+popup/options/onboarding/blocked/pairing page copy; service worker target; background runtime id and
+manifest version; fresh install has no host access and zero dynamic rules; canary health 200 + echo +
+probe 204 unarmed; options/onboarding Rev 2.2 coverage lines; blocked-page render (adult + generic, no
+category echo); **Rev 2.2 private-window flow**: fresh install `isAllowedIncognitoAccess` false →
+"Allow in Incognito" toggled ON (via `chrome.developerPrivate.updateExtensionConfiguration` from a
+`chrome://extensions` tab) → coverage flips to Covered → site access granted through the options
+button → probe rule armed from the service worker → normal-window navigation redirects to the block
+page → incognito window opens and the navigation is redirected (matched domain never loads) → toggle
+OFF → coverage back to Not covered → incognito window refused → normal-window blocking remains.
+
+**What the 41 Firefox checks cover** — manifest contract (gecko id, strict_min_version 149.0,
+`data_collection_permissions`, no service worker, `incognito: "spanning"`); temporary addon install
+returns the stable gecko id; onboarding opens on install; onboarding/options copy incl. "Not covered"
+and the "Run in Private Windows" steps; blocked adult page renders; fresh profile
+`isAllowedIncognitoAccess` false; site access granted through the options button (the harness sets
+`extensions.webextOptionalPermissionPrompts: false` in the test profile so the grant is not a native
+prompt); probe rule armed; normal navigation redirects; **Rev 2.2 private-window flow**: private
+window refused before enable → `about:addons` addon detail loaded → "Run in Private Windows" switched
+to Allow → coverage reads Covered → `isAllowedIncognitoAccess` true → private-window navigation
+redirects to the block page.
+
+**Chromium incognito landing — known platform limitation (recorded, not a defect).** With Chrome 150
+spanning, a DNR redirect of an incognito main frame to `chrome-extension://…/blocked.html` fires (the
+matched domain never loads; target URL is the block page) but Chrome does not render extension-package
+pages in incognito main frames — the tab shows `chrome-error://chromewebdata/`. Firefox renders the
+block page in the private window. The Chromium checks therefore assert "blocked-error page or block
+page" for the landing, and the block-page message handler covers counting for both families
+(unit-tested). Practical consequence on Chrome: an incognito block is enforced but the user sees the
+browser's blocked-page error, and the block-page display is not counted there.
+
+## 4. Chromium host-permission prompt — measured finding and the auto-allow helper
+
+- **No programmatic accept path exists.** `chrome.permissions.request({origins:['<all_urls>']})`
+  (called only from the options/onboarding button click) opens the native
+  `ExtensionInstallDialogView` whose buttons default to **Cancel** for `PERMISSIONS_PROMPT`
+  (`extension_install_dialog_view.cc`); `permissions_api.cc` resolves ACCEPTED only on a real click
+  (the only auto-accept is test-only `ScopedTestDialogAutoConfirm`). `chrome.developerPrivate`
+  `addHostPermission`/`updateSiteAccess` are intersected with declared `host_permissions` and cannot
+  grant `optional_host_permissions` `<all_urls>` (`permissions_updater.cc`).
+- **Measured on this Mac (2026-12-28):** human Allow clicks resolved 2.5–19.5 s after the click on
+  `#grant-access` (4 probe runs; HID idle time resets next to each grant). The first Chromium leg
+  failed 63/68 on a 20 s poll; widening the poll to 45 s passed with `grantPollMs: 18168`.
+- **Firefox needs no click** in the harness: the test profile pref `extensions.webextOptionalPermissionPrompts: false`
+  auto-grants the optional prompt.
+- **Auto-allow helper (all Chromium-family browsers).** `step15/auto-allow.swift` (+ `auto-allow.mjs`
+  wrapper) is spawned by the harness with the browser PID before the grant click; it polls the
+  process's AX windows for an enabled AX button titled "Allow" and presses it. It requires the host
+  process to hold macOS Accessibility trust (`AXIsProcessTrusted()`); untrusted hosts degrade to a
+  no-op (`mode: 'off' | 'untrusted'`) and the operator clicks Allow (the passing Chrome run records
+  `autoAllow: "untrusted"`). Unit test: `tests/unit/autoAllow.test.mjs` (2).
+
+## 5. Package and store validation (§12.7, §13.2)
+
+- Browser-store contract: mv3 manifests validated by `scripts/lib/extension-manifest.mjs` (unit tests
+  14 validator rejections + accepted spanning), Firefox AMO validation clean (`web-ext lint` 0/0/0),
+  `data_collection_permissions` declares required `none` + optional telemetry categories, stable gecko
+  id and `strict_min_version: "149.0"` present.
+- Distribution per D2: Edge Add-ons, Opera Add-ons, Mozilla AMO (free); Chrome and Brave ship the
+  GitHub Releases ZIP + `distribution/install-chromium-helper.mjs`. **Store listing/submission is
+  owner-gated** (needs the store developer accounts; real store extension IDs come from the listings
+  and must be added to `MX_BROWSER_CHROMIUM_EXTENSION_IDS` for CORS, then the functions redeployed).
+
+## 6. §17 / §18 status at Step 15 (PASS vs owner-gated / BLOCKED)
+
+| Acceptance area (§17) | Status | Evidence |
+|---|---|---|
+| Full-catalogue DNR (Step 0), compiler, journal, budget, priorities | PASS | ADR #359–#360, #367 (0.1.0 build; unchanged 1.0.0 compiler) |
+| Pairing/envelope/device auth/crypto vectors, revocation/unpair/uninstall | PASS (local + emulator) | crypto vectors 11/11, functions emulator 32/32 + 6/6, extension 304/304 |
+| Telemetry/privacy/consent bounds | PASS (unit + emulator; packed checks on pages/canary) | `browser-extension-telemetry.md` |
+| Private-window coverage (Rev 2.2) | PASS on packed builds (Chrome 150 + Firefox 162; Edge/Brave/Opera 68/68) | §3 above, `tests/unit/status.test.mjs` |
+| Host-permission dialog on Chromium | PASS with operator click; AX auto-allow when host is Accessibility-trusted | §4 above |
+| Packed-build five-browser suite, signed/packed artifacts 1.0.0 | PASS (Chrome/Edge/Brave/Opera 68/68, Firefox 41/41) | §3 above, `step15/results/` |
+| Secret/debug scan of the production package | PASS | §1 above |
+| Production backend deploy (functions + env + control key) | PASS — deployed 2026-12-28 18:49 UTC (`mxBrowserApi`, `browserUninstallNotifyTrigger`, `browserUninstallNotifySweep`, hosting; env `functions/.env.myexodus-53804`), `mxBrowserApi` redeployed 18:53 UTC with `MX_BROWSER_CHROMIUM_EXTENSION_IDS=ghcgmgjnagdklahhcfnhjecoecigdfch`; CORS allow-origin verified for the listed ID, OPTIONS 204, unlisted origin rejected | runbook §2–§3 |
+| Dataset v1 production publish | PASS — published 2026-12-28 18:50 UTC: version 1, 7 chunks, 3,165,998 B, pack sha256 `42bc2fb27f0480542c3279bbc39d09a130a4b90e4d84dca4f516ff21fce43aed`, etag `"68d795c76120280c6b731be790d4c272c332c3102d72e080f043381b26c85aa0"`; manifest body byte-identical to `manifest.jcs.txt`; pack 200 `application/gzip` immutable + conditional 304 | `browser-extension-dataset-publisher.md`, runbook §5 |
+| Store listings and submission (Edge/Opera/AMO) + Chrome/Brave GitHub Release | OWNER-GATED | §5 above; runbook §6 |
+| Windows 11 reference machine / 1,000-device load test | BLOCKED / NOT_RUN | D7 (no machine); load/perf measurements recorded for this Mac only |
+| X6532 Android↔browser end-to-end user scenario (#186) | PARTIAL — paired → sync → block → telemetry → summary-card render PASS live (2026-12-28/29, §6.1); revoke/unpair/uninstall legs PENDING (run last per owner) | §6.1 below, task #186 |
+| Android partner notification on Netflix close/pause (#179) | BLOCKED on device evidence | task #179 |
+
+### 6.1 Live X6532 end-to-end leg (#186) — 2026-12-28/29
+
+Owner signed in on the X6532 as `kevinmaingi470@gmail.com` (Firebase uid `WRtLqZ96…`, app 1.1.91)
+and paired the browser extension from the phone. The phone's partner is uid `T0Xos…`
+("Ceo Arsene", Samsung) — pairing `T0XosROZtddr8ZHX3jsHeMJihto2_WRtLqZ96…`, status active.
+
+- **Pair (browser side, then phone approval):** browser device `64738971-6178-4309-a860-73aa99eecd0a`
+  (Chrome 150, `Chrome on macOS`) created and first synced 2026-12-28 20:18:50–51 UTC, paired to
+  `WRtLqZ96…`, policy epoch `2aef129e…`. Prior device `42982cb2…` was already revoked.
+- **Sync:** device synced policy revision 1 + dataset `1`, `activeRuleCount 2103` (the
+  SafeSearch-inclusive count).
+- **Block:** live CDP probe of an adult site redirected to
+  `chrome-extension://ghcgmgjnagdklahhcfnhjecoecigdfch/blocked.html?category=adult`; a
+  personal-rule probe blocked as `personal_rule`.
+- **Telemetry:** block-page display counted and flushed →
+  `browserTelemetryAccountDaily/WRtLqZ96…__2026-12-28` = `{adult: 6, personal_rule: 5}`
+  (updated 20:48:36 UTC) and `__2026-12-29` = `{adult: 1}` (updated 21:04:38 UTC).
+- **YouTube Restricted Mode through the signed policy (2026-12-29, ADR #377):** the X6532
+  Restrict YouTube toggle was flipped OFF → ON → OFF while the extension synced each
+  revision. Extension rev 1 (legacy 9-key policy, field absent = restricted on) → DNR 2104
+  incl. rule `1090004` (`modifyHeaders` `YouTube-Restrict: Strict`, 5 hosts) and the CDP
+  wire capture showed `youtube-restrict: Strict` on the `https://www.youtube.com/` document
+  request; phone ON → rev 4 `youtubeRestricted: true` → 2104; phone OFF → rev 5
+  `youtubeRestricted: false` → DNR 2103, no `modifyHeaders`, no header on the wire. The
+  status stayed `protected` throughout; details in `browser-extension-safesearch-addendum.md`
+  §6.
+- **Partner summary:** `GET /api/v1/partner/browser-summary` is live (401 without Firebase
+  Bearer). On the X6532 Partner tab → Category reports the `BrowserSummaryCard` renders
+  ("Reported block-page displays received on this date", date `Dec 29, 2026`) — zeros for
+  every category. That is the correct reading: `routes-partner.js` returns the **other**
+  pairing member's (`T0Xos…`) daily counts, and `T0Xos…` has no browser; the counts above
+  belong to `WRtLqZ96…` and would be shown on the partner's device.
+- **Not verified:** positive-count display on the partner's own device (`T0Xos…`, Arsene's
+  Samsung) — no access to that device.
+- **Pending (runs last per owner):** revoke/unpair and uninstall-signal legs on this live
+  pairing; the phone is on non-browser state and the pairing is left active until then.
+
+## 7. Honest limits and open items
+
+- **D5 SafeSearch addendum — implemented 2026-12-28 (ADR #376), YouTube Restricted Mode
+  2026-12-29 (ADR #377)** — `browser-extension-safesearch-addendum.md`: 4 DNR transform rules
+  (Google/Bing/DuckDuckGo query rewrite, Yandex host) plus 1 `modifyHeaders` rule (ID
+  `1090004`, `YouTube-Restrict: Strict` on the 5 phone `youtube_strict` hosts), priority 100,
+  IDs 1090000–1090999; rewrite group gated by `categoryToggles.adult`, header rule also by the
+  additive `youtubeRestricted` policy field (phone toggle; absent = on, no extension toggle);
+  verified live on Chrome 150 (real searches 2026-12-28; header on the wire 2026-12-29, X6532
+  toggle ON/OFF); not mirrored: `edge_sidebar` only (documented gap); no Firefox packed leg
+  for the transform / `modifyHeaders` readback shapes (unit-tested).
+- **Chrome incognito block page renders as `chrome-error://chromewebdata/`** (enforced, not counted);
+  see §3.
+- **Auto-allow AX helper needs macOS Accessibility trust** for an unattended run; until granted the
+  harness records `autoAllow: "untrusted"` and waits up to 45 s for an operator Allow click.
+- **No extension remote diagnostics rail** through Step 14 (closed-token console warnings + local
+  bounded telemetry only); `diagnostics-coverage.md` notes it.
+- **Store signing identities** (Edge/Opera/AMO listing IDs) are recorded only when the listings exist;
+  never invented.

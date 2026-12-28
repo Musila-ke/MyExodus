@@ -8,6 +8,7 @@ import com.example.myexodus.browser.keystore.AndroidKeystorePolicyKeyBackend
 import com.example.myexodus.browser.keystore.PolicyKeyBackend
 import com.example.myexodus.browser.policy.BrowserPolicySource
 import com.example.myexodus.browser.policy.RoomBrowserPolicySource
+import com.example.myexodus.contentprotection.SafeSearchSettings
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import dagger.Module
 import dagger.Provides
@@ -34,8 +35,10 @@ object BrowserModule {
 
     @Provides
     @Singleton
-    fun provideBrowserPolicySource(storeFactory: AppRulesStoreFactory): BrowserPolicySource =
-        RoomBrowserPolicySource(storeFactory)
+    fun provideBrowserPolicySource(
+        storeFactory: AppRulesStoreFactory,
+        safeSearchSettings: SafeSearchSettings,
+    ): BrowserPolicySource = RoomBrowserPolicySource(storeFactory, safeSearchSettings)
 
     @Provides
     @Singleton
