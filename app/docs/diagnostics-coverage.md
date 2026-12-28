@@ -30,6 +30,10 @@ on the Android device ledger under the `browser` area (`DiagnosticArea.BROWSER`)
 BROWSER row below. The Step 8 policy publisher (ADR #366,
 `app/docs/browser-extension-policy-envelope.md`) adds `device_enrolled`, `policy_published`
 and `policy_publish_failed` to the same `browser` area — see the BROWSER row below.
+The Step 9 DNR compiler and activation journal (ADR #367,
+`app/docs/browser-extension-dnr-compiler.md`) is a pure module with no diagnostics rows yet
+(its closed result tokens map onto the extension rail when Step 11 wires it into the
+runtime).
 The Step 4 dataset publisher (`browser-extension/scripts/publish-dataset.mjs`, ADR #362)
 logs one JSON line per state change to stderr — `dataset_published` /
 `dataset_publish_noop` with dataset version, previous version, chunks, sizes, sha256 and

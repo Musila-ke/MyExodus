@@ -3,6 +3,7 @@ import { sanitizeStoredStatus, type StoredStatus } from '../status/snapshot.ts';
 export const META_KEYS = Object.freeze({
   status: 'status',
   hostAccessObserved: 'hostAccessObserved',
+  activeRuleState: 'activeRuleState',
 });
 
 export interface MetaRecord<T> {
@@ -10,14 +11,14 @@ export interface MetaRecord<T> {
   value: T;
 }
 
-function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
+export function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('indexeddb request failed'));
   });
 }
 
-function transactionDone(transaction: IDBTransaction): Promise<void> {
+export function transactionDone(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error ?? new Error('indexeddb transaction failed'));
