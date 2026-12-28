@@ -114,6 +114,12 @@ or a pending revocation cleanup short-circuit before any network call. The runti
 `MX_UNPAIR_REQUEST` to `coordinator.requestUnpair()` (a coordinator without the method
 answers `{ok:false, reason:'not_available'}`).
 
+A phone decision (deny or approve) does not clear the extension's local `unpairRequest` meta: the
+`/sync` response carries no pending-unpair field, so after a deny the options page keeps showing
+the pending state ("Pending unpair / Unpair request sent…") and its Request unpair button stays
+disabled until a new pairing clears the meta; the runtime message `MX_UNPAIR_REQUEST` still sends
+a fresh request (live #186 deny leg, `browser-extension-release-validation.md` §6.1).
+
 ## 5. Uninstall signal (§4.14)
 
 `/sync` returns `uninstallSignalUrl` + `uninstallSignalExpiresAtServerMs` only when the VPS
@@ -184,9 +190,13 @@ reproduces the backend challenge/route contract (`routes-device.js`).
   telemetry rail lands at Steps 13–14 (`diagnostics-coverage.md`).
 - **No real-browser or live-VPS leg yet** — all coverage is Node + fake-indexeddb +
   in-process protocol peer; packed Chrome 150 / Firefox 162 (D7) and the Android-initiated
-  revoke leg on the X6532 are Step 15 (physical-device-proof gate).
+  revoke leg on the X6532 are Step 15 (physical-device-proof gate). Live #186 legs (unpair deny,
+  approve → revoked cleanup + ack, uninstall signal + replay) passed 2026-12-28/29 —
+  `browser-extension-release-validation.md` §6.1.
 - **Unpair pending state UI shipped in Step 14** — the options page shows `pendingUnpair` and
-  sends `MX_UNPAIR_REQUEST` (ADR #373); live-browser coverage is Step 15.
+  sends `MX_UNPAIR_REQUEST` (ADR #373); live-browser coverage is Step 15. A phone deny does not
+  clear the local `pendingUnpair` meta (see §4) — the requested-unpair state stays visible until
+  a new pairing.
 - **`setUninstallURL`** is applied only where the browser API exists and only while the
   worker is alive; the VPS consumes the capability atomically (backend). Absence of a
   callback proves nothing (plan §4.14) — the extension makes no claim about it.

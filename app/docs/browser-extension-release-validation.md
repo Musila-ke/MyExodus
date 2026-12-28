@@ -168,7 +168,7 @@ browser's blocked-page error, and the block-page display is not counted there.
 | Dataset v1 production publish | PASS — published 2026-12-28 18:50 UTC: version 1, 7 chunks, 3,165,998 B, pack sha256 `42bc2fb27f0480542c3279bbc39d09a130a4b90e4d84dca4f516ff21fce43aed`, etag `"68d795c76120280c6b731be790d4c272c332c3102d72e080f043381b26c85aa0"`; manifest body byte-identical to `manifest.jcs.txt`; pack 200 `application/gzip` immutable + conditional 304 | `browser-extension-dataset-publisher.md`, runbook §5 |
 | Store listings and submission (Edge/Opera/AMO) + Chrome/Brave GitHub Release | OWNER-GATED | §5 above; runbook §6 |
 | Windows 11 reference machine / 1,000-device load test | BLOCKED / NOT_RUN | D7 (no machine); load/perf measurements recorded for this Mac only |
-| X6532 Android↔browser end-to-end user scenario (#186) | PARTIAL — paired → sync → block → telemetry → summary-card render PASS live (2026-12-28/29, §6.1); revoke/unpair/uninstall legs PENDING (run last per owner) | §6.1 below, task #186 |
+| X6532 Android↔browser end-to-end user scenario (#186) | PASS live (2026-12-28/29) — paired → sync → block → telemetry → summary-card render; unpair request deny + approve, revoked cleanup + ack, uninstall signal + replay idempotency (§6.1); pairing consumed — re-pair needed for further browser legs | §6.1 below, task #186 |
 | Android partner notification on Netflix close/pause (#179) | BLOCKED on device evidence | task #179 |
 
 ### 6.1 Live X6532 end-to-end leg (#186) — 2026-12-28/29
@@ -205,8 +205,51 @@ and paired the browser extension from the phone. The phone's partner is uid `T0X
   belong to `WRtLqZ96…` and would be shown on the partner's device.
 - **Not verified:** positive-count display on the partner's own device (`T0Xos…`, Arsene's
   Samsung) — no access to that device.
-- **Pending (runs last per owner):** revoke/unpair and uninstall-signal legs on this live
-  pairing; the phone is on non-browser state and the pairing is left active until then.
+- **Unpair request → Android Deny (2026-12-29 01:42–01:46 local, 22:42–22:46 UTC):** the extension
+  options page "Request unpair" sent `MX_UNPAIR_REQUEST` → server `pendingUnpairRequest` created
+  (`unpairRequestId 7126d878-4548-4e99-9244-34602b13e844`, `requestId 69fae8fb-…`); the X6532
+  Desktop browsers pane showed "This browser asked to unpair. Denying keeps its current policy and
+  rules." with Approve unpair / Deny; Deny tapped → phone message "Unpair request denied. The
+  browser keeps its current policy and rules.", server `pendingUnpairRequest` cleared (`null`),
+  `deviceStatus` stayed `paired`; extension DNR dynamic rules still 2103; live block probes still
+  redirected (youjizz.com → `blocked.html?category=adult`, pornhub.com →
+  `blocked.html?category=personal_rule`).
+- **Unpair request → Android Approve (22:46 UTC):** the extension's local `unpairRequest` meta is
+  not cleared by a deny (see Honest limits), so the options page button stayed disabled and the
+  second request was sent through the runtime message `MX_UNPAIR_REQUEST` (`requestId 0340604f-…`);
+  server `pendingUnpairRequest.unpairRequestId 2c8fdfab-4be5-4d09-a433-beee035112ca`; phone
+  "Approve unpair" tapped → server `deviceStatus: revoked`, revocation receipt `receiptId
+  1e2b35c8-ca5a-461a-b001-f775625d2a01` (`reasonCode approved_unpair`, `revokedAtServerMs
+  1798497977397`, `controlKeyId control-key-2026-12-28`), `pendingUnpairRequest` null; both cards
+  on the phone show "Revoked. It removes its rules the next time it connects."; `MX_SYNC_NOW` →
+  `{ok:false, reason:'revoked'}` → cleanup ran: receipt fetched and verified against the pinned
+  control key, `removeAllOwnedRules` → DNR dynamic rules 0, `POST revocation-ack` recorded
+  (`ack.acknowledgedAtServerMs 1798498002124`, `remainingOwnedDynamicRuleCount 0`), local stores
+  wiped (options page reload shows unpaired, "Pending unpair: None"). Live block probes no longer
+  redirect (youjizz.com / pornhub.com stay on the original URL); a second `MX_SYNC_NOW` returns
+  `{ok:false, reason:'not_paired'}` with no network.
+- **Uninstall signal (22:49 UTC):** extension removed with
+  `chrome.management.uninstallSelf({showConfirmDialog:false})` from the options page (same unload
+  path as the Remove button) → Chrome opened the stored uninstall URL
+  (`…/api/v1/browser/uninstall-signal/sLs68D-…`, persisted in Chrome Secure Preferences from the
+  paired `/sync`) → capability hash `d594632e…` consumed (`consumedAtServerMs 1798498194629`),
+  device `uninstallSignalReceivedAtServerMs 1798498194629`,
+  `browserUninstallNotifications/64738971…` job `{notificationId
+  6cc4641b-56a5-412a-b7b9-4fd2759016cb, status SENT, attempts 1, createdAtServerMs 1798498194629,
+  lastSentAtMs 1798498198736}` (trigger dispatched ~4 s after creation); replay of the same URL →
+  HTTP 200 neutral landing page ("MyExodus browser protection is no longer active in this
+  browser.") with the job unchanged (attempts 1, same timestamps — no second job/notification).
+  Extension no longer listed on `chrome://extensions`.
+- **Pairing consumed:** device revoked + extension uninstalled — re-pair (reload the unpacked
+  extension, pair again) is required before any further browser leg.
+- **Honest limits of these legs:** the deployed backend is pre-#187 — the uninstall wake went to
+  the active partner(s) via the old `activePartnersOf` route (no pairId), and the installed phone
+  app 1.1.91 has no `PARTNER_UNINSTALL_SIGNAL` parser, so the wake is ignored on the device (the
+  #187 browser partner alerts live leg is owner-gated with the #187 deploy + Android build); a
+  phone Deny does not clear the extension's local `pendingUnpair` meta (the `/sync` response has
+  no pending-unpair field), so the options page keeps showing "Pending unpair / Unpair request
+  sent…" and its button stays disabled until a new pairing — the runtime message
+  `MX_UNPAIR_REQUEST` still works.
 
 ## 7. Honest limits and open items
 
