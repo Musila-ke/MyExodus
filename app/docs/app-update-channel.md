@@ -39,11 +39,62 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-27):** `policy-000064` (sequence 64, OFFER 92/1.1.90, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v92` is the matching APK; publisher state
-`{highestPolicySequence: 64, highestVersionCode: 92}`. `policy-000058` is burned (wrong
+**Current head (2026-12-29):** `policy-000065` (sequence 65, OFFER 93/1.1.91, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v93` is the matching APK; publisher state
+`{highestPolicySequence: 65, highestVersionCode: 93}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-29 (v93/1.1.91).** Desktop browser protection release: carries
+the desktop browser extension Android half (ADR #365 policy key + QR pairing SAS approval +
+device management, #366 per-device policy envelope verification, #369 policy sync, #371
+revocation/unpair/presence/uninstall signal, #372 partner summary, #373 permission and
+status UI, #374 private-window coverage, #376 D5 SafeSearch, #377 YouTube Restricted Mode)
+and ADR #378 (#187): `PartnerPushParser`/`PartnerNotifications`/`PartnerMessagingService`
+handle `PARTNER_UNINSTALL_SIGNAL` and `PARTNER_BROWSER_ALERT` (kinds `BROWSER_UNINSTALL`,
+`HOST_ACCESS_LOST`, `PRIVATE_WINDOW_LOST`) routed to the browser-rule partner; plus #188
+pairing clarity and #189 Desktop browsers pane fixes. Release notes "v93 (1.1.91): Desktop
+browser protection. Settings now has a Desktop browsers page where you pair Chrome, Edge,
+Brave, Opera or Firefox by scanning a QR code with the phone. Paired browsers block the same
+categories you chose here, follow the SafeSearch and YouTube restricted settings, and report
+blocked-page counts your partner can see in Reports. Partners receive an alert if a browser's
+site access is turned off, private-window blocking is turned off, or the browser extension is
+removed. No action needed unless you want to pair a desktop browser." Gates before publish:
+full JVM suite BUILD SUCCESSFUL (338 classes, 3,276 tests / 0 failures / 0 errors / 0
+skipped); `:app:lintDebug` alone "No issues found." (13m13s); Opengrep 7 rules / 671 files /
+0 findings (35 partially analyzed); Gitleaks 0 leaks (history 343 commits / 26.92 MB, export
+22.37 MB); Trivy app lockfile 47 (43H/4C, 23 unique CVEs, baseline identical), functions 0,
+browser-extension 0; `UpdatePolicyTest` 27/27 after signing. Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases` (6m18s): versionCode 93 /
+versionName 1.1.91, APK 56,085,082 bytes, SHA-256
+`ec213b372d9c44010cc66cda3f0760b1d8daeafcdff2e86f8539c0343f78bfd3`. `artifact-v93`
+published as an immutable prerelease (`app-release.apk`, 56,085,082 B); `policy-000065`
+published as latest with `update-manifest.json` (1,634 B, SHA-256
+`8f9a8958d558132c94c29a17338c782ccd0f1c08d3594d57b87e2b17b23fa2bd`, payload
+`policySequence` 65, cohort salt `4b81312ccf72a6e3aa7c44790611cf90`, rollout 100,
+issuedAtEpochSeconds 1798542260) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000064 (`dataset-root.json` 2,187 B
+`fd6ae60270fc0da64eecaf19a765e75ce59543384b12657328a7345d84a452d6`, `dataset-snapshot.json`
+551 B `abe622c032a33e628fa70d4cacd51753a7a6c7bd1e8e02d24a4f86bc06637f38`,
+`dataset-targets.json` 1,115 B
+`c7253a3bc67e3e474b491011ae5f3d16b8786887ecd03dcd9402062470a2e2d9`, `dataset-timestamp.json`
+555 B `aead84cad4254d0231f79d15896a51c818b2b224829e7889b21cc5ed964ee2ba`; sequence-5
+envelopes). Verified anonymously: the live `/releases/latest/download/update-manifest.json`
+is byte-identical to the local envelope and decodes to sequence 65, OFFER 93/1.1.91 at
+rollout 100; the anonymous `artifact-v93` download is 56,085,082 bytes with SHA-256
+`ec213b37…bfd3`; the four dataset assets download byte-identical. **X6532 physical leg
+PASSED (before publish):** `install -r` over the previous 93/1.1.91 pre-#187 build
+(firstInstallTime 2026-11-15 17:13:06 preserved; lastUpdateTime 2026-12-29 13:59:21 EAT =
+10:59:21Z); pulled `base.apk` SHA-256 `ec213b37…bfd3` identical to the built APK; home chip
+"Protecting" (screenshot — uiautomator dump text lagged "Limited"); no upgrade dialog
+expected and none shown (versionCode stayed 93 over the prior 1.1.91 build — `recordLaunch`
+only flags an upgrade notice when versionCode changes); `protectionStatus` doc ACTIVE at
+2026-12-29T10:59:36.572Z (`appVersion` 1.1.91, `datasetSequence` 5, `policyGeneration` 1,
+`installationId` `elH36jDzTQSEEYDqBzaug0`); services healthy (EnforcementForegroundService
+foreground, tun0 192.0.2.1/32 UP, BlockerAccessibilityService bound); post-install telemetry
+row landed 2026-12-29T11:00:07.003Z (`domain_intel|heartbeat_failed`,
+FirebaseFunctionsException, appVersion 1.1.91 / 93). `scripts/rotation-guard.sh` clean
+(accelerometer_rotation=0). See ADR #365–#378.
 
 **Publication record, 2026-12-27 (v92/1.1.90).** Carries ADR #358 (owner reports
 #158/#159): the partner protection copy names the website-blocking channel

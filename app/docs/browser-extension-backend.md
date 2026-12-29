@@ -13,7 +13,11 @@ HTTP rewrite `/api/v1/**` → `mxBrowserApi`, see `firebase.json`). Verified 202
   test 20).
 - #187 browser partner alerts (ADR #378, Rev 2.3), verified 2026-12-29: `npm test` 335/335,
   `npm run test:browser-extension` 35/35 (uninstall recipient routing + cancel reasons, /sync
-  loss-transition matrix, permission-alert dispatch + sweep); production deploy OWNER-GATED.
+  loss-transition matrix, permission-alert dispatch + sweep); **deployed 2026-12-29** —
+  `browserPermissionNotifyTrigger` + `browserPermissionNotifySweep` created,
+  `browserUninstallNotifyTrigger`/`browserUninstallNotifySweep`/`mxBrowserApi` (and the other
+  exported functions) updated, `firestore.indexes.json` composite index deployed; live legs
+  PASSED same day (`browser-extension-release-validation.md` §6.2).
 
 ## 1. Code map
 
@@ -381,5 +385,5 @@ limits: tests 5, 20, 23, 29. Error contract: `assertError` in every test. Observ
     but none protection-visible). Permission alerts fire only on real loss transitions
     (`HOST_ACCESS_LOST`, `PRIVATE_WINDOW_LOST`); `unknown` sides, regain and enforcement
     changes never fire (plan §14.3). Both alert families share `browser-alerts.js`
-    (`eligiblePartnersOf`, `dispatchToPartners`). Deployed backend keeps pre-#187 routing
-    until the owner-gated deploy runs.
+    (`eligiblePartnersOf`, `dispatchToPartners`). Deployed 2026-12-29 (functions + composite
+    index); live legs PASSED same day (`browser-extension-release-validation.md` §6.2).

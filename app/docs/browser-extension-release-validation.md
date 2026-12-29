@@ -169,6 +169,7 @@ browser's blocked-page error, and the block-page display is not counted there.
 | Store listings and submission (Edge/Opera/AMO) + Chrome/Brave GitHub Release | OWNER-GATED | §5 above; runbook §6 |
 | Windows 11 reference machine / 1,000-device load test | BLOCKED / NOT_RUN | D7 (no machine); load/perf measurements recorded for this Mac only |
 | X6532 Android↔browser end-to-end user scenario (#186) | PASS live (2026-12-28/29) — paired → sync → block → telemetry → summary-card render; unpair request deny + approve, revoked cleanup + ack, uninstall signal + replay idempotency (§6.1); pairing consumed — re-pair needed for further browser legs | §6.1 below, task #186 |
+| Browser partner alerts (#187) — permission loss + uninstall routed to the browser-rule partner | PASS live (2026-12-29) — PRIVATE_WINDOW_LOST, HOST_ACCESS_LOST and uninstall jobs `SENT` (attempts 1), `sent: 3` dispatches to the protection-visible pair; recipient phone render not observed (§6.2) | §6.2 below, task #196 |
 | Android partner notification on Netflix close/pause (#179) | BLOCKED on device evidence | task #179 |
 
 ### 6.1 Live X6532 end-to-end leg (#186) — 2026-12-28/29
@@ -252,7 +253,54 @@ and paired the browser extension from the phone. The phone's partner is uid `T0X
   phone Deny does not clear the extension's local `pendingUnpair` meta (the `/sync` response has
   no pending-unpair field), so the options page keeps showing "Pending unpair / Unpair request
   sent…" and its button stays disabled until a new pairing — the runtime message
-  `MX_UNPAIR_REQUEST` still works.
+  `MX_UNPAIR_REQUEST` still works. *(Superseded 2026-12-29: #187 backend deployed and build
+  93/1.1.91 installed — the #187 live legs are §6.2.)*
+
+### 6.2 Live #187 browser partner alerts leg (deployed backend, X6532 build 93/1.1.91) — 2026-12-29
+
+After the #187 backend deploy (task #194: `firebase deploy --only functions,firestore:indexes` —
+`browserPermissionNotifyTrigger` + `browserPermissionNotifySweep` created,
+`browserUninstallNotifyTrigger`/`browserUninstallNotifySweep`/`mxBrowserApi` updated, the
+`browserPermissionNotifications (status, attempts)` composite index deployed) and a fresh pairing on
+Chrome 150 (device `d48fd82d-3b4c-4836-ace7-ccbf73ac2eb1`, owner account `WRtLqZ96…`, paired with a
+temporary promoted manifest `host_permissions: ["https://myexodus-53804.web.app/*", "<all_urls>"]`
+so host access reads `all_sites`), the three loss legs ran end-to-end:
+
+- **Leg 1 — PRIVATE_WINDOW_LOST:** incognito access disabled via
+  `developerPrivate.updateExtensionConfiguration({extensionId, incognitoAccess:false})` (the
+  extension reloaded disabled → re-enabled through `chrome.management.setEnabled`); `MX_GET_STATUS`
+  → `not_protecting`, `privateWindowCoverage: not_covered`; `MX_SYNC_NOW` → job
+  `browserPermissionNotifications/f108fd4a-cd57-4a7b-8784-01dc4be1baca`
+  `{deviceId: d48fd82d-…, accountUid: WRtLqZ96…, kind: PRIVATE_WINDOW_LOST, status: SENT, attempts: 1,
+  createdAtServerMs: 1798540254511, lastSentAtMs: 1798540259092}`; function log
+  `permission_alert_notify {device: 3c0aa898d81f, kind: PRIVATE_WINDOW_LOST, status: SENT, sent: 3}`.
+- **Leg 2 — HOST_ACCESS_LOST:** manifest restored to the narrow `host_permissions` (no
+  `<all_urls>`) and reloaded; `chrome.permissions.remove({origins:['<all_urls>']})` returned true
+  (the optional grant was held); `MX_GET_STATUS` → `hostAccess: missing`; `MX_SYNC_NOW` → job
+  `browserPermissionNotifications/f21605fa-a58a-47d6-b730-645d64e69080`
+  `{kind: HOST_ACCESS_LOST, status: SENT, attempts: 1, createdAtServerMs: 1798540400670,
+  lastSentAtMs: 1798540401539}`; log `permission_alert_notify` sent: 3. Device doc after legs 1–2:
+  `hostAccess: missing`, `privateWindowCoverage: not_covered`, `deviceStatus: paired`.
+- **Leg 3 — uninstall:** `chrome.management.uninstallSelf({showConfirmDialog:false})` → Chrome
+  opened the stored uninstall-signal URL (capability consumed; neutral landing "MyExodus browser
+  protection is no longer active in this browser.") → job
+  `browserUninstallNotifications/d48fd82d-3b4c-4836-ace7-ccbf73ac2eb1`
+  `{notificationId: eedaee3c-d5c5-48ff-acf0-82345868afab, status: SENT, attempts: 1,
+  createdAtServerMs: 1798540520591, lastSentAtMs: 1798540524553}`; device doc
+  `uninstallSignalReceivedAtServerMs: 1798540520591`; log `uninstall_notify {device:
+  3c0aa898d81f, status: SENT, sent: 3}`.
+- **Recipient:** `categorySharingConsent/WRtLqZ96…` = `protectionSharing: true`,
+  `protectionPairIds: ["WRtLqZ96…_aE9Ai…"]` (the Arsene account — the Alpha pair
+  `T0Xos…_WRtLqZ96…` is not protection-visible, so it received nothing); `sent: 3` = Arsene's
+  three eligible FCM installations in both logs.
+- **Honest limits:** the rendered notification on Arsene's phone was not observed — no access to
+  that device; delivery is evidenced by the dispatch logs (`sent: 3`) and the jobs' `SENT`
+  status. The X6532 (owner account, now on build 93/1.1.91 carrying the #187 parser/copy) is not
+  a recipient of its own browser device's alerts. The Android parser/notification path is
+  JVM-tested (`PartnerPushParserTest` 26/26, `PartnerNotificationsTest` 52/52).
+- **Pairing consumed:** the uninstall leg removed the extension; the e2e Chrome profile has no
+  extension and needs re-pairing before any further browser leg. The e2e manifest was restored to
+  the original narrow `host_permissions` (promoted copy kept at `/tmp/e2e-manifest.promoted.json`).
 
 ## 7. Honest limits and open items
 
@@ -271,5 +319,12 @@ and paired the browser extension from the phone. The phone's partner is uid `T0X
   harness records `autoAllow: "untrusted"` and waits up to 45 s for an operator Allow click.
 - **No extension remote diagnostics rail** through Step 14 (closed-token console warnings + local
   bounded telemetry only); `diagnostics-coverage.md` notes it.
+- **#187 browser partner alerts live legs (§6.2, 2026-12-29):** the three jobs (`PRIVATE_WINDOW_LOST`,
+  `HOST_ACCESS_LOST`, uninstall) reached `SENT` with `sent: 3` dispatches to the protection-visible
+  Arsene pair; the rendered notification on Arsene's own phone was not observed (no access to that
+  device). The host-access leg required a temporary promoted manifest carrying `<all_urls>` in
+  `host_permissions` to reach `all_sites` before the loss; the shipped 1.0.0 zips keep the narrow
+  `optional_host_permissions` `<all_urls>` flow. The e2e Chrome pairing was consumed by the
+  uninstall leg.
 - **Store signing identities** (Edge/Opera/AMO listing IDs) are recorded only when the listings exist;
   never invented.

@@ -122,3 +122,23 @@ is off (`ruleCount: 0`) like other empty groups; 20,000 adult domains compile to
 - No other `app/plans/*.md` duplicates the shipped extension work; the content-level
   image/gif plan's SafeSearch is the phone VPN DNS side (complementary, not duplicate).
   Revision 2.2 supersedes the plan §12.6 "private-window state remains unsupported" line.
+
+## Re-run for the 93/1.1.91 release (after #187, commit `a6ceccb`) — 2026-12-29
+
+Release gates re-run on the `a6ceccb` tree before publishing v93 (task #192):
+
+- **Opengrep** — 7 rules, **671 files, 0 findings**, 35 partially analyzed.
+- **Gitleaks** — history **343 commits / 26.92 MB: 0 leaks**; `git archive HEAD` export
+  **22.37 MB: 0 leaks**.
+- **Trivy** — functions 0 HIGH/CRITICAL; browser-extension 0; app `gradle.lockfile` **47
+  (43H/4C, 23 unique CVEs)** — baseline identical (accepted risk unchanged).
+- **Android lint (run ALONE)** — `:app:lintDebug` BUILD SUCCESSFUL in 13m13s; **"No issues
+  found."**
+- **JVM suite** — BUILD SUCCESSFUL: 338 classes, 3,276 tests / 0 failures / 0 errors / 0
+  skipped.
+- **Cloudflare security-audit skill (guidance mode)** — diff review of `a6ceccb`
+  (`browser-alerts.js`, `uninstall.js`, `routes-device.js`, `index.js`,
+  `PartnerPushParser`, `PartnerMessagingService`, `PartnerNotifications`): **0 confirmed
+  findings**.
+- **UpdatePolicyTest** 27/27 after signing; `assembleRelease` 6m18s → APK 56,085,082 B,
+  SHA-256 `ec213b37…bfd3` (`artifact-v93`, `policy-000065`).
