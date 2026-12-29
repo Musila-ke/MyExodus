@@ -2,7 +2,7 @@
   "family": "chromium",
   "zipPath": "/Users/musila/AndroidStudioProjects/MyExodus/browser-extension/build/myexodus-chromium-1.0.0.zip",
   "zipSha256": "a5a57e7543ece53b3851f2a49e3f6a6fe2f9a509cf0a896cfd8f17531c0e0714",
-  "startedAtLocalMs": 1798543528951,
+  "startedAtLocalMs": 1798544162620,
   "manifest": {
     "version": "1.0.0",
     "permissions": [
@@ -22,11 +22,11 @@
   "browser": {
     "family": "chromium",
     "binary": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "extId": "djeagonllikkdmnfhapdlcjkdopnbfia",
+    "extId": "ligapombmlleblhbppijhfapjgojlcjp",
     "ua": "Chrome/150.0.7871.125",
     "popupText": "MyExodus\nv1.0.0\n\nPROTECTION\n\nNot protecting\n\nSite access is not granted for all sites. Grant it in settings to turn blocking on.\n\nSTATUS\nPolicy revision\nNone yet\nSite list\nNot checked yet\nPolicy freshness\nUnknown\nLast sync\nNever\nPresence\nUnknown\nSite access\nNot granted\nBlock page\nUnavailable\nPrivate windows\nNot covered\nCATEGORIES\nAdult content\n—\nBetting\n—\nSocial media\n—\n\nCategories appear here once this browser is paired and synced. Time limits and schedules apply on the phone only.\n\nPair browser\nSync now\nOpen settings",
     "serviceWorker": {
-      "runtimeId": "djeagonllikkdmnfhapdlcjkdopnbfia",
+      "runtimeId": "ligapombmlleblhbppijhfapjgojlcjp",
       "version": "1.0.0",
       "permissions": [
         "declarativeNetRequest",
@@ -45,9 +45,9 @@
         "https://myexodus-53804.web.app/*"
       ],
       "dynamicRuleCount": 0,
-      "challenge": "step15-packed-1798543533326-a1b2",
+      "challenge": "step15-packed-1798544167615-a1b2",
       "healthStatus": 200,
-      "healthText": "step15-packed-1798543533326-a1b2",
+      "healthText": "step15-packed-1798544167615-a1b2",
       "healthError": null,
       "probeStatus": 204,
       "probeError": null
@@ -70,7 +70,7 @@
         }
       },
       "afterOn": {
-        "url": "chrome-extension://djeagonllikkdmnfhapdlcjkdopnbfia/options.html",
+        "url": "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/options.html",
         "coveredLine": true,
         "notCovered": false,
         "allowed": true
@@ -83,30 +83,31 @@
         "topEl": "grant-access"
       },
       "autoAllow": "untrusted",
-      "grantPollMs": null,
-      "grantStatus": "",
-      "allUrlsAfterGrant": false,
+      "grantPollMs": 19687,
+      "grantStatus": "Site access granted. Blocking can now run on matching sites.",
+      "allUrlsAfterGrant": true,
       "armed": {
-        "err": "no service worker target"
+        "ok": true,
+        "count": 1
       },
       "normalNav": {
         "label": "normalNav",
-        "href": "chrome-error://chromewebdata/",
-        "blocked": false
+        "href": "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/blocked.html?category=adult",
+        "blocked": true
       },
       "incognitoNav": {
         "label": "incognitoNav",
         "created": {
-          "id": 1808349280,
+          "id": 1591079342,
           "incognito": true
         },
         "newTargets": [
-          "http://step15-block-probe.mxprobe.test/nav"
+          "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/blocked.html?category=adult"
         ],
-        "targetUrl": "http://step15-block-probe.mxprobe.test/nav",
+        "targetUrl": "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/blocked.html?category=adult",
         "href": "chrome-error://chromewebdata/",
         "blockPageRendered": false,
-        "chromeBlockedErrorPage": false
+        "chromeBlockedErrorPage": true
       },
       "toggleOff": {
         "ok": true,
@@ -116,7 +117,7 @@
         }
       },
       "afterOff": {
-        "url": "chrome-extension://djeagonllikkdmnfhapdlcjkdopnbfia/options.html",
+        "url": "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/options.html",
         "notCovered": true,
         "allowed": false
       },
@@ -128,8 +129,8 @@
       },
       "normalAfterOff": {
         "label": "normalAfterOff",
-        "href": "chrome-error://chromewebdata/",
-        "blocked": false
+        "href": "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/blocked.html?category=adult",
+        "blocked": true
       }
     }
   },
@@ -383,37 +384,38 @@
     },
     {
       "name": "chromium site access granted through the options button",
-      "pass": false,
-      "detail": false
+      "pass": true,
+      "detail": true
     },
     {
       "name": "chromium probe rule armed from the service worker",
-      "pass": false,
+      "pass": true,
       "detail": {
-        "err": "no service worker target"
+        "ok": true,
+        "count": 1
       }
     },
     {
       "name": "chromium normal-window navigation is redirected to the block page",
-      "pass": false,
+      "pass": true,
       "detail": {
         "label": "normalNav",
-        "href": "chrome-error://chromewebdata/",
-        "blocked": false
+        "href": "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/blocked.html?category=adult",
+        "blocked": true
       }
     },
     {
       "name": "chromium incognito window opens after Allow in Incognito",
       "pass": true,
       "detail": {
-        "id": 1808349280,
+        "id": 1591079342,
         "incognito": true
       }
     },
     {
       "name": "chromium incognito-window navigation is redirected to the block page URL",
-      "pass": false,
-      "detail": "http://step15-block-probe.mxprobe.test/nav"
+      "pass": true,
+      "detail": "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/blocked.html?category=adult"
     },
     {
       "name": "chromium incognito-window navigation never loads the matched domain",
@@ -422,10 +424,10 @@
     },
     {
       "name": "chromium incognito-window redirect landing is the blocked-error page or the block page",
-      "pass": false,
+      "pass": true,
       "detail": {
         "blockPageRendered": false,
-        "chromeBlockedErrorPage": false
+        "chromeBlockedErrorPage": true
       }
     },
     {
@@ -446,19 +448,19 @@
     },
     {
       "name": "chromium normal-window blocking remains after the incognito toggle is off",
-      "pass": false,
+      "pass": true,
       "detail": {
         "label": "normalAfterOff",
-        "href": "chrome-error://chromewebdata/",
-        "blocked": false
+        "href": "chrome-extension://ligapombmlleblhbppijhfapjgojlcjp/blocked.html?category=adult",
+        "blocked": true
       }
     }
   ],
   "summary": {
     "total": 68,
-    "passed": 62,
-    "failed": 6
+    "passed": 68,
+    "failed": 0
   },
-  "passed": false,
-  "finishedAtLocalMs": 1798543635485
+  "passed": true,
+  "finishedAtLocalMs": 1798544235245
 }
