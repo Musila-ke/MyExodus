@@ -195,7 +195,9 @@ browser's blocked-page error, and the block-page display is not counted there.
 | Store listings and submission (Edge/Opera/AMO) + Chrome/Brave GitHub Release | OWNER-GATED | §5 above; runbook §6 |
 | Windows 11 reference machine / 1,000-device load test | BLOCKED / NOT_RUN | D7 (no machine); load/perf measurements recorded for this Mac only |
 | X6532 Android↔browser end-to-end user scenario (#186) | PASS live (2026-12-28/29) — paired → sync → block → telemetry → summary-card render; unpair request deny + approve, revoked cleanup + ack, uninstall signal + replay idempotency (§6.1); pairing consumed — re-pair needed for further browser legs | §6.1 below, task #186 |
-| Browser partner alerts (#187) — permission loss + uninstall routed to the browser-rule partner | PASS live (2026-12-29) — PRIVATE_WINDOW_LOST, HOST_ACCESS_LOST and uninstall jobs `SENT` (attempts 1), `sent: 3` dispatches to the protection-visible pair; recipient phone render not observed (§6.2) | §6.2 below, task #196 |
+| Browser partner alerts (#187) — permission loss + uninstall routed to the browser-rule partner | PASS live (2026-12-29) — PRIVATE_WINDOW_LOST, HOST_ACCESS_LOST and uninstall jobs `SENT` (attempts 1), `sent: 3` dispatches to the protection-visible pair; recipient phone render not observed (§6.2; re-run on the re-paired device 3de51e26… §6.3) | §6.2–§6.3 below, tasks #196/#197 |
+| Live extension behavior matrix on real websites (X6532 toggles → policies → real sites, SafeSearch, YouTube, personal-rule create/delete, telemetry, logs, alerts) | PASS live (2026-12-29) — policy revisions 8–17, real-site blocks, SafeSearch + YouTube wire capture, telemetry docs, Cloud Run logs, 0 open Cloud Monitoring alerts (§6.3) | §6.3 below, task #197 |
+| Blocked ("pause") page + Go back (DNR redirect appearance, per-category copy, history back, no-history blank, back-loop guard) | PASS live (2026-12-29) — 5 checks on Chrome 150, probe rules disarmed; shows reason copy, never hostname (§6.3) | §6.3 below, task #197 |
 | Android partner notification on Netflix close/pause (#179) | BLOCKED on device evidence | task #179 |
 
 ### 6.1 Live X6532 end-to-end leg (#186) — 2026-12-28/29
@@ -328,6 +330,92 @@ so host access reads `all_sites`), the three loss legs ran end-to-end:
   extension and needs re-pairing before any further browser leg. The e2e manifest was restored to
   the original narrow `host_permissions` (promoted copy kept at `/tmp/e2e-manifest.promoted.json`).
 
+### 6.3 Live behavior matrix on real websites + blocked page (re-paired device `3de51e26…`) — 2026-12-29
+
+After §6.2 consumed the `d48fd82d` pairing, the e2e Chrome 150 profile was re-paired (device
+`3de51e26-84af-4eef-9917-16d224851cbd`, owner `WRtLqZ96…`, 32 personal rules from the phone, adult ON;
+gambling, social, Restrict YouTube OFF → rev 7) and relaunched with real DNS (`mx-relaunch-real.mjs`).
+Phone toggles were changed live on the X6532 Category blocking pane; each publish landed as a signed
+policy pulled with `MX_SYNC_NOW`.
+
+- **Gambling ON → rev 8:** DNR 2103 → 2631. `stake.com`, `betway.com` → `blocked.html?category=gambling`
+  ("Betting is blocked · MyExodus") + events batch `{gambling countDelta 1, policyRevision 8}` HTTP 200.
+  `bet365.com` → `category=adult`: the published dataset v1 lists bet365/1xbet in both adult and
+  gambling, and adult priority 130 > gambling 120 so the label is deterministic (dataset classification
+  quirk, not an extension bug).
+- **Social ON → rev 9 (all toggles true):** DNR 2635. `facebook.com`, `instagram.com`, `tiktok.com` →
+  `blocked.html?category=social` ("Social media is blocked · MyExodus") + `{social countDelta 1,
+  policyRevision 9}` HTTP 200.
+- **Adult OFF:** DNR 2635 → 597 (adult rules + SafeSearch gone; personal 32 + gambling + social stay).
+  An adult-listed domain not in personal rules was not blocked; no search rewrite. `pornhub.com` still
+  → `blocked.html?category=personal_rule` (the phone's 32-item personal batch). **Adult ON restored:**
+  2635 (adult 1017 redirect + gambling 264 + social 2 + personal 32 + 4 SafeSearch rewrite rules).
+- **SafeSearch live (real network):** Google `?q=porn` → `?q=porn&safe=active`; Bing → `adlt=strict`;
+  DuckDuckGo → `kp=1`; Yandex `yandex.com/search` → `familysearch.yandex.ru/search` (host rewrite;
+  captcha expected for automation).
+- **YouTube Restrict ON → rev 12:** DNR 2636, +1 `modifyHeaders` rule (ID `1090004`); the real
+  `https://www.youtube.com/` document request carries `YouTube-Restrict: Strict` on the wire
+  (`requestWillBeSentExtraInfo`); `accounts.google.com` carries none. Toggle OFF (earlier run on the
+  same pairing, rev 2 → 7) returned DNR to 2103 with the header absent.
+- **Personal-rule lifecycle from the phone:** added `example.com` on the X6532 (Add website →
+  "Block all day" → Save) → rev 13 → personal rules 32 → 33 (DNR 2636 → 2638) → navigation →
+  `blocked.html?category=personal_rule`, title "This site is blocked · MyExodus", telemetry batch
+  `personal_rule countDelta 1, policyRevision 13`; deleted on the phone → rev 14 → personal 32 →
+  `example.com` loads "Example Domain".
+- **Baseline restored → rev 17:** toggles back to adult ON; gambling, social, Restrict YouTube OFF;
+  DNR 2103 (`block` 1050 + adult redirect 1017 + personal_rule redirect 32 + 4 SafeSearch).
+- **Telemetry (Firestore, read 12:29 UTC):** `browserTelemetryAccountDaily/WRtLqZ96…__2026-12-29` =
+  `{gambling: 3, personal_rule: 7, adult: 11, social: 4}`; `browserTelemetryDeviceDaily/3de51e26…__2026-12-29`
+  = `{gambling: 3, adult: 6, personal_rule: 4, social: 4}`; device acked policy rev 12; events batches
+  posted to `POST /api/v1/browser/devices/3de51e26…/events` HTTP 200 (17 batches).
+- **Server logs (Cloud Logging REST):** 5× `POST /api/v1/android/browser-devices/:deviceId/policy`
+  HTTP 200 between 12:14 and 12:24 UTC (phone-published policies); events batches 200.
+- **Cloud Monitoring:** 93 alerts CLOSED, 0 OPEN.
+- **#187 re-run on the re-paired device (12:56–13:02 UTC):** PRIVATE_WINDOW_LOST
+  `browserPermissionNotifications/e071f062-1288-4216-be09-7ad83f271bcc` SENT attempts 1 (created
+  12:56:23, sent 12:56:27), log `permission_alert_notify {"status":"SENT","sent":3,"kind":"PRIVATE_WINDOW_LOST"}`;
+  HOST_ACCESS_LOST `browserPermissionNotifications/fd33eaf3-f0b8-4ac3-b15c-dc3bd8dcb42d` SENT attempts 1
+  (13:01:41 → 13:01:42), `sent: 3`; uninstall
+  `browserUninstallNotifications/3de51e26-84af-4eef-9917-16d224851cbd` notificationId
+  `582a436a-69f9-4d3e-b588-89408890aab6` SENT attempts 1 (13:02:07 → 13:02:14), log
+  `uninstall_notify {"status":"SENT","sent":3}` 13:02:15; device `uninstallSignalReceivedAtServerMs
+  1798549327625`. Recipient consent `categorySharingConsent/WRtLqZ96…` = `protectionSharing: true`,
+  `protectionPairIds: ["WRtLqZ96…_aE9Ai…"]` → `sent: 3`.
+- **Blocked ("pause") page + Go back — live test after the uninstall leg (unpaired, promoted manifest
+  for host access):** probe DNR redirect rules (IDs 990001–990004, outside the extension's owned
+  rule-ID ranges) mirroring the compiler's redirect shape (adult 130, gambling 120, social 110,
+  personal_rule 500; `requestDomains` `mxpause-{adult,gambling,social,personal}.test`,
+  `resourceTypes: ["main_frame"]`):
+  - **A (history back):** tab at `https://example.com/` → navigate `http://mxpause-adult.test/start`
+    → `blocked.html?category=adult` — title "Adult content is blocked · MyExodus", h1 "Adult content
+    is blocked", "Go back" visible (data-hidden removed), historyLength 2 → real mouse click on
+    "Go back" → back to `https://example.com/` ("Example Domain", document visible).
+  - **B (no history):** fresh tab at `blocked.html?category=social` (historyLength 1) → click →
+    `about:blank`.
+  - **C (back-loop guard):** blocked → Go back to example.com → re-entered a blocked page within
+    1.5 s → `about:blank`.
+  - **D (copy per category):** adult / gambling / social / personal_rule / unknown (`weird-value` →
+    generic "Site blocked") all render the right title, message and "Go back" button.
+  - Probe rules disarmed → 2103 dynamic rules remain (2107 before, 2103 after). The first attempt
+    failed because the reloaded extension had the narrow manifest (no host access → redirect rules do
+    not apply — the Step 0 measured fact); after the promoted manifest (`hostAccess: all_sites`) the
+    redirect fired.
+  - **Phone personal-rule pause screen:** after the reload the persisted rev-17 rules still held the
+    32 personal rules; navigating to `https://www.pornhub.com/` (a phone personal rule) →
+    `blocked.html?category=personal_rule`, title "This site is blocked · MyExodus" (screenshot
+    `/tmp/mx_blocked_personal.png`; social `/tmp/mx_blocked_social.png`).
+  - **Copy semantics:** the pause screen shows the reason, never the hostname — `blocked.html` reads
+    only `?category=` (fixed enum); plan §4.13/§8.12 forbid reading the referrer/destination
+    URL/history. Category pages name the category in the body ("…(Adult content)"); a personal rule
+    says "You chose to block this website with MyExodus"; unknown categories get the generic copy
+    and no telemetry.
+- **Honest limits:** the recipient phone render of the #187 alerts is still not observed (no access
+  to Arsene's device; delivery evidenced by `SENT` + `sent: 3`); the blocked-page tests ran unpaired
+  with probe rules matching the compiler's redirect shape (pairing was consumed by the uninstall leg)
+  — the phone-created-rule → pause-screen path is separately proven live at rev 13 (example.com);
+  dataset v1 dual-lists some gambling domains in adult (bet365/1xbet) so their pause screen says
+  "Adult content is blocked".
+
 ## 7. Honest limits and open items
 
 - **D5 SafeSearch addendum — implemented 2026-12-28 (ADR #376), YouTube Restricted Mode
@@ -339,6 +427,11 @@ so host access reads `all_sites`), the three loss legs ran end-to-end:
   verified live on Chrome 150 (real searches 2026-12-28; header on the wire 2026-12-29, X6532
   toggle ON/OFF); not mirrored: `edge_sidebar` only (documented gap); no Firefox packed leg
   for the transform / `modifyHeaders` readback shapes (unit-tested).
+- **Blocked ("pause") page live test (§6.3, 2026-12-29):** five checks passed on Chrome 150 with
+  probe DNR redirect rules (IDs 990001–990004) armed from the service worker in an unpaired extension
+  (promoted manifest for host access); rules disarmed at the end (2103 remain). The pause screen
+  shows reason copy only — never the hostname (plan §4.13/§8.12); a personal rule says "You chose to
+  block this website with MyExodus", category pages name the category.
 - **Chrome incognito block page renders as `chrome-error://chromewebdata/`** (enforced, not counted);
   see §3.
 - **Auto-allow AX helper needs macOS Accessibility trust** for an unattended run; until granted the
