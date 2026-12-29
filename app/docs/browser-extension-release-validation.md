@@ -1,6 +1,8 @@
 # Browser Extension Step 15 — Release Validation and Owner-Gated Release Ops
 
-*Status 2026-12-28 — RELEASE ARTIFACTS GREEN; production publish owner-gated (ADR #375). Plan reference:
+*Status 2026-12-29 — RELEASE ARTIFACTS GREEN; production backend deployed + dataset v1 published
+2026-12-28 (ADR #375); live legs and the Chrome/Brave GitHub Release passed 2026-12-29 (§6); store
+listings still owner-gated. Plan reference:
 `app/plans/myexodus-desktop-browser-accountability-implementation-plan.md` §7 Step 15, §12.4, §12.7,
 §13.2, §13.5, §14, §17, §18; Revisions 2.1 and 2.2 (ADR #360, #374); owner decisions D2, D7, D13.*
 
@@ -175,9 +177,14 @@ browser's blocked-page error, and the block-page display is not counted there.
   `data_collection_permissions` declares required `none` + optional telemetry categories, stable gecko
   id and `strict_min_version: "149.0"` present.
 - Distribution per D2: Edge Add-ons, Opera Add-ons, Mozilla AMO (free); Chrome and Brave ship the
-  GitHub Releases ZIP + `distribution/install-chromium-helper.mjs`. **Store listing/submission is
-  owner-gated** (needs the store developer accounts; real store extension IDs come from the listings
-  and must be added to `MX_BROWSER_CHROMIUM_EXTENSION_IDS` for CORS, then the functions redeployed).
+  GitHub Releases ZIP + `distribution/install-chromium-helper.mjs`. **Chrome/Brave GitHub Release
+  published 2026-12-29** — `browser-extension-v1.0.0` prerelease in `Musila-ke/MyExodus-Releases`
+  with `myexodus-chromium-1.0.0.zip`, `myexodus-firefox-1.0.0.zip` and
+  `install-chromium-helper.mjs` (downloaded back: sha256 matches §1, byte-identical); release notes
+  say "Load unpacked", not a store install; prerelease so `releases/latest` stays `policy-000065`
+  (verified). **Store listing/submission is owner-gated** (needs the store developer accounts; real
+  store extension IDs come from the listings and must be added to `MX_BROWSER_CHROMIUM_EXTENSION_IDS`
+  for CORS, then the functions redeployed).
 
 ## 6. §17 / §18 status at Step 15 (PASS vs owner-gated / BLOCKED)
 
@@ -192,13 +199,14 @@ browser's blocked-page error, and the block-page display is not counted there.
 | Secret/debug scan of the production package | PASS | §1 above |
 | Production backend deploy (functions + env + control key) | PASS — deployed 2026-12-28 18:49 UTC (`mxBrowserApi`, `browserUninstallNotifyTrigger`, `browserUninstallNotifySweep`, hosting; env `functions/.env.myexodus-53804`), `mxBrowserApi` redeployed 18:53 UTC with `MX_BROWSER_CHROMIUM_EXTENSION_IDS=ghcgmgjnagdklahhcfnhjecoecigdfch`; CORS allow-origin verified for the listed ID, OPTIONS 204, unlisted origin rejected | runbook §2–§3 |
 | Dataset v1 production publish | PASS — published 2026-12-28 18:50 UTC: version 1, 7 chunks, 3,165,998 B, pack sha256 `42bc2fb27f0480542c3279bbc39d09a130a4b90e4d84dca4f516ff21fce43aed`, etag `"68d795c76120280c6b731be790d4c272c332c3102d72e080f043381b26c85aa0"`; manifest body byte-identical to `manifest.jcs.txt`; pack 200 `application/gzip` immutable + conditional 304 | `browser-extension-dataset-publisher.md`, runbook §5 |
-| Store listings and submission (Edge/Opera/AMO) + Chrome/Brave GitHub Release | OWNER-GATED | §5 above; runbook §6 |
+| Chrome/Brave GitHub Release + Firefox ZIP (D2) | PASSED 2026-12-29 — `browser-extension-v1.0.0` prerelease (`Musila-ke/MyExodus-Releases`): `myexodus-chromium-1.0.0.zip` `a5a57e75…0714` 635,523 B, `myexodus-firefox-1.0.0.zip` `702e72be…98bc` 635,643 B, `install-chromium-helper.mjs` 5,079 B — re-downloaded byte-identical to §1; prerelease keeps `releases/latest` at `policy-000065` | §5, runbook §6.4 |
+| Store listings and submission (Edge/Opera/AMO) | OWNER-GATED | §5 above; runbook §6 |
 | Windows 11 reference machine / 1,000-device load test | BLOCKED / NOT_RUN | D7 (no machine); load/perf measurements recorded for this Mac only |
 | X6532 Android↔browser end-to-end user scenario (#186) | PASS live (2026-12-28/29) — paired → sync → block → telemetry → summary-card render; unpair request deny + approve, revoked cleanup + ack, uninstall signal + replay idempotency (§6.1); pairing consumed — re-pair needed for further browser legs | §6.1 below, task #186 |
 | Browser partner alerts (#187) — permission loss + uninstall routed to the browser-rule partner | PASS live (2026-12-29) — PRIVATE_WINDOW_LOST, HOST_ACCESS_LOST and uninstall jobs `SENT` (attempts 1), `sent: 3` dispatches to the protection-visible pair; recipient phone render not observed (§6.2; re-run on the re-paired device 3de51e26… §6.3) | §6.2–§6.3 below, tasks #196/#197 |
 | Live extension behavior matrix on real websites (X6532 toggles → policies → real sites, SafeSearch, YouTube, personal-rule create/delete, telemetry, logs, alerts) | PASS live (2026-12-29) — policy revisions 8–17, real-site blocks, SafeSearch + YouTube wire capture, telemetry docs, Cloud Run logs, 0 open Cloud Monitoring alerts (§6.3) | §6.3 below, task #197 |
 | Blocked ("pause") page + Go back (DNR redirect appearance, per-category copy, history back, no-history blank, back-loop guard) | PASS live (2026-12-29) — 5 checks on Chrome 150, probe rules disarmed; shows reason copy, never hostname (§6.3) | §6.3 below, task #197 |
-| Android partner notification on Netflix close/pause (#179) | BLOCKED on device evidence | task #179 |
+| Android partner notification on Netflix close/pause (#179) | PASSED (server-chain + receiver-wake trace, 2026-12-28 event) — RULE_CHANGE_ATTEMPT `5fa1fe9b…` UPDATED seq 1449 ACCEPTED → mailbox → outbox `SENT_TO_FCM` 06:44:47.989Z → Arsene phone sync-pass wake 06:44:48.700Z; three BLOCK_ATTEMPT events same chain; rendered notification not directly observed (§6.4) | §6.4, task #179 |
 
 ### 6.1 Live X6532 end-to-end leg (#186) — 2026-12-28/29
 
@@ -416,6 +424,18 @@ policy pulled with `MX_SYNC_NOW`.
   dataset v1 dual-lists some gambling domains in adult (bet365/1xbet) so their pause screen says
   "Adult content is blocked".
 
+### 6.4 Android partner notification on Netflix close/pause (#179) — read-only 2026-12-28 trace, 2026-12-29
+
+Read-only trace of the 2026-12-28 06:43–06:48 UTC window: owner `WRtLqZ96…` (install `1c0db12d-…`, app 1.1.90/92) → Arsene `aE9Ai9k6…` (install `60690478-…`, app 1.1.88/90).
+
+- **Owner act:** recovery-tool unlock of the Netflix rule → `blocking rule_update "ok"` 06:44:42.383Z (owner telemetry); `unlockRule` sets `blockExpiresAt = now − 1` through `RulesRepository.updateRule` (`RecoveryScreen.kt:1082`), which journals `RuleChange.UPDATED` → `RULE_CHANGE_ATTEMPT`.
+- **Signed ledger:** `partnerEvents/WRtLqZ96…/installations/1c0db12d-…/events/5fa1fe9b-9c18-451a-9ef6-db4f8f0a16b6` — kind `RULE_CHANGE_ATTEMPT`, safeMetadata `{"ruleChange":"UPDATED"}`, sequence 1449, status `ACCEPTED`, deviceOccurredAtMs 1798440282344 (06:44:42.344Z), receivedAt 1798440287168, recipientKeyIds `[UwUO74gL…]`.
+- **Outbox:** `partnerNotificationOutbox/5fa1fe9b…__60690478-…` — RULE_CHANGE_ATTEMPT → aE9Ai9k6, createdAt 06:44:47.168Z, `SENT_TO_FCM` sentAt 1798440287989 (06:44:47.989Z), attempts 1, lastErrorCode null.
+- **Mailbox:** `partnerMailboxes/aE9Ai9k6…/messages/5fa1fe9b…__60690478-…` — createdAt 1798440287168, kind RULE_CHANGE_ATTEMPT, payload 260 chars, pairId `WRtLqZ96…_aE9Ai9k6…`, recipientKeyId `UwUO74gL…` (key doc ACTIVE, revision 2, ownerUid aE9Ai9k6…, installationId 60690478-…).
+- **Receiver wake:** Arsene device telemetry `partner push_registration "ok_eligible"` 06:44:48.700Z — 0.71 s after `SENT_TO_FCM`. `runPartnerSyncPass` registers the push installation and then runs the pass whose account-scoped mailbox pull runs every pass (`PartnerSyncCoordinator.kt:279`); `PartnerMailboxReceiver` dispatches the delivered document to `PartnerRuleChangeProjection.onDelivered` → feed row + `PartnerNotifications.notifyRuleChanged` (wiring: `PartnerDeliveryModule.kt:117`).
+- **Same-window BLOCK_ATTEMPT chain (3 events, each ACCEPTED → `SENT_TO_FCM` → Arsene wake):** `cfb8a639…` mailbox 06:43:42.537Z → sent 06:43:46.962Z → wake 06:43:49.133Z; `3ce9d92a…` 06:45:16.387Z → 06:45:17.174Z → 06:45:17.354Z; `ecda0eca…` 06:48:01.553Z → 06:48:03.079Z → 06:48:04.130Z.
+- **Honest limit:** no receive-side "notification displayed" diagnostic exists (`PartnerNotifications` / `PartnerRuleChangeProjection` record nothing after a successful post), and Arsene's phone screen is not observable. Delivery is evidenced by the accepted ledger event, the mailbox message, the `SENT_TO_FCM` receipt, and the phone's sync-pass wake 0.71 s after the send — the rendered notification itself was not observed.
+
 ## 7. Honest limits and open items
 
 - **D5 SafeSearch addendum — implemented 2026-12-28 (ADR #376), YouTube Restricted Mode
@@ -451,3 +471,7 @@ policy pulled with `MX_SYNC_NOW`.
   uninstall leg.
 - **Store signing identities** (Edge/Opera/AMO listing IDs) are recorded only when the listings exist;
   never invented.
+- **#179 partner notification trace (§6.4, 2026-12-29):** delivery is evidenced through the server
+  chain (accepted ledger event, mailbox message, `SENT_TO_FCM`) plus Arsene's phone sync-pass wake
+  0.71 s after the send; the rendered notification on his phone was not directly observed — there
+  is no receive-side "notification displayed" diagnostic and no access to that device.

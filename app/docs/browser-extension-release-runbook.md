@@ -6,10 +6,12 @@
 `MX_BROWSER_CHROMIUM_EXTENSION_IDS=ghcgmgjnagdklahhcfnhjecoecigdfch`; §3 post-deploy checks
 passed (health 200, dnr-probe 204, manifest 200 byte-identical, pack 200 + conditional 304,
 CORS allow-origin for the listed ID); §5 dataset v1 published 18:50 UTC (7 chunks, 3,165,998 B,
-etag `68d795c7…`). Still OWNER-GATED: §6 store listings/submission (Edge/Opera/AMO) and the
-Chrome/Brave GitHub Release ZIPs. Release artifacts are green
-(`browser-extension-release-validation.md`, §6 table); plan refs: §7 Step 15, §13.2, §13.5,
-§14, §17.*
+etag `68d795c7…`). §6 item 4 DONE 2026-12-29: `browser-extension-v1.0.0` prerelease in
+`Musila-ke/MyExodus-Releases` with `myexodus-chromium-1.0.0.zip`, `myexodus-firefox-1.0.0.zip`
+and `install-chromium-helper.mjs` ("Load unpacked" notes; prerelease keeps `releases/latest` at
+`policy-000065`). Still OWNER-GATED: §6 store listings/submission (Edge/Opera/AMO). Release
+artifacts are green (`browser-extension-release-validation.md`, §6 table); plan refs: §7
+Step 15, §13.2, §13.5, §14, §17.*
 
 ## 1. Preconditions
 
@@ -135,6 +137,12 @@ npm run publish:dataset -- \
    `browser-extension/distribution/install-chromium-helper.mjs` to the GitHub Release; release
    notes say "Load unpacked" (not a store install); sha256 values as in
    `browser-extension-release-validation.md` §1. Also attach the Firefox ZIP the same way.
+   **DONE 2026-12-29** — `browser-extension-v1.0.0` **prerelease** in `Musila-ke/MyExodus-Releases`
+   (so `/releases/latest` stays `policy-000065`; verified) with `myexodus-chromium-1.0.0.zip`
+   (635,523 B, sha256 `a5a57e75…0714`), `myexodus-firefox-1.0.0.zip` (635,643 B, `702e72be…98bc`)
+   and `install-chromium-helper.mjs` (5,079 B); re-downloaded assets match §1 byte-identically.
+   `node install-chromium-helper.mjs --dir <extracted folder>` opens `chrome://extensions/` and
+   prints the Load unpacked steps.
 5. **Register the Chromium IDs**: add every real Chromium-family extension ID (and the unpacked
    test ID if needed) to `MX_BROWSER_CHROMIUM_EXTENSION_IDS` (§2) and redeploy
    `functions:mxBrowserApi`; verify CORS with `curl -sI -H 'Origin: chrome-extension://<id>'`
@@ -159,14 +167,16 @@ npm run publish:dataset -- \
 
 ## 8. Post-deploy checklist
 
-- [ ] `/api/v1/browser/datasets/current/manifest` → 200, body equals `manifest.jcs.txt`, ETag set
-- [ ] `/api/v1/browser/datasets/1/pack.ndjson.gz` → 200 gzip + immutable cache + ETag; `If-None-Match` → 304
-- [ ] `/_mx/health` echoes the challenge; `/_mx/dnr-probe` → 204
-- [ ] No `mxBrowserApi configuration missing or invalid` log, no 503
-- [ ] CORS allow-origin returned for each registered Chromium extension ID (and Firefox pattern)
+- [x] `/api/v1/browser/datasets/current/manifest` → 200, body equals `manifest.jcs.txt`, ETag set — 2026-12-28 (§5, header)
+- [x] `/api/v1/browser/datasets/1/pack.ndjson.gz` → 200 gzip + immutable cache + ETag; `If-None-Match` → 304 — 2026-12-28 (header)
+- [x] `/_mx/health` echoes the challenge; `/_mx/dnr-probe` → 204 — 2026-12-28 (§3)
+- [x] No `mxBrowserApi configuration missing or invalid` log, no 503 — 2026-12-28 (§3)
+- [x] CORS allow-origin returned for each registered Chromium extension ID (and Firefox pattern) — 2026-12-28 for the listed ID `ghcgmgjnagdklahhcfnhjecoecigdfch` (header)
 - [ ] Store listing IDs recorded in `browser-extension-backend.md`; env updated + redeployed
-- [ ] GitHub Release assets + sha256 match `browser-extension-release-validation.md` §1
-- [ ] Then unblock task #186 (X6532 end-to-end scenario: browser pairing QR scan needs the owner
-      holding the phone; see task #186) and #179 (device evidence)
-- [ ] Update `browser-extension-release-validation.md` §6 rows from OWNER-GATED to PASS with the
-      deploy record (date, function versions, dataset version, store IDs)
+- [x] GitHub Release assets + sha256 match `browser-extension-release-validation.md` §1 — verified 2026-12-29 on `browser-extension-v1.0.0` (prerelease; re-downloaded assets byte-identical)
+- [x] Then unblock task #186 (X6532 end-to-end scenario: browser pairing QR scan needs the owner
+      holding the phone; see task #186) and #179 (device evidence) — #186 closed 2026-12-29
+      (`browser-extension-release-validation.md` §6.1–§6.3); #179 closed 2026-12-29 (§6.4 trace)
+- [x] Update `browser-extension-release-validation.md` §6 rows from OWNER-GATED to PASS with the
+      deploy record (date, function versions, dataset version, store IDs) — 2026-12-29; the
+      store-listings row stays OWNER-GATED until the listings exist
