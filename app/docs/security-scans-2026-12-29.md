@@ -157,3 +157,21 @@ Release gates re-run before publishing v94 (task #202):
   6/6).
 - **UpdatePolicyTest** 27/27 after signing; `assembleRelease` 6m30s → APK 56,086,934 B,
   SHA-256 `8ac0e4f2…4355c` (`artifact-v94`, `policy-000066`).
+
+## Re-run for the extension 1.0.1 republish (after #198, ADR #379) — 2026-12-29
+
+Extension artifacts rebuilt and republished as `browser-extension-v1.0.1` (the 1.0.0 assets predated
+`b05801e`):
+
+- **Opengrep** — 0 findings (35 partially analyzed, 3 dirs skipped).
+- **Gitleaks** — history 350 commits / 27.02 MB: 0 leaks.
+- **Trivy** — **not re-run**: the vulnerability DB download timed out on a network outage;
+  `browser-extension/package-lock.json` has no dependency change since the prior 0 HIGH/CRITICAL
+  scan (diff = two version fields).
+- **Extension gates** — `npm test` 312/312; `test:crypto-vectors` 11/11; `test:dataset` 18/18;
+  `typecheck` exit 0; `lint` ok (73 TypeScript files, 5 HTML pages, 2 manifests).
+- **Packed validation on the 1.0.1 zips** — Firefox 41/41 PASS (`eb129f8f…7826`); Chromium 68/68
+  PASS (`5b2d7dfc…e4ab`, operator Allow click in the 45 s poll).
+- **Publish** — `browser-extension-v1.0.1` prerelease in `Musila-ke/MyExodus-Releases`
+  (chromium zip 636,107 B, firefox zip 636,229 B, helper 5,079 B); `browser-extension-v1.0.0`
+  marked superseded.

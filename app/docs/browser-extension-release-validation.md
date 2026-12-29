@@ -1,35 +1,49 @@
 # Browser Extension Step 15 — Release Validation and Owner-Gated Release Ops
 
-*Status 2026-12-29 — RELEASE ARTIFACTS GREEN; production backend deployed + dataset v1 published
-2026-12-28 (ADR #375); live legs and the Chrome/Brave GitHub Release passed 2026-12-29 (§6); store
-listings still owner-gated. Plan reference:
+*Status 2026-12-29 — RELEASE ARTIFACTS GREEN at **extension 1.0.1** (rebuilt after #198, ADR #379);
+production backend deployed + dataset v1 published 2026-12-28 (ADR #375); live legs and the Chrome/Brave
+GitHub Release passed 2026-12-29 (§6); store listings still owner-gated. Plan reference:
 `app/plans/myexodus-desktop-browser-accountability-implementation-plan.md` §7 Step 15, §12.4, §12.7,
 §13.2, §13.5, §14, §17, §18; Revisions 2.1 and 2.2 (ADR #360, #374); owner decisions D2, D7, D13.*
 
-This is the validation record for the 1.0.0 release artifacts. Every number below was produced on
-the exact zips named in §1 on 2026-12-28 (`step15/results/*.json` holds the raw packed-run output).
-Owner-gated deployment steps live in `browser-extension-release-runbook.md`.
+This is the validation record for the 1.0.1 release artifacts (1.0.0 history kept below). Every number
+below was produced on the exact zips named in §1 on 2026-12-28/29 (`step15/results/*.json` holds the
+raw packed-run output). Owner-gated deployment steps live in `browser-extension-release-runbook.md`.
 
-## 1. Release artifacts (version bumped last — 1.0.0)
+## 1. Release artifacts (version bumped last — 1.0.1)
 
-`browser-extension/package.json` is the single version source (`0.1.0` → `1.0.0`, the one release
-bump in Step 15c). `npm run build && npm run package:chromium && npm run package:firefox` produce
+`browser-extension/package.json` is the single version source (`0.1.0` → `1.0.0` at Step 15c →
+`1.0.1` after #198). `npm run build && npm run package:chromium && npm run package:firefox` produce
 deterministic zips (same inputs → byte-identical):
 
 | Artifact | Files | Bytes | SHA-256 |
 |---|---|---|---|
-| `build/myexodus-chromium-1.0.0.zip` | 25 | 635,523 | `a5a57e7543ece53b3851f2a49e3f6a6fe2f9a509cf0a896cfd8f17531c0e0714` |
-| `build/myexodus-firefox-1.0.0.zip` | 25 | 635,643 | `702e72bed7ab8a5d3724d564992a2a5644946c7ef4a52fc6baf2da801ee098bc` |
+| `build/myexodus-chromium-1.0.1.zip` | 25 | 636,107 | `5b2d7dfcb3ab7fe220ff2700a8d0026d636d5aaad2803bdde23ea4ec1fd0e4ab` |
+| `build/myexodus-firefox-1.0.1.zip` | 25 | 636,229 | `eb129f8f26a67960f4f41dd7902c80aca529a696a7721040a19dd02c96317826` |
 
+- **Bumped to 1.0.1 (2026-12-29) — the one bump for the #198 delta.** The 1.0.0 GitHub prerelease
+  assets (`browser-extension-v1.0.0`: `a5a57e75…0714` / `702e72be…98bc`) were built before commit
+  `b05801e` (#198, ADR #379 — shared `summaryDetail`, sync/unpair in-flight states, live options
+  refresh), so the source moved ahead of the release. `browser-extension-v1.0.0` is marked superseded
+  and `browser-extension-v1.0.1` carries the rebuilt zips: same 25 files each, `unzip -t` clean,
+  manifests 1.0.1 with the same permission shape (MV3; `declarativeNetRequest`, `storage`, `alarms`,
+  `unlimitedStorage`; `optional_host_permissions ["<all_urls>"]` only; Chromium no `incognito` key;
+  Firefox `incognito: "spanning"` + gecko id + `strict_min_version 149.0`), `summaryDetail` present
+  in both zips' `options.js`/`popup.js`, SafeSearch (`adlt`, `familysearch`), `YouTube-Restrict`,
+  `blocked.html` and telemetry markers present in both `background.js` bundles. `package-lock.json`
+  version fields synced 0.1.0 → 1.0.1 (no dependency change). Stale local 0.1.0/1.0.0 zips deleted;
+  `build/e2e/ext` synced to the 1.0.1 build; artifacts also copied to `~/Documents/MyExodus Extension/`
+  (both zips, the install helper, unpacked `chromium-1.0.1/`).
 - **Rebuilt 2026-12-29 after ADR #377 (YouTube Restricted Mode header rule).** The earlier rebuild was
   2026-12-28 23:56 UTC after the D5 SafeSearch group (`8de36eaf…` / `d8da31bb…`, 634,564 / 634,684 B);
   the five packed legs in §3 ran on the Step 15c zips (`01bf9f34…` / `6923427d…`, 632,882 / 633,001 B,
-  pre-SafeSearch). The zips above are the current 1.0.0 artifacts (SafeSearch + YouTube header rule code
-  present — `familysearch` and `YouTube-Restrict` strings in both `background.js` bundles, `unzip -t`
-  clean). The packed checks do not compile policy/category rules (fresh install, unpaired, zero dynamic
-  rules) so neither delta touches them; both are covered by the 309/309 unit tests and the live Chrome 150
-  real-site probes (ADR #376, #377). A packed re-run on the rebuilt zips is recorded in §3
-  (2026-12-29): Firefox 41/41 PASS and Chromium 68/68 PASS (operator Allow click).
+  pre-SafeSearch). The 1.0.0 zips (`a5a57e75…` / `702e72be…`) were the current artifacts before the #198 bump (SafeSearch +
+  YouTube header rule code present — `familysearch` and `YouTube-Restrict` strings in both
+  `background.js` bundles, `unzip -t` clean). The packed checks do not compile policy/category rules
+  (fresh install, unpaired, zero dynamic rules) so neither delta touches them; both are covered by the
+  unit tests and the live Chrome 150 real-site probes (ADR #376, #377). Packed re-runs are recorded
+  in §3 (2026-12-29): 1.0.0 Firefox 41/41 PASS and Chromium 68/68 PASS; **1.0.1 Firefox 41/41 PASS
+  and Chromium 68/68 PASS** on the zips in the table above.
 
 - Both zips pass `unzip -t`; `web-ext lint -s build/firefox` reports 0 errors / 0 warnings / 0 notices.
 - Built manifests: MV3; permissions exactly `declarativeNetRequest`, `storage`, `alarms`,
@@ -58,6 +72,16 @@ deterministic zips (same inputs → byte-identical):
 | `functions` `npm run test:browser-extension` (Firestore emulator) | 32/32 |
 | `functions` `npm run test:browser-extension-step6` (Firestore emulator) | 6/6 |
 | Android `Browser*` unit tests | 73/73 (re-run 2026-12-29 after ADR #377: `PolicySnapshot` `youtubeRestricted`, digest, publisher test; includes the `Browser*` package) |
+
+**Re-run for 1.0.1 (2026-12-29, after #198):** `npm test` 312/312 (`summaryDetail.test.mjs` added by
+#198); `test:crypto-vectors` 11/11; `test:dataset` 18/18; `typecheck` exit 0; `lint` `lint ok: 73
+TypeScript files, 5 HTML pages, 2 manifests`. Android side unchanged since `b05801e`
+(`BrowserDeviceSummaryTest` 6/6, recorded in the commit message). Re-run security gates: opengrep 0
+findings (35 partially analyzed, 3 dirs skipped); gitleaks history 350 commits / 27.02 MB 0 leaks;
+trivy **not re-run** — the vulnerability DB download timed out on a network outage, and the extension
+lockfile dependency set is unchanged since the prior 0 HIGH/CRITICAL scan (`package-lock.json` diff =
+two version fields only). `web-ext` is not installed on this machine — the Firefox manifest is covered
+by the build's `validateManifest`, the unit suite and the packed 1.0.1 load (41/41).
 
 **Step 15e wrap security gate (2026-12-29)** — ledger: `security-scans-2026-12-29.md`.
 Opengrep 7 rules / 671 files / 0 findings; Gitleaks history 339 commits / 26.85 MB and tracked
@@ -116,6 +140,19 @@ Chrome/Chromium ≥121, Firefox ≥149 on all OSes. Windows 11 reference runs ar
 - **Not re-run on the rebuilt zips:** Edge/Brave/Opera (D7 archived vehicles, `/tmp` was cleaned —
   not re-downloaded). Their delta vs the Dec 28 legs is the SafeSearch/YouTube rule templates and
   the #188 pairing UI copy/CSS, covered by the 309/309 unit tests and the live Chrome 150 legs.
+
+### Re-run on the 1.0.1 zips (2026-12-29, post-#198) — the release artifacts in §1
+
+- **Firefox — PASS 41/41.** `run-packed-validation.mjs --family firefox --zip build/myexodus-firefox-1.0.1.zip --out step15/results/firefox-packed.json`
+  on `eb129f8f…7826`, 2026-12-29 19:28:03–19:28:38 UTC, Firefox 162.0.2
+  (`/tmp/mx-browsers/apps/Firefox.app`) + geckodriver 0.36.0.
+- **Chromium — PASS 68/68.** `run-packed-validation.mjs --family chromium --zip build/myexodus-chromium-1.0.1.zip --out step15/results/chromium-packed.json`
+  on `5b2d7dfc…e4ab`, 19:28:42–19:29:39 UTC, Chrome 150.0.7871.125
+  (`/Applications/Google Chrome.app`), extension id `bmdnoahekhjcplmmiimmejhmknbgbekb` (temp profile);
+  the operator Allow click landed in the 45 s host-permission poll (AX host untrusted).
+- **Not re-run on 1.0.1:** Edge/Brave/Opera (archived D7 vehicles, not re-downloaded); the delta vs
+  the 1.0.0 legs is the #198 status-truthfulness UI copy/state handling and the version string,
+  covered by the 312/312 unit tests and the live Chrome 150 legs (§6.5).
 
 **What the 68 Chromium-family checks cover** — manifest contract (MV3, permission set, optional host
 permission shape, canary origin, no content scripts, version matches zip); extension loads unpacked;
@@ -436,6 +473,63 @@ Read-only trace of the 2026-12-28 06:43–06:48 UTC window: owner `WRtLqZ96…` 
 - **Same-window BLOCK_ATTEMPT chain (3 events, each ACCEPTED → `SENT_TO_FCM` → Arsene wake):** `cfb8a639…` mailbox 06:43:42.537Z → sent 06:43:46.962Z → wake 06:43:49.133Z; `3ce9d92a…` 06:45:16.387Z → 06:45:17.174Z → 06:45:17.354Z; `ecda0eca…` 06:48:01.553Z → 06:48:03.079Z → 06:48:04.130Z.
 - **Honest limit:** no receive-side "notification displayed" diagnostic exists (`PartnerNotifications` / `PartnerRuleChangeProjection` record nothing after a successful post), and Arsene's phone screen is not observable. Delivery is evidenced by the accepted ledger event, the mailbox message, the `SENT_TO_FCM` receipt, and the phone's sync-pass wake 0.71 s after the send — the rendered notification itself was not observed.
 
+### 6.5 Live capability matrix re-run on re-paired device `eb31ffa6…` (#205) — 2026-12-29
+
+After §6.3's uninstall leg consumed that pairing, the e2e Chrome 150 profile was re-paired (device
+`eb31ffa6-1423-42ba-b77a-39a2f4d32d40`, owner `WRtLqZ96…`, 32 personal rules from the phone, adult ON;
+rev 21 baseline, DNR 2103) with an unpacked build carrying the #198 UI code and the extension matrix
+was re-run end to end from the phone toggles:
+
+- **Restrict YouTube ON → rev 22:** DNR 2104 incl. rule `1090004`; the live `https://www.youtube.com/`
+  document request carries `YouTube-Restrict: Strict` on the wire (`Network.requestWillBeSentExtraInfo`);
+  OFF → rev 23 → DNR 2103, rule gone.
+- **SafeSearch (adult ON, real searches):** Google `/search?q=test` → `&safe=active`; Bing →
+  `&adlt=strict`; DuckDuckGo → `&kp=1`; Yandex → `familysearch.yandex.ru`.
+- **Incognito window (CDP browser context, incognito access toggled on the e2e profile via
+  `chrome.developerPrivate.updateExtensionConfiguration`):** `porn.com` → redirect to
+  `blocked.html?category=adult` (Chrome renders the landing as `chrome-error://chromewebdata/` — the
+  known §3 platform limitation, the matched domain never loads); `example.com` loads; `instagram.com`
+  loads (social OFF). Normal-window blocking verified in the same run; after the leg the incognito
+  toggle was turned back OFF and privateWindowCoverage returned to not_covered.
+- **Personal-rule lifecycle:** added `example.com` on the X6532 (Block all day, partner Ceo Arsene) →
+  rev 24 → 33 `personal_rule` redirect rules (32 → 33), navigation → `blocked.html?category=personal_rule`;
+  deleted on the phone → rev 25 → 32 rules, `example.com` loads. The existing 32 rules were untouched.
+- **Telemetry (Firestore, 19:03–19:20 UTC):** `browserTelemetryDeviceDaily/eb31ffa6…__2026-12-29`
+  snapshot `{gambling 2, personal_rule 3, adult 5, social 4}` (19:03:14Z);
+  `browserTelemetryAccountDaily/WRtLqZ96…__2026-12-29` = `{adult 16, gambling 5, social 8,
+  personal_rule 12}` (19:20Z). The partner summary endpoint (`GET /api/v1/partner/browser-summary`,
+  `routes-partner.js` `partnerSummary`) reads the account daily row → the Android report card
+  (`partner_reports_browser_title` "Reported block-page displays received on this date", approximate
+  note, category rows incl. "Personal blocks") renders those counts, never domains/URLs. **Block-page
+  hits do not push per-event partner alerts** — they aggregate into this daily report by design.
+- **#187 alert legs on the re-paired device (19:13–19:17 UTC):** PRIVATE_WINDOW_LOST job
+  `browserPermissionNotifications/b0bebfcd-64db-43d5-9038-88e600a20f5c` SENT attempts 1 (created
+  19:13:03Z; log `permission_alert_notify {"status":"SENT","sent":3,"kind":"PRIVATE_WINDOW_LOST"}`
+  19:13:07Z); HOST_ACCESS_LOST job `browserPermissionNotifications/a57f4aae-b05a-40d6-879e-2a215d197be2`
+  SENT attempts 1 (created 19:15:05Z; log 19:15:06Z, `sent: 3`); host access restored through the
+  options grant button → device doc `hostAccess all_sites` (no recovery alert job exists — none
+  designed); uninstall job `browserUninstallNotifications/eb31ffa6-1423-42ba-b77a-39a2f4d32d40`
+  notificationId `14f5c56f-854c-4c1c-be61-c6958c29599a` SENT attempts 1 (created 19:17:14Z; log
+  `uninstall_notify {"status":"SENT","sent":3}` 19:17:20Z); device `uninstallSignalReceivedAtServerMs
+  1798571834064`, `deviceStatus paired`, `activePolicyRevision 25`, `extensionVersion 1.0.0` (this leg
+  ran on the pre-1.0.1 build), `browserLabel "Chrome on macOS"`. Recipient consent
+  `categorySharingConsent/WRtLqZ96…` = `protectionSharing true`, `protectionPairIds ["WRtLqZ96…_aE9Ai…"]`
+  → Arsene's pair only (Alpha is not in `protectionPairIds`); `sent: 3` = Arsene's 3 installations.
+- **Health snapshot (19:20:59Z):** device `eb31ffa6…` paired, enforcement active, hostAccess all_sites,
+  privateWindowCoverage not_covered, policy rev 25, dataset v1, `uninstallSignalReceivedAtServerMs
+  1798571834064`; X6532 app events latest `blocking a11y_connected` appVersion 1.1.92; Cloud Monitoring
+  alerts check not repeated in this run.
+- **Cleanup:** phone toggles restored (Adult ON; Social/Betting/News/Shopping/Video/Restrict YouTube
+  OFF; Share with partner ON; Share website blocking status ON); example.com rule deleted; rotation
+  guard PASS on wireless `192.168.0.106:5555` (accelerometer_rotation=0); the uninstall leg uninstalled
+  the e2e extension (pairing consumed again; manifest stays narrow); stale Chrome targets closed.
+- **Honest limits:** the #187 recipient phone render still not observed (no access to Arsene's device;
+  delivery evidenced by `SENT` + `sent: 3`); Chrome incognito block renders `chrome-error://chromewebdata/`
+  (known, §3); the matrix ran on the pre-1.0.1 build (the deployed code was identical except the #198
+  UI copy, which the 1.0.1 bump rebuilt and the packed 1.0.1 legs re-validated — §3).
+  `browserTelemetryAccountDaily` includes earlier same-day counts from §6.3's device (account-scoped
+  daily row), so the account total is not exclusive to this session.
+
 ## 7. Honest limits and open items
 
 - **D5 SafeSearch addendum — implemented 2026-12-28 (ADR #376), YouTube Restricted Mode
@@ -460,6 +554,15 @@ Read-only trace of the 2026-12-28 06:43–06:48 UTC window: owner `WRtLqZ96…` 
   Chromium 68/68 PASS on `a5a57e75…0714` after the operator clicked Allow in the 45 s poll (AX host
   untrusted). Edge/Brave/Opera were not re-downloaded; the harness pairing check was corrected for
   the #188 hidden-phase fix. Details in §3 re-run.
+- **Extension 1.0.1 artifacts (2026-12-29):** the 1.0.0 GitHub prerelease assets predated commit
+  `b05801e` (#198) and were superseded — `browser-extension-v1.0.1` carries the rebuilt zips
+  (`5b2d7dfc…e4ab` / `eb129f8f…7826`) re-validated by the packed legs (§3) and the unit gates (§2).
+  `browser-extension-v1.0.0` stays as a prerelease with a superseded note on its body. Download
+  visibility is aggregate only: GitHub's asset `download_count` via the anonymous Releases API
+  (`https://api.github.com/repos/Musila-ke/MyExodus-Releases/releases/tags/browser-extension-v1.0.1`)
+  and the `extensionVersion` reported to `browserDevices` per paired device — there is no
+  per-download identity. No in-extension self-update exists: updating is re-download + reload
+  unpacked (Chromium) or the store when listings exist.
 - **No extension remote diagnostics rail** through Step 14 (closed-token console warnings + local
   bounded telemetry only); `diagnostics-coverage.md` notes it.
 - **#187 browser partner alerts live legs (§6.2, 2026-12-29):** the three jobs (`PRIVATE_WINDOW_LOST`,
