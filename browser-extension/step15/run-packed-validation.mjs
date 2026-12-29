@@ -190,7 +190,12 @@ async function chromiumRun({ zipPath, extractDir, browserBin, checks }) {
     await sleep(900);
     const pairingText = await browser.evaluateIn(pairingSid, 'document.body.innerText');
     result.pairingText = pairingText;
-    expectText(checks, 'pairing', pairingText, ['Pair this browser', 'Start pairing', 'Pairing starts in the exact browser profile', 'Eight-digit confirmation code']);
+    const pairingDomText = await browser.evaluateIn(pairingSid, 'document.body.textContent');
+    expectText(checks, 'pairing', pairingText, ['Pair this browser', 'Start pairing', 'Pairing starts in the exact browser profile']);
+    // #188 hides inactive phases (display:none !important); the approved-phase copy stays in the
+    // packaged page but must not show in idle visible text.
+    const pairingHides = String(pairingDomText).includes('Eight-digit confirmation code') && !pairingText.includes('Eight-digit confirmation code');
+    assertChecks(checks, 'pairing hides the approved-phase code copy until approved', pairingHides, { domHasCopy: String(pairingDomText).includes('Eight-digit confirmation code'), hidden: !pairingText.includes('Eight-digit confirmation code') });
 
     // Revision 2.2 §2.10/§2.11: private-window coverage flips not_covered -> covered -> not_covered
     // through the browser's own permission; with the permission on, an armed rule redirects a

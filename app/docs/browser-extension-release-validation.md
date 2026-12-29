@@ -26,8 +26,9 @@ deterministic zips (same inputs → byte-identical):
   present — `familysearch` and `YouTube-Restrict` strings in both `background.js` bundles, `unzip -t`
   clean). The packed checks do not compile policy/category rules (fresh install, unpaired, zero dynamic
   rules) so neither delta touches them; both are covered by the 309/309 unit tests and the live Chrome 150
-  real-site probes (ADR #376, #377). A packed re-run on the rebuilt zips is required before publish
-  (owner-gated).
+  real-site probes (ADR #376, #377). A packed re-run on the rebuilt zips is recorded in §3
+  (2026-12-29): Firefox 41/41 PASS; the Chromium leg is owner-gated on the operator Allow click
+  (62/68, six grant-cascade checks).
 
 - Both zips pass `unzip -t`; `web-ext lint -s build/firefox` reports 0 errors / 0 warnings / 0 notices.
 - Built manifests: MV3; permissions exactly `declarativeNetRequest`, `storage`, `alarms`,
@@ -69,8 +70,10 @@ Android lint `:app:lintDebug` alone — BUILD SUCCESSFUL 10m 45s, report "No iss
 ## 3. Packed-browser validation (§12.4, D7) — all five browsers pass on the pre-SafeSearch 1.0.0 zips
 
 *The legs below ran on the Step 15c 1.0.0 zips (`01bf9f34…` / `6923427d…`). The final 1.0.0 zips were
-rebuilt after the D5 SafeSearch group (`8de36eaf…` / `d8da31bb…`, §1); a packed re-run on the rebuilt
-zips is required before publish (owner-gated).*
+rebuilt after the D5 SafeSearch group and again after the YouTube Restricted Mode header rule
+(`a5a57e75…` / `702e72be…`, §1). The re-run on those rebuilt zips is recorded under "Re-run on the
+rebuilt 1.0.0 zips (2026-12-29)" below — Firefox 41/41 PASS; the Chromium leg is owner-gated on the
+operator Allow click.*
 
 Harness: `browser-extension/step15/run-packed-validation.mjs` — extracts the zip, loads the unpacked
 package in a fresh temp profile, drives the browser over CDP/geckodriver (no Playwright), runs the
@@ -88,6 +91,32 @@ fixture probe domain (`step15-block-probe.mxprobe.test`), and writes `step15/res
 
 The archived Edge/Brave/Opera builds are test vehicles only (D7); the product support floor stays
 Chrome/Chromium ≥121, Firefox ≥149 on all OSes. Windows 11 reference runs are BLOCKED (no machine).
+
+### Re-run on the rebuilt 1.0.0 zips (2026-12-29)
+
+- **Firefox — PASS 41/41.** `run-packed-validation.mjs --family firefox --zip build/myexodus-firefox-1.0.0.zip`
+  on `702e72be…98bc`, 2026-12-29 11:21:11–11:21:39 UTC, Firefox 162.0.2 (buildId 20261218144139) +
+  geckodriver 0.36.0 re-downloaded to `/tmp/mx-browsers` (archive.mozilla.org DMG + the
+  mozilla/geckodriver v0.36.0 release). `step15/results/firefox-packed.json`.
+- **Chromium — OWNER-GATED on the operator Allow click (62/68, 2026-12-29 11:25:28–11:27:15 UTC, `a5a57e75…0714`).**
+  The harness clicks `#grant-access` and polls 45 s for the native host-permission dialog; the host
+  is not macOS Accessibility-trusted (`autoAllow: "untrusted"`), so `auto-allow.swift` is a no-op
+  and waits for a human Allow click — none in this run (`grantPollMs: null`,
+  `allUrlsAfterGrant: false`). The six failing checks are the grant cascade (site access granted,
+  probe rule armed, normal-window redirect, incognito-window redirect + landing, blocking after
+  toggle off); the other 62 pass, including the pairing page and private-window toggle checks.
+  Re-run needs the owner at the machine to click Allow inside the 45 s poll (or Accessibility trust
+  for the terminal host, after which `auto-allow.swift` presses Allow itself).
+- **Harness pairing check corrected in the same change.** The old `pairing contains "Eight-digit
+  confirmation code"` check passed on the Step 15c zips only because the pre-#188 CSS did not hide
+  `[data-hidden]` phases — all phase copy leaked into `document.body.innerText` (fixed by #188's
+  theme.css `display: none !important`). On the rebuilt zip the idle pairing page correctly hides
+  the approved phase, so the check is now `pairing hides the approved-phase code copy until
+  approved`: the packaged page still contains the copy (`document.body.textContent`) and the idle
+  visible text does not show it. Chromium 62/68 includes this check passing on the rebuilt zip.
+- **Not re-run on the rebuilt zips:** Edge/Brave/Opera (D7 archived vehicles, `/tmp` was cleaned —
+  not re-downloaded). Their delta vs the Dec 28 legs is the SafeSearch/YouTube rule templates and
+  the #188 pairing UI copy/CSS, covered by the 309/309 unit tests and the live Chrome 150 legs.
 
 **What the 68 Chromium-family checks cover** — manifest contract (MV3, permission set, optional host
 permission shape, canary origin, no content scripts, version matches zip); extension loads unpacked;
@@ -162,7 +191,7 @@ browser's blocked-page error, and the block-page display is not counted there.
 | Telemetry/privacy/consent bounds | PASS (unit + emulator; packed checks on pages/canary) | `browser-extension-telemetry.md` |
 | Private-window coverage (Rev 2.2) | PASS on packed builds (Chrome 150 + Firefox 162; Edge/Brave/Opera 68/68) | §3 above, `tests/unit/status.test.mjs` |
 | Host-permission dialog on Chromium | PASS with operator click; AX auto-allow when host is Accessibility-trusted | §4 above |
-| Packed-build five-browser suite, signed/packed artifacts 1.0.0 | PASS (Chrome/Edge/Brave/Opera 68/68, Firefox 41/41) | §3 above, `step15/results/` |
+| Packed-build five-browser suite, signed/packed artifacts 1.0.0 | PASS on the Step 15c zips (Chrome/Edge/Brave/Opera 68/68, Firefox 41/41); rebuilt-zip re-run 2026-12-29: Firefox 41/41 PASS, Chromium 62/68 owner-gated on the operator Allow click (six grant-cascade checks) | §3 above + re-run, `step15/results/` |
 | Secret/debug scan of the production package | PASS | §1 above |
 | Production backend deploy (functions + env + control key) | PASS — deployed 2026-12-28 18:49 UTC (`mxBrowserApi`, `browserUninstallNotifyTrigger`, `browserUninstallNotifySweep`, hosting; env `functions/.env.myexodus-53804`), `mxBrowserApi` redeployed 18:53 UTC with `MX_BROWSER_CHROMIUM_EXTENSION_IDS=ghcgmgjnagdklahhcfnhjecoecigdfch`; CORS allow-origin verified for the listed ID, OPTIONS 204, unlisted origin rejected | runbook §2–§3 |
 | Dataset v1 production publish | PASS — published 2026-12-28 18:50 UTC: version 1, 7 chunks, 3,165,998 B, pack sha256 `42bc2fb27f0480542c3279bbc39d09a130a4b90e4d84dca4f516ff21fce43aed`, etag `"68d795c76120280c6b731be790d4c272c332c3102d72e080f043381b26c85aa0"`; manifest body byte-identical to `manifest.jcs.txt`; pack 200 `application/gzip` immutable + conditional 304 | `browser-extension-dataset-publisher.md`, runbook §5 |
@@ -317,6 +346,10 @@ so host access reads `all_sites`), the three loss legs ran end-to-end:
   see §3.
 - **Auto-allow AX helper needs macOS Accessibility trust** for an unattended run; until granted the
   harness records `autoAllow: "untrusted"` and waits up to 45 s for an operator Allow click.
+- **Packed re-run on the rebuilt 1.0.0 zips (2026-12-29):** Firefox 41/41 PASS on `702e72be…98bc`;
+  Chromium 62/68 on `a5a57e75…0714` — the six failures are the grant cascade because no operator
+  clicked Allow in the 45 s poll (AX host untrusted). Edge/Brave/Opera were not re-downloaded; the
+  harness pairing check was corrected for the #188 hidden-phase fix. Details in §3 re-run.
 - **No extension remote diagnostics rail** through Step 14 (closed-token console warnings + local
   bounded telemetry only); `diagnostics-coverage.md` notes it.
 - **#187 browser partner alerts live legs (§6.2, 2026-12-29):** the three jobs (`PRIVATE_WINDOW_LOST`,

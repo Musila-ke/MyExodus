@@ -1,8 +1,8 @@
 {
   "family": "firefox",
   "zipPath": "/Users/musila/AndroidStudioProjects/MyExodus/browser-extension/build/myexodus-firefox-1.0.0.zip",
-  "zipSha256": "6923427d826816e83f71194235414f575b3cd001aee9e4982314d63d6d87daa5",
-  "startedAtLocalMs": 1798481249868,
+  "zipSha256": "702e72bed7ab8a5d3724d564992a2a5644946c7ef4a52fc6baf2da801ee098bc",
+  "startedAtLocalMs": 1798543271888,
   "manifest": {
     "version": "1.0.0",
     "permissions": [
@@ -26,11 +26,11 @@
       "buildId": "20261218144139"
     },
     "addonId": "myexodus-browser-extension@myexodus-53804.web.app",
-    "onboardingUrl": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/onboarding.html",
+    "onboardingUrl": "moz-extension://3dd00335-fcad-4138-b449-fe8773d7b121/onboarding.html",
     "onboardingText": "Set up this browser\n\nMyExodus browser extension v1.0.0 · Firefox\n\nSITE ACCESS\nCurrent access\nNot granted\n\nWebsite blocking uses your browser's site access to check each request against the MyExodus site list. With access to all sites, matching requests are blocked and matching top-level pages show the local MyExodus block page. MyExodus never sends browsing URLs anywhere; they stay in this browser.\n\nSite access is optional and is only requested when you select the button below. Without it the extension still installs and syncs your policy, but nothing is blocked.\n\nGrant site access\n\nPRIVATE WINDOWS\nCurrent coverage\nNot covered\n\nPrivate windows are not covered and can bypass website blocking. Open about:addons, select MyExodus, open Permissions and turn on \"Run in Private Windows\", then reload this page.\n\nCOVERAGE LIMITS\nThis browser profile only, and only after it is paired with your MyExodus app.\nPrivate or incognito windows until your browser allows MyExodus there, guest sessions and other browser profiles.\nBrowser-internal pages and traffic outside this browser.\nOther devices, VPN or proxy routes, and remote desktop sessions.\nTabs already open before a policy change, and page changes that do not load a new page.\nContent served entirely from a site's own offline cache without a network request.\nNEXT STEPS\n\nPair this browser with your MyExodus app to receive your policy. You can change site access at any time in settings.\n\nPair this browser\nOpen settings",
-    "optionsUrl": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/options.html",
+    "optionsUrl": "moz-extension://3dd00335-fcad-4138-b449-fe8773d7b121/options.html",
     "optionsText": "Device and settings\n\nMyExodus browser extension v1.0.0 · Firefox\n\nNot protecting\n\nSite access is not granted for all sites. Grant it below to turn blocking on.\n\nSTATUS\nDevice\nNot paired\nEnforcement\nUnavailable\nPolicy revision\nNone yet\nPolicy freshness\nUnknown\nSite list\nNot checked yet\nLast sync\nNever\nPresence\nUnknown\nSelf-test\nUnknown\nBlock page\nUnavailable\nCategory reporting\nOff\nPrivate windows\nNot covered\nSITE ACCESS\nCurrent access\nNot granted\n\nBlocking websites in your chosen categories needs access to all sites. MyExodus uses that access only to block matching pages in this browser and never sends browsing URLs anywhere.\n\nSite access is not granted. Select Grant site access and allow access on all sites to turn blocking on.\n\nGrant site access\nSetup guide\n\nPRIVACY SCOPE\nBrowsing URLs, page titles and page contents stay in this browser and are never sent.\nIf category reporting is enabled, only approximate daily counts per blocked category are sent.\nPrivate windows are covered only while your browser allows MyExodus in private windows. Block-page counts there are category-only, exactly like normal windows.\nAlways-on website rules apply in this browser. Time limits and schedule windows apply on the phone only.\n\nPrivate windows are not covered and can bypass website blocking. Open about:addons, select MyExodus, open Permissions and turn on \"Run in Private Windows\", then reload this page.\n\nCOVERAGE LIMITS\nThis browser profile only, and only after it is paired with your MyExodus app.\nPrivate or incognito windows until your browser allows MyExodus there, guest sessions and other browser profiles.\nBrowser-internal pages and traffic outside this browser.\nOther devices, VPN or proxy routes, and remote desktop sessions.\nTabs already open before a policy change, and page changes that do not load a new page.\nContent served entirely from a site's own offline cache without a network request.\nDEVICE\nBrowser profile\nThis browser profile only\nPending unpair\nNone\nPair browser\nRequest unpair\n\nUnpairing becomes available after this browser is paired.",
-    "blockedUrl": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html",
+    "blockedUrl": "moz-extension://3dd00335-fcad-4138-b449-fe8773d7b121/blocked.html",
     "blockedAdultText": "Adult content is blocked\n\nYou tried to open a site in a category you have chosen to block with MyExodus (Adult content). For your safety, access to it is not allowed on this browser.\n\nGo back\n\nBlocked by MyExodus on this browser.",
     "privateWindow": {
       "allowedBefore": {
@@ -44,7 +44,7 @@
         "ok": true
       },
       "normalNav": {
-        "href": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html?category=adult",
+        "href": "moz-extension://3dd00335-fcad-4138-b449-fe8773d7b121/blocked.html?category=adult",
         "blocked": true
       },
       "privateBeforeEnable": {
@@ -63,7 +63,7 @@
         "incognito": true
       },
       "privateNav": {
-        "url": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html?category=adult",
+        "url": "moz-extension://3dd00335-fcad-4138-b449-fe8773d7b121/blocked.html?category=adult",
         "blocked": true
       }
     }
@@ -233,7 +233,7 @@
       "name": "firefox normal-window navigation is redirected to the block page",
       "pass": true,
       "detail": {
-        "href": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html?category=adult",
+        "href": "moz-extension://3dd00335-fcad-4138-b449-fe8773d7b121/blocked.html?category=adult",
         "blocked": true
       }
     },
@@ -272,7 +272,7 @@
       "name": "firefox private-window navigation is redirected to the block page",
       "pass": true,
       "detail": {
-        "url": "moz-extension://560db6d3-a439-41c1-86df-d99cceedcc7e/blocked.html?category=adult",
+        "url": "moz-extension://3dd00335-fcad-4138-b449-fe8773d7b121/blocked.html?category=adult",
         "blocked": true
       }
     }
@@ -283,5 +283,5 @@
     "failed": 0
   },
   "passed": true,
-  "finishedAtLocalMs": 1798481277411
+  "finishedAtLocalMs": 1798543299186
 }

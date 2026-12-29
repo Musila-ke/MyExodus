@@ -1,8 +1,8 @@
 {
   "family": "chromium",
   "zipPath": "/Users/musila/AndroidStudioProjects/MyExodus/browser-extension/build/myexodus-chromium-1.0.0.zip",
-  "zipSha256": "01bf9f3488a86c43c55c82c6341708e52465322d0898e430f38e9211ad332c06",
-  "startedAtLocalMs": 1798482562127,
+  "zipSha256": "a5a57e7543ece53b3851f2a49e3f6a6fe2f9a509cf0a896cfd8f17531c0e0714",
+  "startedAtLocalMs": 1798543528951,
   "manifest": {
     "version": "1.0.0",
     "permissions": [
@@ -22,11 +22,11 @@
   "browser": {
     "family": "chromium",
     "binary": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "extId": "lplgmabjbhoephiidcbmiapmpfccadcm",
+    "extId": "djeagonllikkdmnfhapdlcjkdopnbfia",
     "ua": "Chrome/150.0.7871.125",
     "popupText": "MyExodus\nv1.0.0\n\nPROTECTION\n\nNot protecting\n\nSite access is not granted for all sites. Grant it in settings to turn blocking on.\n\nSTATUS\nPolicy revision\nNone yet\nSite list\nNot checked yet\nPolicy freshness\nUnknown\nLast sync\nNever\nPresence\nUnknown\nSite access\nNot granted\nBlock page\nUnavailable\nPrivate windows\nNot covered\nCATEGORIES\nAdult content\n—\nBetting\n—\nSocial media\n—\n\nCategories appear here once this browser is paired and synced. Time limits and schedules apply on the phone only.\n\nPair browser\nSync now\nOpen settings",
     "serviceWorker": {
-      "runtimeId": "lplgmabjbhoephiidcbmiapmpfccadcm",
+      "runtimeId": "djeagonllikkdmnfhapdlcjkdopnbfia",
       "version": "1.0.0",
       "permissions": [
         "declarativeNetRequest",
@@ -45,9 +45,9 @@
         "https://myexodus-53804.web.app/*"
       ],
       "dynamicRuleCount": 0,
-      "challenge": "step15-packed-1798482566763-a1b2",
+      "challenge": "step15-packed-1798543533326-a1b2",
       "healthStatus": 200,
-      "healthText": "step15-packed-1798482566763-a1b2",
+      "healthText": "step15-packed-1798543533326-a1b2",
       "healthError": null,
       "probeStatus": 204,
       "probeError": null
@@ -56,7 +56,7 @@
     "onboardingText": "Set up this browser\n\nMyExodus browser extension v1.0.0 · Chromium\n\nSITE ACCESS\nCurrent access\nNot granted\n\nWebsite blocking uses your browser's site access to check each request against the MyExodus site list. With access to all sites, matching requests are blocked and matching top-level pages show the local MyExodus block page. MyExodus never sends browsing URLs anywhere; they stay in this browser.\n\nSite access is optional and is only requested when you select the button below. Without it the extension still installs and syncs your policy, but nothing is blocked.\n\nGrant site access\n\nPRIVATE WINDOWS\nCurrent coverage\nNot covered\n\nPrivate windows are not covered and can bypass website blocking. Open your browser's extensions page, select Details for MyExodus and turn on the private/incognito access setting (in Chrome it is \"Allow in Incognito\", in Edge \"Allow in InPrivate\"), then reload this page.\n\nCOVERAGE LIMITS\nThis browser profile only, and only after it is paired with your MyExodus app.\nPrivate or incognito windows until your browser allows MyExodus there, guest sessions and other browser profiles.\nBrowser-internal pages and traffic outside this browser.\nOther devices, VPN or proxy routes, and remote desktop sessions.\nTabs already open before a policy change, and page changes that do not load a new page.\nContent served entirely from a site's own offline cache without a network request.\nNEXT STEPS\n\nPair this browser with your MyExodus app to receive your policy. You can change site access at any time in settings.\n\nPair this browser\nOpen settings",
     "blockedAdultText": "Adult content is blocked\n\nYou tried to open a site in a category you have chosen to block with MyExodus (Adult content). For your safety, access to it is not allowed on this browser.\n\nGo back\n\nBlocked by MyExodus on this browser.",
     "blockedGenericText": "Site blocked\n\nYou tried to open a site that is blocked on this browser by MyExodus. For your safety, access to it is not allowed.\n\nGo back\n\nBlocked by MyExodus on this browser.",
-    "pairingText": "Pair this browser\n\nPairing starts in the exact browser profile you want protected. This page shows a QR code for your MyExodus Android app to scan directly from this computer screen.\n\nName for this browser\nStart pairing\n\nScan the QR code directly from this computer screen, never from a screenshot or a forwarded image.\nCompare the eight-digit code shown here with the one on your phone before confirming.\nThe QR code never contains private keys or account tokens.\nA pairing session expires five minutes after it starts.\n\nOn your phone, open MyExodus and scan this code directly from the screen.\n\nSigning key fingerprint\n—\nExpires in\n—\nCancel pairing\n\nEight-digit confirmation code\n\n—\n\nIt must match the code shown on your phone exactly. Confirm here only if both codes match.\n\nExpires in\n—\nConfirm pairing\nCancel\n\nOpen settings\n\nStart again",
+    "pairingText": "Pair this browser\n\nPairing starts in the exact browser profile you want protected. This page shows a QR code for your MyExodus Android app to scan directly from this computer screen.\n\nName for this browser\nStart pairing\n\nScan the QR code directly from this computer screen, never from a screenshot or a forwarded image.\nCompare the eight-digit code shown here with the one on your phone before confirming.\nThe QR code never contains private keys or account tokens.\nA pairing session expires five minutes after it starts.",
     "privateWindow": {
       "isAllowedBefore": false,
       "developerMode": {
@@ -70,7 +70,7 @@
         }
       },
       "afterOn": {
-        "url": "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/options.html",
+        "url": "chrome-extension://djeagonllikkdmnfhapdlcjkdopnbfia/options.html",
         "coveredLine": true,
         "notCovered": false,
         "allowed": true
@@ -83,31 +83,30 @@
         "topEl": "grant-access"
       },
       "autoAllow": "untrusted",
-      "grantPollMs": 18168,
-      "grantStatus": "Site access granted. Blocking can now run on matching sites.",
-      "allUrlsAfterGrant": true,
+      "grantPollMs": null,
+      "grantStatus": "",
+      "allUrlsAfterGrant": false,
       "armed": {
-        "ok": true,
-        "count": 1
+        "err": "no service worker target"
       },
       "normalNav": {
         "label": "normalNav",
-        "href": "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/blocked.html?category=adult",
-        "blocked": true
+        "href": "chrome-error://chromewebdata/",
+        "blocked": false
       },
       "incognitoNav": {
         "label": "incognitoNav",
         "created": {
-          "id": 564369038,
+          "id": 1808349280,
           "incognito": true
         },
         "newTargets": [
-          "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/blocked.html?category=adult"
+          "http://step15-block-probe.mxprobe.test/nav"
         ],
-        "targetUrl": "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/blocked.html?category=adult",
+        "targetUrl": "http://step15-block-probe.mxprobe.test/nav",
         "href": "chrome-error://chromewebdata/",
         "blockPageRendered": false,
-        "chromeBlockedErrorPage": true
+        "chromeBlockedErrorPage": false
       },
       "toggleOff": {
         "ok": true,
@@ -117,7 +116,7 @@
         }
       },
       "afterOff": {
-        "url": "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/options.html",
+        "url": "chrome-extension://djeagonllikkdmnfhapdlcjkdopnbfia/options.html",
         "notCovered": true,
         "allowed": false
       },
@@ -129,8 +128,8 @@
       },
       "normalAfterOff": {
         "label": "normalAfterOff",
-        "href": "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/blocked.html?category=adult",
-        "blocked": true
+        "href": "chrome-error://chromewebdata/",
+        "blocked": false
       }
     }
   },
@@ -361,8 +360,12 @@
       "pass": true
     },
     {
-      "name": "pairing contains \"Eight-digit confirmation code\"",
-      "pass": true
+      "name": "pairing hides the approved-phase code copy until approved",
+      "pass": true,
+      "detail": {
+        "domHasCopy": true,
+        "hidden": true
+      }
     },
     {
       "name": "chromium fresh install reports incognito access not allowed",
@@ -380,38 +383,37 @@
     },
     {
       "name": "chromium site access granted through the options button",
-      "pass": true,
-      "detail": true
+      "pass": false,
+      "detail": false
     },
     {
       "name": "chromium probe rule armed from the service worker",
-      "pass": true,
+      "pass": false,
       "detail": {
-        "ok": true,
-        "count": 1
+        "err": "no service worker target"
       }
     },
     {
       "name": "chromium normal-window navigation is redirected to the block page",
-      "pass": true,
+      "pass": false,
       "detail": {
         "label": "normalNav",
-        "href": "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/blocked.html?category=adult",
-        "blocked": true
+        "href": "chrome-error://chromewebdata/",
+        "blocked": false
       }
     },
     {
       "name": "chromium incognito window opens after Allow in Incognito",
       "pass": true,
       "detail": {
-        "id": 564369038,
+        "id": 1808349280,
         "incognito": true
       }
     },
     {
       "name": "chromium incognito-window navigation is redirected to the block page URL",
-      "pass": true,
-      "detail": "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/blocked.html?category=adult"
+      "pass": false,
+      "detail": "http://step15-block-probe.mxprobe.test/nav"
     },
     {
       "name": "chromium incognito-window navigation never loads the matched domain",
@@ -420,10 +422,10 @@
     },
     {
       "name": "chromium incognito-window redirect landing is the blocked-error page or the block page",
-      "pass": true,
+      "pass": false,
       "detail": {
         "blockPageRendered": false,
-        "chromeBlockedErrorPage": true
+        "chromeBlockedErrorPage": false
       }
     },
     {
@@ -444,19 +446,19 @@
     },
     {
       "name": "chromium normal-window blocking remains after the incognito toggle is off",
-      "pass": true,
+      "pass": false,
       "detail": {
         "label": "normalAfterOff",
-        "href": "chrome-extension://lplgmabjbhoephiidcbmiapmpfccadcm/blocked.html?category=adult",
-        "blocked": true
+        "href": "chrome-error://chromewebdata/",
+        "blocked": false
       }
     }
   ],
   "summary": {
     "total": 68,
-    "passed": 68,
-    "failed": 0
+    "passed": 62,
+    "failed": 6
   },
-  "passed": true,
-  "finishedAtLocalMs": 1798482632799
+  "passed": false,
+  "finishedAtLocalMs": 1798543635485
 }
