@@ -16,6 +16,7 @@ import com.example.myexodus.data.db.dao.PartnerActivityAlertDao
 import com.example.myexodus.data.db.dao.PartnerMonitoringSnapshotDao
 import com.example.myexodus.data.db.dao.PartnerPlanDao
 import com.example.myexodus.data.db.dao.PartnerAttemptAlertDao
+import com.example.myexodus.data.db.dao.PartnerBrowserAlertDao
 import com.example.myexodus.data.db.dao.PartnerProtectionGapDao
 import com.example.myexodus.data.db.dao.PartnerRuleChangeDao
 import com.example.myexodus.data.db.dao.PartnerSharingAlertDao
@@ -53,6 +54,7 @@ import com.example.myexodus.data.db.entity.PartnerMonitoringSnapshot
 import com.example.myexodus.data.db.entity.PartnerPlan
 import com.example.myexodus.data.db.entity.PartnerPlanTask
 import com.example.myexodus.data.db.entity.PartnerAttemptAlert
+import com.example.myexodus.data.db.entity.PartnerBrowserAlert
 import com.example.myexodus.data.db.entity.PartnerProtectionGap
 import com.example.myexodus.data.db.entity.PartnerRuleChange
 import com.example.myexodus.data.db.entity.PartnerSharingAlert
@@ -116,6 +118,7 @@ import com.example.myexodus.domainusage.RuleUsageDao
         PartnerAttemptAlert::class,
         PartnerSharingAlert::class,
         PartnerActivityAlert::class,
+        PartnerBrowserAlert::class,
         RemoteBackupAnchor::class,
         GlobalCategoryPreference::class,
         ProtectionSharingPreference::class,
@@ -124,7 +127,7 @@ import com.example.myexodus.domainusage.RuleUsageDao
         DeviceDailyCategorySite::class,
         DomainDatasetActivation::class,
     ],
-    version = 38,
+    version = 39,
     exportSchema = true,
 )
 abstract class AppRulesStore : RoomDatabase() {
@@ -152,6 +155,7 @@ abstract class AppRulesStore : RoomDatabase() {
     abstract fun partnerAttemptAlertDao(): PartnerAttemptAlertDao
     abstract fun partnerSharingAlertDao(): PartnerSharingAlertDao
     abstract fun partnerActivityAlertDao(): PartnerActivityAlertDao
+    abstract fun partnerBrowserAlertDao(): PartnerBrowserAlertDao
     abstract fun pairSharingDao(): PairSharingDao
     abstract fun partnerPlanDao(): PartnerPlanDao
     abstract fun remoteBackupAnchorDao(): RemoteBackupAnchorDao

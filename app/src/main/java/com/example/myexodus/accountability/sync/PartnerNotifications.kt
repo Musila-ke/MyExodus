@@ -124,8 +124,8 @@ object PartnerNotifications {
     const val NOTIF_PROTECTION_UPDATE = 2011
 
     /** #187 (ADR #378): one tray entry per browser alert — the uninstall removal signal
-     *  (plan §14.3 exact wording) or a lost permission — keyed by the job's opaque id
-     *  (an FCM retry replaces instead of stacking). */
+     *  or a lost permission — keyed by the job's opaque id (an FCM retry replaces instead of
+     *  stacking). Copy wording: owner directive 2026-12-30 (ADR #382). */
     const val NOTIF_BROWSER_ALERT = 2012
     private const val REGISTRATION_PAUSED_TAG = "partner-registration-paused"
 
@@ -822,13 +822,13 @@ object PartnerNotifications {
         )
     }
 
-    /** #187 (ADR #378): a desktop browser reported a removal signal (plan §14.3 exact wording
-     *  — the body stays that exact sentence named or not, never "uninstalled" or "disabled")
-     *  or lost an important permission (closed kind vocabulary from /sync transitions). The
-     *  unlocked title names the partner when this phone has a local label (D16 pattern), the
-     *  lockscreen public version stays generic. [pairId] routes the tap to that pair's
-     *  reports page. The stable per-event tag makes an FCM retry replace instead of stacking
-     *  a duplicate. */
+    /** #187 (ADR #378): the browser on the laptop reported a removal signal (owner directive
+     *  2026-12-30 supersedes plan §14.3 wording — the body stays the fixed sentence named or
+     *  not, never "uninstalled" or "disabled") or lost an important permission (closed kind
+     *  vocabulary from /sync transitions). The unlocked title names the partner when this
+     *  phone has a local label (D16 pattern), the lockscreen public version stays generic.
+     *  [pairId] routes the tap to that pair's Rules & blocks page (owner directive 2026-12-30).
+     *  The stable per-event tag makes an FCM retry replace instead of stacking a duplicate. */
     fun notifyBrowserAlert(
         context: Context,
         notificationId: String,
@@ -859,7 +859,7 @@ object PartnerNotifications {
             namedText = partnerName?.let { context.getString(namedRes, it) },
             publicText = context.getString(textRes),
             tag = partnerTag("browser-alert", notificationId),
-            openPartnerView = VIEW_REPORTS,
+            openPartnerView = VIEW_RULES,
             openPairId = pairId,
         )
     }

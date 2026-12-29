@@ -139,8 +139,10 @@ protection-visible to the account (`protectionVisibleForPair` on
 `categorySharingConsent/{uid}` — the browser-rule partner selection, ADR #286); no active
 pair → job `CANCELLED` (`RELATION_REVOKED`), active pairs but none protection-visible →
 `CANCELLED` (`NO_BROWSER_PARTNER`). The extension side is unchanged. The Android phone
-renders the wake locally with the plan §14.3 exact sentence "A desktop browser reported a
-removal signal." Production deploy of this backend change is owner-gated.
+renders the wake locally with the fixed sentence "The browser on the laptop reported a
+removal signal." (owner directive 2026-12-30 supersedes the plan §14.3 "A desktop browser …"
+wording, ADR #382) and persists a feed row so the alert also shows in Recent activity and
+Rules & blocks. Production deploy of this backend change is owner-gated.
 
 ## 6. Presence
 

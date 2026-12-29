@@ -10,6 +10,7 @@ import com.example.myexodus.accountability.serialization.MonitoringState
 import com.example.myexodus.accountability.serialization.OutboxAgeBucket
 import com.example.myexodus.data.db.entity.PartnerActivityAlert
 import com.example.myexodus.data.db.entity.PartnerAttemptAlert
+import com.example.myexodus.data.db.entity.PartnerBrowserAlert
 import com.example.myexodus.data.db.entity.PartnerMonitoringSnapshot
 import com.example.myexodus.data.db.entity.PartnerProtectionGap
 import com.example.myexodus.data.db.entity.PartnerRuleChange
@@ -94,6 +95,9 @@ class PartnerDashboardSource(
     /** Rig finding 2026-11-15: relapses and milestones delivered on the staged transport —
      *  those write no chain rows, so without these rows the feed and its chart lost them. */
     private val activityAlerts: suspend (pairId: String) -> List<PartnerActivityAlert> = { emptyList() },
+    /** Owner directive 2026-12-30: desktop-browser alerts delivered by push (no mailbox
+     *  document) — their feed/Rules rows, which open Rules & blocks on tap. */
+    private val browserAlerts: suspend (pairId: String) -> List<PartnerBrowserAlert> = { emptyList() },
 ) {
 
     /**
@@ -145,6 +149,7 @@ class PartnerDashboardSource(
         val attemptRows = runCatching { attemptAlerts(enrollment.pairId) }.getOrElse { emptyList() }
         val sharingRows = runCatching { sharingAlerts(enrollment.pairId) }.getOrElse { emptyList() }
         val activityRows = runCatching { activityAlerts(enrollment.pairId) }.getOrElse { emptyList() }
+        val browserRows = runCatching { browserAlerts(enrollment.pairId) }.getOrElse { emptyList() }
         val receivedAlerts = rows.mapNotNull { row ->
             runCatching { decode(row.envelope) }
                 .getOrNull()
@@ -166,7 +171,8 @@ class PartnerDashboardSource(
             .mapNotNull(::ruleChangeAlert) +
             gapRows.mapNotNull(::protectionGapAlert) +
             attemptRows.mapNotNull(::attemptAlert) +
-            sharingRows.mapNotNull(::sharingAlert)
+            sharingRows.mapNotNull(::sharingAlert) +
+            browserRows.mapNotNull(::browserAlert)
         val alerts = receivedAlerts + ruleAlerts
             .filter { it.atEpochMillis >= nowMillis - WEEK_MILLIS }
         val partnerActivity = runCatching { partnerActivity(enrollment.pairId) }.getOrNull()
@@ -184,6 +190,7 @@ class PartnerDashboardSource(
                 ruleRows.maxOfOrNull { it.occurredAtMs ?: it.occurredAtMinute * 60_000L },
                 gapRows.maxOfOrNull { it.occurredAtMs },
                 attemptRows.maxOfOrNull { it.occurredAtMs },
+                browserRows.maxOfOrNull { it.occurredAtMs },
                 // The staged transport's activity projection: a delivered message or check-in
                 // writes no chain row and no alert row, so without these a stale pause outlived
                 // the partner's next word (rig 2026-11-15).

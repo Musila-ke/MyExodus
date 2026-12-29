@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
@@ -898,7 +900,7 @@ fun PartnerScreen(
                         // Owner directive 2026-11-09: the answer (summary + picture + list)
                         // comes before the composer. The send action used to sit between the
                         // chart and the list, splitting one story in half.
-                        ActivityCard(current.alerts, current.activity)
+                        ActivityCard(current.alerts, current.activity, onOpenRules = { view = VIEW_RULES })
                         ComposeMessageCard(
                             onCompose = {
                                 // A dismissal while a send was in flight must not surface its
@@ -916,7 +918,7 @@ fun PartnerScreen(
                         status = partnerStatus,
                         statusLoading = statusLoading,
                     )
-                    VIEW_RULES -> RulesView(current)
+                    VIEW_RULES -> RulesView(current, onOpenRules = { view = VIEW_RULES })
                     VIEW_REPORTS -> CategoryReportsView(
                         pairId = current.pairId,
                         onLoad = onLoadCategoryReports,
@@ -2589,7 +2591,11 @@ private fun ActivityChartCard(summary: AlertSummary) {
 }
 
 @Composable
-private fun ActivityCard(summary: AlertSummary, activity: PartnerActivityUi?) {
+private fun ActivityCard(
+    summary: AlertSummary,
+    activity: PartnerActivityUi?,
+    onOpenRules: () -> Unit,
+) {
     PartnerSurface {
         Text(
             stringResource(R.string.partner_activity_title),
@@ -2623,10 +2629,17 @@ private fun ActivityCard(summary: AlertSummary, activity: PartnerActivityUi?) {
             )
         } else {
             HorizontalDivider()
-            summary.recent.forEach { alert -> AlertRow(alert) }
+            summary.recent.forEach { alert ->
+                AlertRow(alert, onClick = alert.rowClick(onOpenRules))
+            }
         }
     }
 }
+
+/** Owner directive 2026-12-30: a browser-alert row opens Rules & blocks — the page that
+ *  lists every rule/browser update; every other row stays informational. */
+private fun PartnerAlert.rowClick(onOpenRules: () -> Unit): (() -> Unit)? =
+    if (this is PartnerAlert.BrowserAlert) onOpenRules else null
 
 /**
  * Every rule/batch lifecycle row this device received (owner mandate 2026-10-31): the feed
@@ -2634,7 +2647,7 @@ private fun ActivityCard(summary: AlertSummary, activity: PartnerActivityUi?) {
  * rule or batch, the verb, and the batch context, using the wire-v2 identity.
  */
 @Composable
-private fun RulesView(state: PartnerDashboardUi.Paired) {
+private fun RulesView(state: PartnerDashboardUi.Paired, onOpenRules: () -> Unit) {
     if (state.ruleHistory.isEmpty()) {
         InfoCard(
             title = stringResource(R.string.partner_rules_empty_title),
@@ -2676,7 +2689,7 @@ private fun RulesView(state: PartnerDashboardUi.Paired) {
                 PartnerSurface {
                     alerts.forEachIndexed { index, alert ->
                         if (index > 0) RowDivider()
-                        AlertRow(alert)
+                        AlertRow(alert, onClick = alert.rowClick(onOpenRules))
                     }
                 }
             }
@@ -2809,6 +2822,12 @@ private fun permissionEffectRes(capability: MonitoringCapability, cause: Accessi
         MonitoringCapability.WEBSITE_FILTER -> R.string.partner_permission_lost_vpn
     }
 
+private fun browserAlertEffectRes(kind: BrowserAlertKind): Int = when (kind) {
+    BrowserAlertKind.UNINSTALL -> R.string.partner_alert_browser_removal
+    BrowserAlertKind.HOST_ACCESS_LOST -> R.string.partner_alert_browser_access_off
+    BrowserAlertKind.PRIVATE_WINDOW_LOST -> R.string.partner_alert_browser_private_window_off
+}
+
 /**
  * One shared event. The leading mark is the real subject of the row — the app's own icon when
  * this device has it installed, a generic glyph when it doesn't (the partner's phone may block
@@ -2816,7 +2835,7 @@ private fun permissionEffectRes(capability: MonitoringCapability, cause: Accessi
  * was unskimmable.
  */
 @Composable
-private fun AlertRow(alert: PartnerAlert) {
+private fun AlertRow(alert: PartnerAlert, onClick: (() -> Unit)? = null) {
     // Non-shaming by design (W5): a recovery row states what was practised, never that the
     // partner "failed" — the outcome labels are the neutral ones the history screen uses.
     // Wire v2 (ADR #134): a relapse/milestone row leads with the streak's own name and
@@ -2846,6 +2865,7 @@ private fun AlertRow(alert: PartnerAlert) {
             SharingChange.ACCOUNTABILITY_PAUSED ->
                 stringResource(R.string.partner_alert_accountability)
         }
+        is PartnerAlert.BrowserAlert -> stringResource(R.string.partner_alert_browser_laptop)
     }
     val kind = when (alert) {
         is PartnerAlert.AppActivity ->
@@ -2878,9 +2898,12 @@ private fun AlertRow(alert: PartnerAlert) {
                 R.string.partner_alert_sharing_stopped
             },
         )
+        is PartnerAlert.BrowserAlert -> stringResource(browserAlertEffectRes(alert.kind))
     }
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2926,6 +2949,11 @@ private fun AlertRow(alert: PartnerAlert) {
                 } else {
                     Icons.Outlined.VisibilityOff
                 },
+                size = 28.dp,
+            )
+            is PartnerAlert.BrowserAlert -> AppMark(
+                packageName = null,
+                fallback = Icons.Outlined.Laptop,
                 size = 28.dp,
             )
         }

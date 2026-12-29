@@ -9,6 +9,9 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.myexodus.accountability.delivery.enqueueDeviceContactProbe
 import com.example.myexodus.accountability.enrollment.EnrollmentDao
+import com.example.myexodus.data.db.AppRulesStoreFactory
+import com.example.myexodus.data.db.entity.PartnerBrowserAlert
+import com.example.myexodus.data.db.entity.PartnerEventJournal
 import com.example.myexodus.telemetry.DiagnosticArea
 import com.example.myexodus.telemetry.DiagnosticsRecorder
 import com.example.myexodus.telemetry.diagnosticsRecorderOrNull
@@ -45,9 +48,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - `PARTNER_PROTECTION_UPDATE` (ADR #350): the phone's protection turned off (STOPPED) or
  *   stayed limited past the server's debounce (DEGRADED); the announced episode ended is
  *   RECOVERED and DEGRADED carries a closed cause token (ADR #355).
- * - `PARTNER_UNINSTALL_SIGNAL` / `PARTNER_BROWSER_ALERT` (#187, ADR #378): a desktop browser
- *   reported a removal signal (plan §14.3 exact wording) or lost an important permission;
- *   the wake carries a closed kind token and the routing pair id, and the copy renders here.
+ * - `PARTNER_UNINSTALL_SIGNAL` / `PARTNER_BROWSER_ALERT` (#187, ADR #378): the browser on the
+ *   laptop reported a removal signal or lost an important permission; the wake carries a
+ *   closed kind token and the routing pair id, the copy renders here, and the receipt is
+ *   persisted as a partner_browser_alert row (owner directive 2026-12-30) so the alert shows
+ *   in Recent activity and Rules & blocks, clickable through to Rules & blocks.
  *
  * All other callbacks enqueue the same one-time partner-sync work rather than doing work
  * inline: the service's execution window is short. The work is EXPEDITED (owner ruling
@@ -67,6 +72,10 @@ class PartnerMessagingService : FirebaseMessagingService() {
     // Field injection never runs for the directly constructed service in the instrumented
     // test seam; partnerNameFor() treats that as "no local label" and posts the generic copy.
     @Inject lateinit var enrollmentDao: EnrollmentDao
+
+    /** Owner directive 2026-12-30: browser alerts travel as FCM wakes only (no mailbox
+     *  document), so the row the feed and Rules & blocks read is written here on receipt. */
+    @Inject lateinit var storeFactory: AppRulesStoreFactory
 
     /** Directly constructed in the instrumented test seam, where Hilt has not run either. */
     private val diagnostics: DiagnosticsRecorder?
@@ -172,12 +181,14 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.cause,
                 )
             }
-            // #187 (ADR #378): a desktop browser removal signal or permission loss on the
-            // owner's own browser — rendered locally with closed kind vocabulary; the tap
-            // opens the pair's reports page.
+            // #187 (ADR #378): a desktop-browser removal signal or permission loss on the
+            // owner's own browser — rendered locally with closed kind vocabulary, recorded
+            // for the feed/Rules rows (owner directive 2026-12-30); the tap opens the pair's
+            // Rules & blocks page.
             is PartnerPushWake.BrowserAlert -> {
                 Log.i(TAG, "browser alert wake — ${wake.kind}")
                 diagnostics?.record(DiagnosticArea.PARTNER, "browser_alert_push", wake.kind)
+                recordBrowserAlert(wake)
                 PartnerNotifications.notifyBrowserAlert(
                     this,
                     wake.notificationId,
@@ -222,6 +233,41 @@ class PartnerMessagingService : FirebaseMessagingService() {
         }.getOrNull()?.let(::displayNameOf)
     }
 
+    /** Owner directive 2026-12-30: the row backing Recent activity and Rules & blocks — the
+     *  push is the alert's only transport, so dismissing the tray notification must not erase
+     *  it. Bounded like the label lookup: the FCM callback never waits on a busy DB, and a
+     *  failed write is a diagnostics row (the notification still posts either way). */
+    private fun recordBrowserAlert(wake: PartnerPushWake.BrowserAlert) {
+        val pairId = wake.pairId ?: return
+        if (!::storeFactory.isInitialized) return
+        val stored = runCatching {
+            runBlocking {
+                withTimeoutOrNull(STORE_TIMEOUT_MS) {
+                    val now = System.currentTimeMillis()
+                    val store = storeFactory.open() ?: return@withTimeoutOrNull false
+                    store.partnerBrowserAlertDao().apply {
+                        deleteExpired(now)
+                        insert(
+                            PartnerBrowserAlert(
+                                pairId = pairId,
+                                eventId = wake.notificationId,
+                                kind = wake.kind,
+                                occurredAtMs = now,
+                                expiresAtMs = now + PartnerEventJournal.RETENTION_MILLIS,
+                            ),
+                        )
+                    }
+                    true
+                }
+            }
+        }.getOrNull()
+        if (stored == true) {
+            diagnostics?.record(DiagnosticArea.PARTNER, "browser_alert_stored", wake.kind)
+        } else {
+            diagnostics?.record(DiagnosticArea.PARTNER, "browser_alert_store_failed", wake.kind)
+        }
+    }
+
     private fun enqueueSync(messageId: String?) {
         WorkManager.getInstance(this).enqueueUniqueWork(
             WAKE_WORK_NAME,
@@ -244,6 +290,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
         const val WAKE_WORK_NAME = "partner-sync-wake"
         const val PROBE_WORK_NAME = "partner-liveness-probe"
         const val LABEL_LOOKUP_TIMEOUT_MS = 1_000L
+        const val STORE_TIMEOUT_MS = 1_000L
     }
 }
 

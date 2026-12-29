@@ -175,7 +175,9 @@ npm run publish:dataset -- \
   per-download identity and no in-extension self-update.
 - Partner-facing rule (§14.3): no partner alerts for missed check-in, closed browser, sleep,
   shutdown, network loss or stale presence. A valid one-time uninstall signal may queue a
-  partner message with the exact wording "A desktop browser reported a removal signal".
+  partner message with the exact wording "The browser on the laptop reported a removal
+  signal." (owner directive 2026-12-30 supersedes the plan §14.3 "A desktop browser …"
+  wording, ADR #382).
 
 ## 8. Post-deploy checklist
 

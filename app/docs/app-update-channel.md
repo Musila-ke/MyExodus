@@ -39,11 +39,54 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-30):** `policy-000067` (sequence 67, OFFER 95/1.1.93, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v95` is the matching APK; publisher state
-`{highestPolicySequence: 67, highestVersionCode: 95}`. `policy-000058` is burned (wrong
+**Current head (2026-12-30):** `policy-000068` (sequence 68, OFFER 96/1.1.94, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v96` is the matching APK; publisher state
+`{highestPolicySequence: 68, highestVersionCode: 96}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-30 (v96/1.1.94).** Carries ADR #382 (owner directive:
+extension browser alerts — uninstall removal signal, host access lost, private-window lost —
+must appear in the partner's Recent activity and Rules & blocks, be clickable to Rules &
+blocks, and say "browser on the laptop"). Fix: new `partner_browser_alert` table (Room 38→39,
+`PartnerBrowserAlert` entity + DAO, PK `(pair_id, event_id)` dedup on the push id, 30-day
+expiry, unpair prune), written by `PartnerMessagingService.recordBrowserAlert` on the
+`PARTNER_BROWSER_ALERT` branch (`browser_alert_stored` / `browser_alert_store_failed` + closed
+kind); `PartnerAlert.BrowserAlert` rows flow through `PartnerDashboardSource.ruleAlerts`
+(feeds Recent activity + Rules & blocks); browser rows and the browser-alert notification tap
+route to `VIEW_RULES` (was `VIEW_REPORTS`); copy says "The browser on the laptop…". Release
+notes "v96 (1.1.94): Browser protection alerts now show in the partner's Recent activity and
+Rules & blocks, …". Gates before publish: full JVM suite BUILD SUCCESSFUL (341 classes, 3,302
+tests, 0 failures, incl. `migration38to39AndBack_createsBrowserAlertTable_andKeepsEveryRow`);
+`:app:lintDebug` alone "No issues found." (14m44s); Opengrep 0 findings (673 files, 7 rules);
+Gitleaks 0 leaks (history 353 commits / 27.08 MB + raw-dir flags only the gitignored
+`functions/.env.*` ×2); Trivy app lockfile 47 (43H/4C, 23 unique CVEs, baseline identical),
+functions 0, browser-extension 0; `UpdatePolicyTest` 27/27 after signing. Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`: versionCode 96 / versionName 1.1.94,
+APK 56,105,122 bytes, SHA-256
+`b66f6502312caf2acf3eb44dbadb28b714644fa1ddcfe90d4a0b794693f1024d`. `artifact-v96` published as
+an immutable prerelease (`app-release.apk`, 56,105,122 B); `policy-000068` published as latest
+with `update-manifest.json` (1,398 B, SHA-256
+`c588ad77719d529db862c4acc8f1a4d28b084dd08af94e4758224ecc6afb07c4`, payload `policySequence`
+68, mode OFFER, cohort salt `c922b43275ab7f8a72e61d02cf26ba45`, rollout 100,
+issuedAtEpochSeconds 1798587182) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000067 (`dataset-root.json` 2,187 B `fd6ae602…`,
+`dataset-snapshot.json` 551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`,
+`dataset-timestamp.json` 555 B `aead84ca…`; sequence-5 envelopes). Verified anonymously: the
+live `/releases/latest/download/update-manifest.json` is byte-identical to the local envelope
+and decodes to sequence 68, OFFER 96/1.1.94 at rollout 100; the anonymous `artifact-v96`
+download is 56,105,122 bytes with SHA-256 `b66f6502…1024d`; the four dataset assets download
+byte-identical. **X6532 device leg (pre-publish, on the exact artifact):** installed -r
+v96/1.1.94 (firstInstallTime 2026-11-15 17:13:06 preserved; installed `base.apk` SHA-256
+`b66f6502…1024d`), crafted production-shape FCM wakes HOST_ACCESS_LOST
+(`fa1fed70-a488-4019-b965-ef75d4ed2ff2`) and PRIVATE_WINDOW_LOST
+(`cf01e01e-6f21-419d-b6f2-92cb9b4605a7`, sent with the app on the Home tab) → notifications on
+`partner_accountability_events_v2` (id 2012, named copy) → tap → Rules & blocks (208 → 209
+updates, row "Website access turned off · just now" / "Private-window blocking turned off ·
+just now"); Recent activity row tap → Rules & blocks; telemetry `browser_alert_push` +
+`browser_alert_stored` per kind in `telemetryEvents` (area `partner`, installId
+`elH36jDzTQSEEYDqBzaug0`, v96) 02:05:42 / 02:07:09 EAT; `scripts/rotation-guard.sh` clean
+(accelerometer_rotation=0). Details: ADR #382.
 
 **Publication record, 2026-12-30 (v95/1.1.93).** Carries ADR #381 (#204 directive: "we need to
 ensure that things like this don't happen again" after the direct-APK accessibility incident):

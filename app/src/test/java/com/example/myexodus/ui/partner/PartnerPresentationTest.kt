@@ -8,6 +8,7 @@ import com.example.myexodus.accountability.serialization.RuleSchedule
 import com.example.myexodus.accountability.state.ApprovalRequest
 import com.example.myexodus.accountability.state.ChainHead
 import com.example.myexodus.data.db.entity.PartnerActivityAlert
+import com.example.myexodus.data.db.entity.PartnerBrowserAlert
 import com.example.myexodus.data.db.entity.PartnerProtectionGap
 import com.example.myexodus.data.db.entity.PartnerRuleChange
 import com.example.myexodus.data.db.entity.PartnerSharingAlert
@@ -198,6 +199,29 @@ class PartnerPresentationTest {
                 42L,
             ),
         )
+    }
+
+    /** Owner directive 2026-12-30: every closed browser-alert kind maps to its feed row;
+     *  an unknown kind (a newer server) is dropped rather than rendered as a wrong alert. */
+    @Test
+    fun browserAlert_mapsTheStoredRow_andDropsAnUnknownKind() {
+        val row = PartnerBrowserAlert(
+            pairId = "pair", eventId = "evt", kind = BrowserAlertKind.UNINSTALL.wire,
+            occurredAtMs = now, expiresAtMs = now,
+        )
+        assertEquals(
+            PartnerAlert.BrowserAlert(BrowserAlertKind.UNINSTALL, now),
+            browserAlert(row),
+        )
+        assertEquals(
+            PartnerAlert.BrowserAlert(BrowserAlertKind.HOST_ACCESS_LOST, now),
+            browserAlert(row.copy(kind = BrowserAlertKind.HOST_ACCESS_LOST.wire)),
+        )
+        assertEquals(
+            PartnerAlert.BrowserAlert(BrowserAlertKind.PRIVATE_WINDOW_LOST, now),
+            browserAlert(row.copy(kind = BrowserAlertKind.PRIVATE_WINDOW_LOST.wire)),
+        )
+        assertNull(browserAlert(row.copy(kind = "something_else")))
     }
 
     @Test

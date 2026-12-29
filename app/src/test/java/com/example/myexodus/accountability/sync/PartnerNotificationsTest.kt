@@ -838,8 +838,8 @@ class PartnerNotificationsTest {
 
     /** #187 (ADR #378): the uninstall removal signal — plan §14.3 exact wording stays the
      *  body named or not; the unlocked title names the partner, the tap routes to that
-     *  pair's reports page, the lockscreen public version is generic, and a redelivery
-     *  replaces instead of stacking. */
+     *  pair's Rules & blocks page (owner directive 2026-12-30), the lockscreen public
+     *  version is generic, and a redelivery replaces instead of stacking. */
     @Test
     fun browserAlertUninstall_keepsExactWording_namesThePartner_andRedeliveryReplaces() {
         shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -862,7 +862,7 @@ class PartnerNotificationsTest {
         )
         val tap = shadowOf(notification.contentIntent).savedIntent
         assertEquals(MainActivity.TAB_PARTNER, tap.getStringExtra(MainActivity.EXTRA_START_TAB))
-        assertEquals(VIEW_REPORTS, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
+        assertEquals(VIEW_RULES, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
         assertEquals(PAIR_ID, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER))
         assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
         assertEquals(

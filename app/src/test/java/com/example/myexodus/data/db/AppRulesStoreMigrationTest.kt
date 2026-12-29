@@ -1661,6 +1661,53 @@ class AppRulesStoreMigrationTest {
         context.deleteDatabase("rule-occurred-ms-test.db")
     }
 
+    /** Owner directive 2026-12-30 (ADR #382): v39 adds `partner_browser_alert` — the phone's
+     *  record of a browser alert delivered by push. Additive in both directions. */
+    @Test
+    fun migration38to39AndBack_createsBrowserAlertTable_andKeepsEveryRow() {
+        val scratchPath = context.getDatabasePath("browser-alert-table-test.db").absolutePath
+        AndroidSQLiteDriver().open(scratchPath).use { conn ->
+            conn.prepare("CREATE TABLE sentinel_table (id INTEGER NOT NULL, PRIMARY KEY(id))").use { it.step() }
+            conn.prepare("INSERT INTO sentinel_table (id) VALUES (1)").use { it.step() }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_38_39.migrate(conn) }
+
+            assertEquals(
+                listOf("pair_id", "event_id", "kind", "occurred_at_ms", "expires_at_ms"),
+                columnNames(conn, "partner_browser_alert"),
+            )
+            conn.prepare(
+                "INSERT INTO partner_browser_alert (pair_id, event_id, kind, occurred_at_ms, " +
+                    "expires_at_ms) VALUES ('pair-1', 'evt-1', 'UNINSTALL', 100, 200)",
+            ).use { it.step() }
+            conn.prepare(
+                "INSERT OR IGNORE INTO partner_browser_alert (pair_id, event_id, kind, " +
+                    "occurred_at_ms, expires_at_ms) VALUES ('pair-1', 'evt-1', 'UNINSTALL', 300, 400)",
+            ).use { it.step() }
+            val duplicateRows = conn.prepare("SELECT changes()").use { c -> c.step(); c.getLong(0) }
+            assertEquals("redelivery is ignored by the composite PK", 0L, duplicateRows)
+            conn.prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' " +
+                    "AND name = 'index_partner_browser_alert_occurred_at_ms'",
+            ).use { stmt ->
+                assertTrue("the occurred-at index exists", stmt.step())
+            }
+
+            runBlocking { AppRulesStoreFactory.MIGRATION_39_38.migrate(conn) }
+
+            assertTrue(
+                "the table is dropped on rollback",
+                columnNames(conn, "partner_browser_alert").isEmpty(),
+            )
+            conn.prepare("SELECT id FROM sentinel_table").use { stmt ->
+                assertTrue("nothing else is touched on either direction", stmt.step())
+                assertEquals(1L, stmt.getLong(0))
+                assertFalse(stmt.step())
+            }
+        }
+        context.deleteDatabase("browser-alert-table-test.db")
+    }
+
     private fun columnNames(conn: androidx.sqlite.SQLiteConnection, table: String): List<String> {
         val names = mutableListOf<String>()
         conn.prepare("PRAGMA table_info($table)").use { stmt ->

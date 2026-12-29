@@ -198,3 +198,28 @@ UpdateViewModel + `UpdateAttemptReconcileTest`) before publishing v95:
 - **Stress probe** — `everyStateAndSessionReachesAFixpointWithinTwoReconciles`: all 12
   `AttemptState` × 3 `SessionState` = 36 combinations converge (no reconcile loop can run
   forever); `UpdateAttemptReconcileTest` 11/11 green.
+
+## Re-run for the 96/1.1.94 release (browser-alert feed rows, ADR #382) — 2026-12-30
+
+Release gates re-run on the ADR #382 tree (`PartnerBrowserAlert` entity/DAO + Room 38→39
+migration, `PartnerMessagingService.recordBrowserAlert`, `PartnerAlert.BrowserAlert`,
+`PartnerDashboardSource`/presentation/notifications/UI routing) before publishing v96:
+
+- **Opengrep** — 7 rules, 673 files, **0 findings** (35 partially analyzed, 3 dirs skipped —
+  unchanged).
+- **Gitleaks** — history 353 commits / 27.08 MB: **0 leaks**; raw-dir scan 56.07 MB: 2 flags
+  = `functions/.env.myexodus-53804` ×2 only (gitignored, expected).
+- **Trivy** — app `gradle.lockfile` **47 (43H/4C)** — baseline identical; functions 0
+  HIGH/CRITICAL; browser-extension 0 (cached DB, `--skip-db-update`).
+- **Android lint (run ALONE)** — `:app:lintDebug` BUILD SUCCESSFUL in 14m44s; **"No issues
+  found."** (report regenerated 02:24 EAT).
+- **Cloudflare security-audit skill (guidance mode)** — diff review of the #382 change: **0
+  confirmed findings**. New diagnostics carry closed kind tokens only (`browser_alert_push`,
+  `browser_alert_stored` / `browser_alert_store_failed` + kind — ADR #349 Decision 12);
+  `recordBrowserAlert` is bounded (1 s) and writes only the pair-scoped row keyed by the
+  validated push id; the migration is additive in both directions.
+- **JVM suite** — BUILD SUCCESSFUL: 341 classes / 3,302 tests / 0 failures / 0 errors / 0
+  skipped (incl. new `migration38to39AndBack_createsBrowserAlertTable_andKeepsEveryRow`).
+- **UpdatePolicyTest** 27/27 after signing; APK 56,105,122 B, SHA-256
+  `b66f6502312caf2acf3eb44dbadb28b714644fa1ddcfe90d4a0b794693f1024d` (`artifact-v96`,
+  `policy-000068`).

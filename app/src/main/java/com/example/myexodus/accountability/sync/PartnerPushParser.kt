@@ -60,10 +60,10 @@ internal sealed interface PartnerPushWake {
         val cause: String? = null,
     ) : PartnerPushWake
 
-    /** #187 (ADR #378): a desktop browser reported a removal signal (PARTNER_UNINSTALL_SIGNAL,
-     *  plan §14.3 exact wording) or lost an important permission (PARTNER_BROWSER_ALERT,
+    /** #187 (ADR #378): the browser on the laptop reported a removal signal
+     *  (PARTNER_UNINSTALL_SIGNAL) or lost an important permission (PARTNER_BROWSER_ALERT,
      *  closed [kind] vocabulary from /sync transitions). Opaque [notificationId]; [pairId]
-     *  routes the tap to that pair's reports page. */
+     *  routes the tap to that pair's Rules & blocks page (owner directive 2026-12-30). */
     data class BrowserAlert(
         val notificationId: String,
         val kind: String,
@@ -139,8 +139,8 @@ internal object PartnerPushParser {
     )
 
     /** #187 (ADR #378): functions/browser-extension/browser-alerts.js buildWakeData —
-     *  `{v, type, id, pairId}` for the uninstall removal signal (plan §14.3 exact wording)
-     *  and `{v, type, id, kind, pairId}` for a permission loss; no device or account data. */
+     *  `{v, type, id, pairId}` for the uninstall removal signal and `{v, type, id, kind,
+     *  pairId}` for a permission loss; no device or account data. */
     const val TYPE_PARTNER_UNINSTALL_SIGNAL = "PARTNER_UNINSTALL_SIGNAL"
     const val TYPE_PARTNER_BROWSER_ALERT = "PARTNER_BROWSER_ALERT"
     const val KEY_KIND = "kind"

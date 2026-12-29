@@ -14,6 +14,7 @@ import com.example.myexodus.accountability.state.UnpairPhase
 import com.example.myexodus.accountability.state.UnpairState
 import com.example.myexodus.data.db.entity.PartnerActivityAlert
 import com.example.myexodus.data.db.entity.PartnerAttemptAlert
+import com.example.myexodus.data.db.entity.PartnerBrowserAlert
 import com.example.myexodus.data.db.entity.PartnerSharingAlert
 import com.example.myexodus.data.db.entity.PartnerMonitoringSnapshot
 import com.example.myexodus.data.db.entity.PartnerProtectionGap
@@ -136,6 +137,8 @@ class PartnerDashboardSourceTest {
         sharingRows: List<PartnerSharingAlert> = emptyList(),
         /** Rig finding 2026-11-15: staged relapse/milestone rows for this pair. */
         activityRows: List<PartnerActivityAlert> = emptyList(),
+        /** Owner directive 2026-12-30: push-delivered browser-alert rows for this pair. */
+        browserRows: List<PartnerBrowserAlert> = emptyList(),
     ): RecordingSource {
         val sinceArgs = mutableListOf<Long>()
         val sincePairIds = mutableListOf<String>()
@@ -181,6 +184,7 @@ class PartnerDashboardSourceTest {
             attemptAlerts = { attemptRows },
             sharingAlerts = { sharingRows },
             activityAlerts = { activityRows },
+            browserAlerts = { browserRows },
         )
         return RecordingSource(source, sinceArgs, sincePairIds, headPairIds, approvalPairIds, rejectionPairIds)
     }
@@ -392,6 +396,30 @@ class PartnerDashboardSourceTest {
         )
         assertEquals(expected, paired.alerts.recent.single())
         assertEquals(listOf(expected), paired.ruleHistory)
+    }
+
+    /** Owner directive 2026-12-30: a browser alert delivered by push (no chain row, no
+     *  mailbox document) lands on Rules & blocks and in the week preview — the tray
+     *  notification is no longer the only surface. */
+    @Test
+    fun browserAlerts_feedTheAlertsAndRuleHistory() = runTest {
+        val older = PartnerBrowserAlert(
+            pairId = "pair-1", eventId = "evt-1", kind = BrowserAlertKind.UNINSTALL.wire,
+            occurredAtMs = now - 120_000L, expiresAtMs = now + 86_400_000L,
+        )
+        val newer = PartnerBrowserAlert(
+            pairId = "pair-1", eventId = "evt-2",
+            kind = BrowserAlertKind.PRIVATE_WINDOW_LOST.wire,
+            occurredAtMs = now - 60_000L, expiresAtMs = now + 86_400_000L,
+        )
+        val paired = source(browserRows = listOf(newer, older)).source.load(now)
+            as PartnerDashboardUi.Paired
+        val expected = listOf(
+            PartnerAlert.BrowserAlert(BrowserAlertKind.PRIVATE_WINDOW_LOST, now - 60_000L),
+            PartnerAlert.BrowserAlert(BrowserAlertKind.UNINSTALL, now - 120_000L),
+        )
+        assertEquals(expected, paired.alerts.recent)
+        assertEquals(expected, paired.ruleHistory)
     }
 
     /** Rig finding 2026-11-15: a staged milestone (no chain row) lands in the week preview and

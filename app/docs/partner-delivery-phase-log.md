@@ -2289,3 +2289,70 @@ gate).**
   channel: "Last verified update check: 0 minutes ago", "You're on version 1.1.54, the
   latest version." No FATAL in logcat; rotation guard verified `accelerometer_rotation=0`
   after the leg.
+
+## 2026-12-30 — Browser alerts become feed rows: Recent activity, Rules & blocks, clickable to Rules & blocks (ADR #382)
+
+**Trigger.** Owner directive: extension-originated alerts — uninstall removal signal, host
+access lost, private-window lost — must appear in the partner's Recent activity AND Rules &
+blocks page, be clickable to the relevant page, and name the "browser on the laptop"
+specifically. Owner correction the same day: the tap destination is Rules & blocks (not
+Category reports).
+
+**Gap.** #187/ADR #378 delivered these alerts as notifications only (`notifyBrowserAlert`):
+the phone persisted nothing, so a dismissed or missed notification left no record anywhere in
+the app. The plan wording (FR-25 / §14.3) said "A desktop browser reported a removal signal."
+— superseded by the owner directive.
+
+**Fix (no screen-local list; one source feeds both pages).**
+
+- Persistence: `partner_browser_alert` table (`PartnerBrowserAlert` entity, PK
+  `(pair_id, event_id)` — the push id dedupes at-least-once redelivery; 30-day expiry),
+  `PartnerBrowserAlertDao`, Room 38 → 39 migration + schema `39.json`, `PartnerActivityPrune`
+  deletes a pair's rows on unpair.
+- Write: `PartnerMessagingService.recordBrowserAlert` on the `PARTNER_BROWSER_ALERT` branch
+  before the notification (1 s bounded; store failure never blocks the notification);
+  diagnostics `browser_alert_stored` / `browser_alert_store_failed` + closed kind.
+- Presentation: `PartnerAlert.BrowserAlert(kind: BrowserAlertKind, atEpochMillis)` with the
+  closed wire kinds; rows appended to `ruleAlerts` in `PartnerDashboardSource` so they feed
+  both `alerts` (Recent activity, last-5 preview, chart counts, today/week stats) and
+  `ruleHistory` (Rules & blocks); `pausedSince` includes them.
+- UI: `AlertRow(alert, onClick)` — "Browser on laptop" label, per-kind effect line, laptop
+  mark; only browser rows are clickable and navigate to `VIEW_RULES` (Rules & blocks) —
+  from Recent activity (`ActivityCard`) and on `RulesView` itself (no-op: already there);
+  the browser-alert notification tap also routes to `VIEW_RULES` (was `VIEW_REPORTS`,
+  ADR #378; owner correction 2026-12-30: the first cut used Category reports).
+- Copy: notification and feed say "browser on the laptop" ("The browser on the laptop
+  reported a removal signal." / "…last reported that its access to websites was turned off.
+  Tap to review." / "…last reported that blocking in private windows is off. Tap to
+  review."; named `%1$s`'s variants); row strings `partner_alert_browser_*`;
+  `partner_activity_counted` / `partner_rules_intro` mention browser alerts.
+
+**Tests.** Targeted 2026-12-30: `PartnerDashboardSourceTest` 47/47 (new
+`browserAlerts_feedTheAlertsAndRuleHistory`), `PartnerPresentationTest` 32/32 (new
+`browserAlert_mapsTheStoredRow_andDropsAnUnknownKind`), `PartnerNotificationsTest`,
+`PartnerPushParserTest`, `AppRulesStoreMigrationTest` — all green; schema 39 exported.
+
+**Wrap (2026-12-30).** Full JVM suite 3,302 tests / 0 failures / 0 errors / 0 skipped (341
+classes, incl. new `migration38to39AndBack_createsBrowserAlertTable_andKeepsEveryRow`);
+`:app:lintDebug` alone "No issues found." (14m44s); Opengrep 673 files / 7 rules / 0
+findings; Gitleaks 0 leaks (history 353 commits / 27.08 MB; raw-dir flags only the
+gitignored `functions/.env.myexodus-53804` ×2); Trivy baseline unchanged (app lockfile 47 =
+43H/4C, 23 CVEs; functions 0; browser-extension 0); Cloudflare security-audit guidance pass
+on the diff: 0 confirmed findings; `UpdatePolicyTest` 27/27 after signing. X6532 device leg
+PASSED on the exact artifact (v96/1.1.94, SHA-256 `b66f6502…1024d`, firstInstallTime
+2026-11-15 17:13:06 preserved): crafted production-shape FCM wakes HOST_ACCESS_LOST
+(`fa1fed70-a488-4019-b965-ef75d4ed2ff2`) and PRIVATE_WINDOW_LOST
+(`cf01e01e-6f21-419d-b6f2-92cb9b4605a7`, sent from the Home tab) → notification on
+`partner_accountability_events_v2` (id 2012, tag `partner:browser-alert:{id}`, named
+"browser on the laptop" copy) → tap → Rules & blocks (208 → 209 updates, row "Website
+access turned off · just now" / "Private-window blocking turned off · just now"); Recent
+activity row tap → Rules & blocks; telemetry `browser_alert_push` + `browser_alert_stored`
+pairs in `telemetryEvents` (area `partner`, installId `elH36jDzTQSEEYDqBzaug0`, v96) at
+02:05:42 / 02:07:09 EAT (earlier same-day UNINSTALL + HOST_ACCESS_LOST +
+PRIVATE_WINDOW_LOST rows at 01:34:41–01:36:15 EAT); rotation guard
+`accelerometer_rotation=0`. Published v96/1.1.94: `artifact-v96` 56,105,122 B SHA-256
+`b66f6502…1024d`; `policy-000068` (sequence 68, OFFER 96/1.1.94, rollout 100, manifest
+1,398 B SHA-256 `c588ad77…07c4`, cohort salt `c922b432…ba45`, datasets byte-identical from
+policy-000067), anonymous verification passed; publisher state {68, 96}. Record:
+`app/docs/app-update-channel.md`. Honest limit: device wakes were crafted via the FCM v1
+API with production-shape payloads; the backend-fired path stands proven from #187.

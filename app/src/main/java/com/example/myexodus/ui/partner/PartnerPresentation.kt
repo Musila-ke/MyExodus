@@ -8,8 +8,10 @@ import com.example.myexodus.accountability.serialization.RuleSchedule
 import com.example.myexodus.accountability.state.ApprovalRequest
 import com.example.myexodus.accountability.state.ChainHead
 import com.example.myexodus.accountability.serialization.MonitoringCapability
+import com.example.myexodus.accountability.sync.PartnerPushParser
 import com.example.myexodus.data.db.entity.PartnerActivityAlert
 import com.example.myexodus.data.db.entity.PartnerAttemptAlert
+import com.example.myexodus.data.db.entity.PartnerBrowserAlert
 import com.example.myexodus.data.db.entity.PartnerProtectionGap
 import com.example.myexodus.data.db.entity.PartnerRuleChange
 import com.example.myexodus.data.db.entity.PartnerSharingAlert
@@ -162,7 +164,33 @@ sealed interface PartnerAlert {
         override val atEpochMillis: Long,
         val label: String? = null,
     ) : PartnerAlert
+
+    /** Owner directive 2026-12-30: a desktop-browser alert (removal signal, host access lost,
+     *  private window lost) recorded when its push landed — the feed/Rules half of the browser
+     *  notification, which until now was the only surface. The row opens Rules & blocks. */
+    data class BrowserAlert(
+        val kind: BrowserAlertKind,
+        override val atEpochMillis: Long,
+    ) : PartnerAlert
 }
+
+/** The desktop-browser alert kinds this build can name; wire tokens are exactly the push's
+ *  closed `kind` vocabulary. An unknown kind (a newer server) is dropped rather than rendered
+ *  as a wrong alert. */
+enum class BrowserAlertKind(val wire: String) {
+    UNINSTALL(PartnerPushParser.KIND_BROWSER_UNINSTALL),
+    HOST_ACCESS_LOST(PartnerPushParser.KIND_HOST_ACCESS_LOST),
+    PRIVATE_WINDOW_LOST(PartnerPushParser.KIND_PRIVATE_WINDOW_LOST),
+    ;
+
+    companion object {
+        fun fromWire(value: String): BrowserAlertKind? = entries.firstOrNull { it.wire == value }
+    }
+}
+
+/** A stored browser-alert row as a feed entry. */
+fun browserAlert(row: PartnerBrowserAlert): PartnerAlert? =
+    BrowserAlertKind.fromWire(row.kind)?.let { PartnerAlert.BrowserAlert(it, row.occurredAtMs) }
 
 /** The consent revokes this build can name; an unknown wire kind (a newer sender) is dropped
  *  rather than rendered as a wrong switch. [accountabilityPaused] is not a revoke: it is the

@@ -2581,6 +2581,35 @@ class AppRulesStoreFactory(
             }
         }
 
+        /**
+         * v38 → v39 (owner directive 2026-12-30): the receiver's record of a desktop-browser
+         * alert delivered by push (removal signal / host access lost / private window lost), so
+         * the extension alerts show in Recent activity and Rules & blocks instead of only in
+         * the tray. Additive — no existing table is touched.
+         */
+        val MIGRATION_38_39 = object : Migration(38, 39) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS partner_browser_alert (" +
+                        "pair_id TEXT NOT NULL, event_id TEXT NOT NULL, kind TEXT NOT NULL, " +
+                        "occurred_at_ms INTEGER NOT NULL, expires_at_ms INTEGER NOT NULL, " +
+                        "PRIMARY KEY(pair_id, event_id))",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE INDEX IF NOT EXISTS index_partner_browser_alert_occurred_at_ms " +
+                        "ON partner_browser_alert (occurred_at_ms)",
+                ).use { it.step() }
+            }
+        }
+
+        /** v39 rollback (older build reinstalled): the browser-alert rows reflect delivered
+         *  pushes only — the tray still announces them, and nothing else references the table. */
+        val MIGRATION_39_38 = object : Migration(39, 38) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare("DROP TABLE IF EXISTS partner_browser_alert").use { it.step() }
+            }
+        }
+
         /** D-33 rollback path: drops only this feature's tables; everything else survives. */
         val MIGRATION_35_34 = object : Migration(35, 34) {
             override suspend fun migrate(connection: SQLiteConnection) {
@@ -2627,6 +2656,7 @@ class AppRulesStoreFactory(
             MIGRATION_35_36, MIGRATION_36_35,
             MIGRATION_36_37, MIGRATION_37_36,
             MIGRATION_37_38, MIGRATION_38_37,
+            MIGRATION_38_39, MIGRATION_39_38,
         )
     }
 }

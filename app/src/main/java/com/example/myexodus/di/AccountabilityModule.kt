@@ -860,6 +860,13 @@ object AccountabilityModule {
                     ?.recent(pairId, System.currentTimeMillis(), RULE_FEED_LIMIT)
                     ?: emptyList()
             },
+            // Owner directive 2026-12-30: browser alerts delivered by push write no chain
+            // rows — this is their feed/Rules row (30-day retention, same as rule changes).
+            browserAlerts = { pairId ->
+                storeFactory.open()?.partnerBrowserAlertDao()
+                    ?.recent(pairId, System.currentTimeMillis(), RULE_FEED_LIMIT)
+                    ?: emptyList()
+            },
             decoderFor = { enrollment ->
                 val cek = cekDerivation.deriveCek(
                     enrollment.pairId,

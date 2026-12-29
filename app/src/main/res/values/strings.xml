@@ -1047,18 +1047,18 @@
     <string name="partner_protection_update_text_degraded_filter_data">The phone’s last report says website blocking is limited because its website filter data isn’t ready. Some blocks may not run. Tap to review.</string>
     <string name="partner_protection_update_text_degraded_filter_data_named">%1$s’s phone last reported website blocking is limited because its website filter data isn’t ready. Some blocks may not run. Tap to review.</string>
     <!-- #187 (ADR #378): browser partner alerts — the uninstall removal signal and lost
-         permissions (closed kind vocabulary from /sync transitions). Plan §14.3: the
-         uninstall body is the exact sentence "A desktop browser reported a removal signal."
-         (named or not); never say disablement was detected or that all uninstallations are
-         detected. The unlocked title names the partner from the local pairing label (D16),
-         the lockscreen public copy stays generic. -->
+         permissions (closed kind vocabulary from /sync transitions). Owner directive
+         2026-12-30: the copy says "the browser on the laptop" (supersedes plan §14.3 wording
+         "A desktop browser reported a removal signal."); never say disablement was detected
+         or that all uninstallations are detected. The unlocked title names the partner from
+         the local pairing label (D16), the lockscreen public copy stays generic. -->
     <string name="partner_browser_alert_title">Browser protection alert</string>
     <string name="partner_browser_alert_title_named">Browser alert from %1$s</string>
-    <string name="partner_browser_alert_uninstall">A desktop browser reported a removal signal.</string>
-    <string name="partner_browser_alert_host_access_lost">A desktop browser last reported that its access to websites was turned off. Tap to review.</string>
-    <string name="partner_browser_alert_host_access_lost_named">%1$s’s desktop browser last reported that its access to websites was turned off. Tap to review.</string>
-    <string name="partner_browser_alert_private_window_lost">A desktop browser last reported that blocking in private windows is off. Tap to review.</string>
-    <string name="partner_browser_alert_private_window_lost_named">%1$s’s desktop browser last reported that blocking in private windows is off. Tap to review.</string>
+    <string name="partner_browser_alert_uninstall">The browser on the laptop reported a removal signal.</string>
+    <string name="partner_browser_alert_host_access_lost">The browser on the laptop last reported that its access to websites was turned off. Tap to review.</string>
+    <string name="partner_browser_alert_host_access_lost_named">%1$s’s browser on the laptop last reported that its access to websites was turned off. Tap to review.</string>
+    <string name="partner_browser_alert_private_window_lost">The browser on the laptop last reported that blocking in private windows is off. Tap to review.</string>
+    <string name="partner_browser_alert_private_window_lost_named">%1$s’s browser on the laptop last reported that blocking in private windows is off. Tap to review.</string>
     <string name="partner_reports_sharing_title">What is shared with you</string>
     <string name="partner_reports_sharing_categories_none">No category reports are shared with you right now.</string>
     <string name="partner_reports_protection_sharing_row">Website blocking status</string>
@@ -1160,7 +1160,7 @@
     <string name="partner_tile_rules_none">None shared with you yet</string>
     <string name="partner_rules_empty_title">No rule updates yet</string>
     <string name="partner_rules_empty_body">When a rule or batch you watch changes, or a blocked app is opened, it shows up here.</string>
-    <string name="partner_rules_intro">Newest first. Each row names what changed, including blocked-app attempts.</string>
+    <string name="partner_rules_intro">Newest first. Each row names what changed, including blocked-app attempts and browser alerts.</string>
     <string name="partner_day_today">Today</string>
     <string name="partner_day_yesterday">Yesterday</string>
     <plurals name="partner_rules_count">
@@ -1244,7 +1244,7 @@
     <!-- Owner report 2026-11-02: bare counts ("1 today, 5 this week", a bar reading "4") did
          not say what was counted. Every count on this card is a shared event; the window is a
          rolling seven days, so it is never labelled as a calendar "week". -->
-    <string name="partner_activity_counted">Counted: blocks and overrides, relapses, milestones and rule changes. These are the events your partner shared with you.</string>
+    <string name="partner_activity_counted">Counted: blocks and overrides, relapses, milestones, rule changes and browser alerts. These are the events your partner shared with you.</string>
     <string name="partner_activity_today">Today</string>
     <string name="partner_activity_today_stat">Events today</string>
     <string name="partner_activity_week">Events last 7 days</string>
@@ -1377,6 +1377,10 @@
     <string name="partner_alert_sharing_stopped">Stopped sharing</string>
     <string name="partner_alert_accountability">Accountability</string>
     <string name="partner_alert_paused">Paused</string>
+    <string name="partner_alert_browser_laptop">Browser on laptop</string>
+    <string name="partner_alert_browser_removal">Removal signal</string>
+    <string name="partner_alert_browser_access_off">Website access turned off</string>
+    <string name="partner_alert_browser_private_window_off">Private-window blocking turned off</string>
     <!-- Owner ruling 2026-11-15 (#246): the hub's hard paused state. -->
     <string name="partner_paused_card_title">Accountability is paused</string>
     <string name="partner_paused_card_body">They signed out %1$s. Nothing new is shared until they sign back in.</string>

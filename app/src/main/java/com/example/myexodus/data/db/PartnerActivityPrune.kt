@@ -21,5 +21,6 @@ suspend fun AppRulesStore.prunePartnerActivity(pairIds: List<String>) {
     partnerAttemptAlertDao().deleteFor(pairIds)
     partnerSharingAlertDao().deleteFor(pairIds)
     partnerActivityAlertDao().deleteFor(pairIds)
+    partnerBrowserAlertDao().deleteFor(pairIds)
     partnerEventJournalDao().deleteRuleRowsFor(pairIds)
 }
