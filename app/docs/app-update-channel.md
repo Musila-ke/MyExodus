@@ -2440,6 +2440,20 @@ v31, live channel, 2026-11-13):**
   (Install source) rather than the version. Watch item: CVE-2026-58836 (fixed 2026-11-01
   SPL) and the Android 15/16 Enhanced Confirmation Mode path — `PACKAGE_SOURCE_OTHER` stays.
   BLOCKED: no device-side re-proof on Arsene's/Alpha's handsets (not in hand).
+- **Direct-APK re-restriction recurrence (2026-12-29, Arsene — investigation concluded; no new
+  code).** After the v94 stale-attempt dead-end (ADR #380) the owner sent Arsene the v94 APK
+  directly; the manual install (LOCAL_FILE/DOWNLOADED_FILE session source) left the
+  accessibility grant read off: `permissions a11y_update_swap_waived` 18:43:37.833Z, the
+  waiver-held start snapshot 18:43:50Z (seq 1161), then the first sample after the 60 s
+  window 18:44:43Z (seq 1162) went out with ACCESSIBILITY missing → DEGRADED → owner phone
+  `gap_raised_accessibility` + "Accessibility is off, so app blocks start late". The waiver
+  held exactly its 60 s; the service did not re-bind inside it (the owner's own X6532
+  `install -r` the same day re-bound in the same second: 16:31:10Z
+  `a11y_update_swap_waived` + `blocking a11y_connected`). The in-app path is unaffected
+  (`PACKAGE_SOURCE_OTHER`, §7 and the 2026-12-18 bullet above). A MONITORING_UPDATE at
+  18:59:11Z (seq 1163) — before the 19:44:43Z hourly due — is consistent with a restore or a
+  process-restart force; the payload is E2EE and Arsene telemetry stopped 18:44:12Z, so
+  recovery is not read off the server. Full record: `owner-issues-2026-12-29.md`.
 - **Alpha in-app installer abort trace (2026-12-22 — investigation concluded; no app-side
   defect; the fast-abort cause is not determinable from the evidence held).** Sources: his
   support reports (12-18, 12-19, 12-21), the ledger rows they contain, the app's installer
