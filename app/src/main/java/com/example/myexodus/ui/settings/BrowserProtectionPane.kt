@@ -607,6 +607,7 @@ private fun DeviceCard(
 ) {
     var expanded by remember(device.deviceId) { mutableStateOf(false) }
     val paired = device.deviceStatus == "paired"
+    val removed = paired && device.uninstallSignalReceivedAtServerMs != null
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.medium,
@@ -627,10 +628,13 @@ private fun DeviceCard(
                 )
                 StatusPill(
                     text = stringResource(
-                        if (paired) R.string.browser_device_status_paired
-                        else R.string.browser_device_status_revoked
+                        when {
+                            !paired -> R.string.browser_device_status_revoked
+                            removed -> R.string.browser_device_status_removed
+                            else -> R.string.browser_device_status_paired
+                        }
                     ),
-                    tone = if (paired) PillTone.POSITIVE else PillTone.NEGATIVE,
+                    tone = if (paired && !removed) PillTone.POSITIVE else PillTone.NEGATIVE,
                 )
             }
             val family = stringResource(BrowserDeviceNotifications.familyLabelRes(device.browserFamily))
@@ -711,6 +715,14 @@ private fun DeviceCard(
                     modifier = Modifier.padding(vertical = 4.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
+                if (device.uninstallSignalReceivedAtServerMs != null) {
+                    DeviceDetailLine(
+                        stringResource(
+                            R.string.browser_device_uninstall_line,
+                            relativeTimeText(System.currentTimeMillis(), device.uninstallSignalReceivedAtServerMs),
+                        )
+                    )
+                }
                 DeviceDetailLine(
                     stringResource(
                         R.string.browser_device_policy_line,
@@ -753,13 +765,17 @@ private fun DeviceDetailLine(text: String) {
     )
 }
 
-private fun deviceSummaryRes(device: BrowserDeviceItem): Int = when {
+internal fun deviceSummaryRes(device: BrowserDeviceItem): Int = when {
     device.deviceStatus == "revoked" -> R.string.browser_device_summary_revoked
+    device.deviceStatus == "paired" && device.uninstallSignalReceivedAtServerMs != null ->
+        R.string.browser_device_summary_uninstalled
     device.lastSeenAtServerMs == null -> R.string.browser_device_summary_not_connected
-    device.enforcement == "active" -> R.string.browser_device_summary_active
-    device.enforcement == "partial" -> R.string.browser_device_summary_partial
     device.hostAccess == "missing" -> R.string.browser_device_summary_site_access_missing
     device.hostAccess == "restricted" -> R.string.browser_device_summary_site_access_restricted
+    device.enforcement == "active" && device.presence == "not_recently_connected" ->
+        R.string.browser_device_summary_active_stale
+    device.enforcement == "active" -> R.string.browser_device_summary_active
+    device.enforcement == "partial" -> R.string.browser_device_summary_partial
     device.enforcement == "unavailable" -> R.string.browser_device_summary_unavailable
     else -> R.string.browser_device_summary_pending
 }

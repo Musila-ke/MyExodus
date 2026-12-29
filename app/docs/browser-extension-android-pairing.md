@@ -185,14 +185,23 @@ mismatch the user cancels; nothing is pinned.
   `unpair_decided` (detail = decision) / `unpair_decision_failed` (`code:<code>`).
 - `NOT_SIGNED_IN` returns before any API call and writes no diagnostic row.
 
-**Device card (`DeviceCard`)** — compact summary card (owner-reported 2026-12-28, #189):
-browser label + status pill (`paired` / `revoked`), a meta line (`family · last seen`, or
-"never connected"), and one plain-language summary line from `deviceSummaryRes` — revoked /
-open this browser to finish setup / protection is active / partly active / site access off /
-site access limited / protection not running yet / waiting for the browser to report its
-status. A Show details / Hide details toggle (`expanded`, remembered per device ID) reveals
-the detail lines: policy line (active / acknowledged revision), dataset line (active /
-acknowledged version), access line (host access + enforcement), presence + freshness line.
+**Device card (`DeviceCard`)** — compact summary card (owner-reported 2026-12-28, #189; status
+truthfulness #198, 2026-12-29): browser label + status pill (`paired` / `removed` / `revoked` —
+a paired device with `uninstallSignalReceivedAtServerMs` shows a NEGATIVE "Removed" pill, never
+green "Paired"), a meta line (`family · last seen`, or "never connected"), and one plain-language
+summary line from `deviceSummaryRes` — revoked / removed signal ("This browser reported that
+MyExodus was removed. Revoke it to remove it from your account.") / open this browser to finish
+setup / site access off / site access limited / protection was active the last time this browser
+connected, hasn't connected recently / protection is active / partly active / protection not
+running yet / waiting for the browser to report its status. Order matters: revoked wins over
+everything, a removal signal wins over the host-access line, never-connected wins over stored
+enforcement, lost host access beats a stored active enforcement, and a stale presence
+(`not_recently_connected`) never reads present-tense. A Show details / Hide details toggle
+(`expanded`, remembered per device ID) reveals the detail lines: "Removal signal reported
+<relative time>" when a signal exists, policy line (active / acknowledged revision), dataset line
+(active / acknowledged version), access line (host access + enforcement), presence + freshness
+line. X6532 render proof 2026-12-29: the paired + removal-signal card rendered the "Removed" pill,
+the uninstall summary and "Removal signal reported 39m ago"; revoked cards rendered "Revoked".
 When a pending unpair exists on a paired device, an unpair request row with Approve / Deny;
 only paired devices show Revoke with a confirmation dialog (error-colored confirm). The
 devices pane shows a dedicated loading card (`browser_devices_loading_body`) while the first

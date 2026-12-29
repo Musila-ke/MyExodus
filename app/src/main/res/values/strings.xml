@@ -2384,14 +2384,17 @@
     <string name="browser_devices_open_account">Open Account</string>
     <string name="browser_device_status_paired">Paired</string>
     <string name="browser_device_status_revoked">Revoked</string>
+    <string name="browser_device_status_removed">Removed</string>
     <string name="browser_device_meta_line">%1$s · %2$s</string>
     <string name="browser_device_never_seen">Never connected</string>
     <string name="browser_device_last_seen">Last seen %1$s</string>
     <string name="browser_device_details_show">Show details</string>
     <string name="browser_device_details_hide">Hide details</string>
     <string name="browser_device_summary_revoked">Revoked. It removes its rules the next time it connects.</string>
+    <string name="browser_device_summary_uninstalled">This browser reported that MyExodus was removed. Revoke it to remove it from your account.</string>
     <string name="browser_device_summary_not_connected">Open this browser to finish setup.</string>
     <string name="browser_device_summary_active">Protection is active.</string>
+    <string name="browser_device_summary_active_stale">Protection was active the last time this browser connected. It hasn\'t connected recently.</string>
     <string name="browser_device_summary_partial">Protection is partly active.</string>
     <string name="browser_device_summary_site_access_missing">Site access is off in this browser. Turn it on in the browser\'s MyExodus settings.</string>
     <string name="browser_device_summary_site_access_restricted">Site access is limited in this browser. Set it to all sites in the browser\'s MyExodus settings.</string>
@@ -2403,6 +2406,7 @@
     <string name="browser_device_not_yet">not yet</string>
     <string name="browser_device_access_line">Host access: %1$s · Enforcement: %2$s</string>
     <string name="browser_device_presence_line">Presence: %1$s · Policy freshness: %2$s</string>
+    <string name="browser_device_uninstall_line">Removal signal reported %1$s</string>
     <string name="browser_device_unpair_request">This browser asked to unpair. Denying keeps its current policy and rules.</string>
     <string name="browser_device_unpair_approve">Approve unpair</string>
     <string name="browser_device_unpair_deny">Deny</string>

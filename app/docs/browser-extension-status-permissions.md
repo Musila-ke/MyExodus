@@ -1,6 +1,6 @@
 # Browser Extension Permission and Status UI (Step 14)
 
-*Status 2026-12-28 — IMPLEMENTED (ADR #373), as amended by Revision 2.2 (ADR #374: private windows are covered while the user enables the browser's own private-window toggle). Plan reference: `app/plans/myexodus-desktop-browser-accountability-implementation-plan.md` §7 Step 14, §4.7, §4.8, §4.8.1, FR-20, FR-21, §8.13; Revision 2.1 §2.6, §2.8, §3; Revision 2.2 §2.1–§2.8; owner decision D8 (canary host), D12 (honest coverage gaps), D13 (private windows covered via the browser toggle).*
+*Status 2026-12-28 — IMPLEMENTED (ADR #373), as amended by Revision 2.2 (ADR #374: private windows are covered while the user enables the browser's own private-window toggle) and by #198 status truthfulness (ADR #379, 2026-12-29: shared `summaryDetail`, popup sync transient, options live refresh and unpair transient, Android device card removal-signal and stale-presence states — see §10). Plan reference: `app/plans/myexodus-desktop-browser-accountability-implementation-plan.md` §7 Step 14, §4.7, §4.8, §4.8.1, FR-20, FR-21, §8.13; Revision 2.1 §2.6, §2.8, §3; Revision 2.2 §2.1–§2.8; owner decision D8 (canary host), D12 (honest coverage gaps), D13 (private windows covered via the browser toggle).*
 
 This step adds the optional host-access onboarding page, the site-access checks and permission-change
 listeners, the protection-unavailable status semantics (a failed canary reports enforcement
@@ -253,3 +253,58 @@ functions/browser-extension/
 - **D5 SafeSearch shipped 2026-12-28/29** (ADR #376 search-engine rewrite rules; ADR #377
   YouTube Restricted Mode) — not referenced by this step; see
   `browser-extension-safesearch-addendum.md`.
+
+## 10. Status truthfulness (#198, 2026-12-29; ADR #379)
+
+Owner directive: every status surface shows the state that actually holds at that instant —
+protected when protected, the real cause when not, a checking state while a check runs, never a
+stale or contradictory label.
+
+- **Shared summary detail** — `src/ui/shared/summaryDetail.ts` (`summaryDetail(snapshot, place)`)
+  replaces the two page-local copies in `popup.ts` and `options.ts`. Branch order mirrors
+  `deriveSummary`'s definite-failure order: protected → host access not `all_sites` → revoked →
+  `recovery_required` → `disconnected` → unpaired → enforcement `unavailable` → `partial` →
+  self-test `failed` → private windows `not_covered` → dataset `update_available` →
+  dataset `stale`/`invalid` → policy `stale` → fallback. A `not_protecting` summary always gets a
+  cause-specific detail (the `partial` branch was previously missing); the "cannot confirm
+  protection yet" fallback appears only when the summary is `unknown`. Popup and options differ
+  only in the pointer wording ("in settings" vs "below"). (`disconnected` is a legacy type value
+  current source never assigns; the branch is kept for the closed type.)
+- **Popup "Sync now" checking transient** — clicking Sync immediately sets the summary card to
+  `data-summary="unknown"` + label "Checking…" (detail cleared) and the action status to
+  "Syncing…" with the button disabled, then always re-renders the truthful snapshot via `load()`
+  in `finally`. A not-paired click ends at "Pair this browser before syncing." with the real
+  summary. A `syncInFlight` flag prevents double sends.
+- **Options "Request unpair" transient + live refresh** — the button is disabled while the
+  request is in flight (`unpairInFlight` is respected by `render()`), the status reads "Sending
+  the unpair request…", then the page reloads status. The options page refreshes while open:
+  `visibilitychange` (visible) and `focus` reload immediately, and a 15 s interval reloads while
+  the page is visible, so an open page never keeps a stale label.
+- **Android device card truthfulness** — `DeviceCard` in `BrowserProtectionPane.kt` reads
+  `uninstallSignalReceivedAtServerMs` (18-key device list item, Step 12 contract). A `paired`
+  device with a removal signal shows a NEGATIVE "Removed" pill (`browser_device_status_removed`)
+  and the summary `browser_device_summary_uninstalled` ("This browser reported that MyExodus was
+  removed. Revoke it to remove it from your account."), never green "Paired"; details add
+  "Removal signal reported <relative time>" (`browser_device_uninstall_line`). `deviceSummaryRes`
+  order: revoked → removed signal → never connected → host access missing → host access
+  restricted → enforcement active with `presence == not_recently_connected`
+  (`browser_device_summary_active_stale`: "Protection was active the last time this browser
+  connected. It hasn't connected recently.") → active → partial → unavailable → pending. A stale
+  check-in never claims present-tense protection.
+- **Tests** — `tests/unit/summaryDetail.test.mjs` (3 tests: healthy both pages; a
+  10,800-combination composed cross-product invariant over hostAccess × enforcement ×
+  deviceAuthorization × selfTest × dataset × policy × privateWindowAccess — protected → protected
+  text, `not_protecting` → never the fallback and never the protected text, `unknown` → fallback;
+  each cause's exact copy); `app/src/test/java/com/example/myexodus/ui/settings/BrowserDeviceSummaryTest.kt`
+  (6 tests). Extension suite 312/312; Android test class passes.
+- **Live CDP check (e2e Chrome 150, unpacked build)** — popup rendered "Not protecting / This
+  browser is not paired yet…" before and after a sync click, with the observed
+  "Checking…"/"Syncing…"/disabled transient in between; options rendered the same summary with
+  "Not paired", a focus event triggered one status reload, and a visible 15 s interval tick
+  reloaded the panel.
+- **X6532 device render leg (2026-12-29, release APK installed -r at 93/1.1.91, Settings →
+  Desktop browsers)** — the `paired` + removal-signal device card rendered the NEGATIVE "Removed"
+  pill, "This browser reported that MyExodus was removed. Revoke it to remove it from your
+  account.", "Revoke browser", and the expanded "Removal signal reported 39m ago" line with
+  "Host access: missing · Enforcement: unavailable"; revoked cards rendered "Revoked" (revoked
+  wins) with "Removal signal reported 17h ago" where present. Rotation guard run afterwards.

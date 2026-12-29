@@ -3,6 +3,7 @@ import { MESSAGE_GET_STATUS, MESSAGE_UNPAIR_REQUEST } from '../../core/messages.
 import type { SummaryLabel } from '../../core/status/deriveSummary.ts';
 import type { StatusSnapshot } from '../../core/status/snapshot.ts';
 import { PRIVATE_WINDOW_TEXT, privateWindowGuide } from '../shared/privateWindow.ts';
+import { summaryDetail } from '../shared/summaryDetail.ts';
 
 const api = getBrowserApi();
 
@@ -54,23 +55,7 @@ function setText(id: string, text: string): void {
   if (element) element.textContent = text;
 }
 
-function summaryDetail(snapshot: StatusSnapshot): string {
-  const dims = snapshot.dimensions;
-  if (snapshot.summary === 'protected') return 'Blocking is active on this browser.';
-  if (dims.hostAccess !== 'all_sites') {
-    return 'Site access is not granted for all sites. Grant it below to turn blocking on.';
-  }
-  if (dims.deviceAuthorization !== 'paired') return 'This browser is not paired with your MyExodus app yet.';
-  if (dims.enforcement === 'unavailable') return 'The browser is not applying MyExodus rules right now.';
-  if (dims.policyFreshness === 'stale') return 'The policy on this browser is out of date and needs a sync.';
-  if (dims.datasetFreshness === 'update_available') return 'A newer site list is waiting to be applied.';
-  if (dims.datasetFreshness === 'stale' || dims.datasetFreshness === 'invalid') return 'The site list needs attention.';
-  if (dims.enforcementSelfTest === 'failed') return 'The protection self-test failed.';
-  if (dims.privateWindowCoverage === 'not_covered') {
-    return 'Private windows are not covered. Allow MyExodus in private windows in your browser settings.';
-  }
-  return 'MyExodus cannot confirm protection yet.';
-}
+let unpairInFlight = false;
 
 function render(snapshot: StatusSnapshot): void {
   const dims = snapshot.dimensions;
@@ -81,7 +66,7 @@ function render(snapshot: StatusSnapshot): void {
   const card = document.getElementById('summary-card');
   if (card) card.dataset.summary = snapshot.summary;
   setText('summary-label', SUMMARY_TEXT[snapshot.summary]);
-  setText('summary-detail', summaryDetail(snapshot));
+  setText('summary-detail', summaryDetail(snapshot, 'options'));
 
   setText('device-authorization', TEXT.deviceAuthorization[dims.deviceAuthorization]);
   setText('enforcement', TEXT.enforcement[dims.enforcement]);
@@ -118,7 +103,7 @@ function render(snapshot: StatusSnapshot): void {
   const canRequestUnpair =
     (dims.deviceAuthorization === 'paired' || dims.deviceAuthorization === 'disconnected') &&
     snapshot.pendingUnpair === null;
-  if (unpairButton) unpairButton.disabled = !canRequestUnpair;
+  if (unpairButton) unpairButton.disabled = unpairInFlight || !canRequestUnpair;
   if (snapshot.pendingUnpair !== null) {
     setText('unpair-hint', 'Unpair request sent. Approve it on your phone to finish removing this browser.');
   } else if (dims.deviceAuthorization === 'paired' || dims.deviceAuthorization === 'disconnected') {
@@ -171,9 +156,11 @@ document.getElementById('grant-access')?.addEventListener('click', () => {
 
 document.getElementById('request-unpair')?.addEventListener('click', () => {
   void (async () => {
+    if (unpairInFlight) return;
+    unpairInFlight = true;
     const button = document.getElementById('request-unpair') as HTMLButtonElement | null;
     if (button) button.disabled = true;
-    setText('unpair-status', '');
+    setText('unpair-status', 'Sending the unpair request…');
     try {
       const result = (await api.runtime.sendMessage({ type: MESSAGE_UNPAIR_REQUEST })) as {
         ok?: boolean;
@@ -184,12 +171,25 @@ document.getElementById('request-unpair')?.addEventListener('click', () => {
       } else {
         setText('unpair-status', UNPAIR_ERROR_TEXT[result?.reason ?? ''] ?? 'Could not send the unpair request. Try again.');
       }
-      await load();
     } catch {
       setText('unpair-status', 'Could not reach the MyExodus background. Reload this page and try again.');
-      if (button) button.disabled = false;
+    } finally {
+      unpairInFlight = false;
+      await load();
     }
   })();
 });
+
+// Keep the open page truthful: sync, permission changes and phone-side approvals happen
+// while this page sits open, so re-read the status on focus and while visible.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void load();
+});
+window.addEventListener('focus', () => {
+  void load();
+});
+window.setInterval(() => {
+  if (document.visibilityState === 'visible') void load();
+}, 15_000);
 
 void load();

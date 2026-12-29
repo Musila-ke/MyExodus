@@ -8,6 +8,7 @@ import {
 import type { SummaryLabel } from '../../core/status/deriveSummary.ts';
 import type { StatusSnapshot } from '../../core/status/snapshot.ts';
 import { PRIVATE_WINDOW_TEXT } from '../shared/privateWindow.ts';
+import { summaryDetail } from '../shared/summaryDetail.ts';
 
 const api = getBrowserApi();
 
@@ -65,26 +66,6 @@ function setText(id: string, text: string): void {
   if (element) element.textContent = text;
 }
 
-function summaryDetail(snapshot: StatusSnapshot): string {
-  const dims = snapshot.dimensions;
-  if (snapshot.summary === 'protected') return 'Blocking is active on this browser.';
-  if (dims.hostAccess !== 'all_sites') {
-    return 'Site access is not granted for all sites. Grant it in settings to turn blocking on.';
-  }
-  if (dims.deviceAuthorization !== 'paired') return 'This browser is not paired yet. Use Pair browser to start.';
-  if (dims.enforcement === 'unavailable') return 'The browser is not applying MyExodus rules right now. Open settings for details.';
-  if (dims.policyFreshness === 'stale') return 'The policy is out of date. Sync to refresh it.';
-  if (dims.datasetFreshness === 'update_available') return 'A newer site list is waiting to be applied.';
-  if (dims.datasetFreshness === 'stale' || dims.datasetFreshness === 'invalid') {
-    return 'The site list needs attention. Open settings for details.';
-  }
-  if (dims.enforcementSelfTest === 'failed') return 'The protection self-test failed. Open settings for details.';
-  if (dims.privateWindowCoverage === 'not_covered') {
-    return 'Private windows are not covered. Allow MyExodus in private windows in your browser settings.';
-  }
-  return 'MyExodus cannot confirm protection yet.';
-}
-
 function formatSyncTime(serverMs: number | null): string {
   if (serverMs === null) return 'Never';
   return new Date(serverMs).toLocaleString();
@@ -95,7 +76,7 @@ function render(snapshot: StatusSnapshot): void {
   const card = document.getElementById('summary-card');
   if (card) card.dataset.summary = snapshot.summary;
   setText('summary-label', SUMMARY_TEXT[snapshot.summary]);
-  setText('summary-detail', summaryDetail(snapshot));
+  setText('summary-detail', summaryDetail(snapshot, 'popup'));
 
   const dims = snapshot.dimensions;
   setText('policy-revision', snapshot.policyRevision ?? 'None yet');
@@ -146,18 +127,32 @@ document.getElementById('settings')?.addEventListener('click', () => {
   });
 });
 
+let syncInFlight = false;
+
 document.getElementById('sync')?.addEventListener('click', () => {
   void (async () => {
+    if (syncInFlight) return;
+    syncInFlight = true;
+    const button = document.getElementById('sync') as HTMLButtonElement | null;
+    const card = document.getElementById('summary-card');
+    if (button) button.disabled = true;
+    if (card) card.dataset.summary = 'unknown';
+    setText('summary-label', 'Checking…');
+    setText('summary-detail', '');
+    setText('action-status', 'Syncing…');
     try {
       const result = (await api.runtime.sendMessage({ type: MESSAGE_SYNC_NOW })) as SyncNowResult;
       if (result?.ok) {
         setText('action-status', 'Sync complete.');
-        await load();
       } else {
         setText('action-status', SYNC_ERROR_TEXT[result?.reason ?? 'not_available']);
       }
     } catch {
       setText('action-status', 'Could not reach the MyExodus background. Reopen this popup and try again.');
+    } finally {
+      syncInFlight = false;
+      if (button) button.disabled = false;
+      await load();
     }
   })();
 });
