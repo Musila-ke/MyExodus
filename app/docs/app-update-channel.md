@@ -39,11 +39,57 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-29):** `policy-000065` (sequence 65, OFFER 93/1.1.91, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v93` is the matching APK; publisher state
-`{highestPolicySequence: 65, highestVersionCode: 93}`. `policy-000058` is burned (wrong
+**Current head (2026-12-29):** `policy-000066` (sequence 66, OFFER 94/1.1.92, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v94` is the matching APK; publisher state
+`{highestPolicySequence: 66, highestVersionCode: 94}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-29 (v94/1.1.92).** Carries ADR #380 (Arsene incident): a stale
+uncommitted staged update attempt is superseded when a freshly verified policy is OFFER with
+a newer versionCode (`attemptSupersededBy`, `InstallResult.Superseded`, two supersede sites
+in `install()` and `check()`, `install_deferred`/`install_superseded` diagnostics with closed
+reason tokens). Release notes "v94 (1.1.92): Fixes a stuck update. If a newer version is
+published while an older update is waiting to be confirmed, the app now discards the old
+download and offers the newest version instead of repeating the confirmation error. No
+action needed unless your update was stuck; it will now offer the new version." Gates
+before publish: full JVM suite BUILD SUCCESSFUL (3,288 tests green, incl.
+`UpdateInstallSupersedeTest` 6/6); `:app:lintDebug` alone "No issues found." (11m40s);
+Opengrep 0 findings; Gitleaks 0 leaks (history); Trivy app lockfile 47 (43H/4C, 23 unique
+CVEs, baseline identical), functions 0, browser-extension 0; `UpdatePolicyTest` 27/27 after
+signing. Built with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases` (6m30s):
+versionCode 94 / versionName 1.1.92, APK 56,086,934 bytes, SHA-256
+`8ac0e4f2c6160dd4133d635d26260e7427452c37b7ae6997e60ed8e39c74355c`. `artifact-v94` published
+as an immutable prerelease (`app-release.apk`, 56,086,934 B); `policy-000066` published as
+latest with `update-manifest.json` (1,310 B, SHA-256
+`22f598d5d33d57a50b73c203310ef6682cedde2d7c489c79bbb0fda0bf3b9173`, payload
+`policySequence` 66, mode OFFER, cohort salt `c66d2a7ef6b117792865dcbe8cccc8e8`, rollout 100,
+issuedAtEpochSeconds 1798562333) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000065 (`dataset-root.json` 2,187 B
+`fd6ae60270fc0da64eecaf19a765e75ce59543384b12657328a7345d84a452d6`, `dataset-snapshot.json`
+551 B `abe622c032a33e628fa70d4cacd51753a7a6c7bd1e8e02d24a4f86bc06637f38`,
+`dataset-targets.json` 1,115 B
+`c7253a3bc67e3e474b491011ae5f3d16b8786887ecd03dcd9402062470a2e2d9`, `dataset-timestamp.json`
+555 B `aead84cad4254d0231f79d15896a51c818b2b224829e7889b21cc5ed964ee2ba`; sequence-5
+envelopes). Verified anonymously: the live `/releases/latest/download/update-manifest.json`
+is byte-identical to the local envelope and decodes to sequence 66, OFFER 94/1.1.92 at
+rollout 100; the anonymous `artifact-v94` download is 56,086,934 bytes with SHA-256
+`8ac0e4f2…4355c`; the four dataset assets download byte-identical. **X6532 physical leg
+PASSED (before publish):** `install -r` over the previous 93/1.1.91 build (firstInstallTime
+2026-11-15 17:13:06 preserved; lastUpdateTime 2026-12-29 19:31:01 EAT); pulled `base.apk`
+SHA-256 `8ac0e4f2…4355c` identical to the built APK; Settings → About "Version 1.1.92";
+Updates dialog "You're on version 1.1.92, the latest version." and "Last installation
+succeeded."; services healthy (tun0 192.0.2.1/32 UP); `scripts/rotation-guard.sh` clean
+(accelerometer_rotation=0). Post-install finding: the update check right after install
+failed (`update: check_failed` ledger rows 19:31:36 and 19:33:25 EAT; a manual Check again
+also failed) because the phone had no working internet — Wi-Fi MUSLA608 (192.168.100.16/24,
+DNS 192.168.100.1) `EVER_VALIDATED` without `IS_VALIDATED`, mobile network IMS-only (no
+INTERNET capability), `mDataConnectionState=0`, VPN log `dns upstream exhausted v4
+attempts=5 servfail-written=true`, Firestore `UnknownHostException`, `ping github.com` →
+unknown host. Not a v94 defect: `UpdateCoordinator.check()` recorded `check_failed` and
+`checkError` keeps "Copy diagnostic summary" visible (`UpdateSettingsSection.kt:266`). The
+post-publish successful check (expected `check_ok seq:66`) is not yet re-proven on the X6532
+because the phone is still offline — repeat "Check again" when internet returns.
 
 **Publication record, 2026-12-29 (v93/1.1.91).** Desktop browser protection release: carries
 the desktop browser extension Android half (ADR #365 policy key + QR pairing SAS approval +
@@ -1527,6 +1573,20 @@ fetches and verifies a **fresh** signed policy over HTTPS. The commit is authori
 A `HALT`, a different release, an ineligible cohort, a network failure or a floor rejection
 keeps the verified artifact and stores `READY_TO_INSTALL` with
 `WAITING_FOR_POLICY_CONFIRMATION`. There is no offline first commit.
+
+**Stale-attempt supersede (2026-12-29, Arsene incident v94/1.1.92; ADR #380).** When the fresh
+verified policy is `OFFER` and signs a release **newer** than the staged attempt, the attempt
+can never be authorized again (the version floor is monotonic), so `install()` and an accepted
+`check()` discard the uncommitted attempt (cancel, abandon session, delete files, state
+`CANCELLED`, diagnostics `install_superseded` seq/mode/ver) and the dialog moves to the fresh
+`AVAILABLE` offer with its Download action. The earlier build kept the stale attempt and
+returned `WAITING_FOR_POLICY_CONFIRMATION` on every Retry — a permanent loop with the same
+"Try again" message (observed live on Arsene's phone: staged 1.1.89 from 2026-12-27 14:14 UTC,
+offer 1.1.91, no diagnostics row existed on that path). `install_deferred` is now recorded on
+the remaining refusal paths with a closed `reason` token — the `AttemptError` name for a
+failed fresh fetch, otherwise one of `HALT`, `OFFER`, `VERSION_BEHIND`, `VERSION_SUPERSEDED`,
+`RELEASE_MISMATCH`, `SEQUENCE_STALE`, `NOT_ELIGIBLE`. A committed attempt is never superseded
+(plan §8.5: the OS install prompt stays valid).
 
 `UpdateInstaller.stageAndCommit`:
 

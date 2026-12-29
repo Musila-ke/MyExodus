@@ -142,3 +142,18 @@ Release gates re-run on the `a6ceccb` tree before publishing v93 (task #192):
   findings**.
 - **UpdatePolicyTest** 27/27 after signing; `assembleRelease` 6m18s → APK 56,085,082 B,
   SHA-256 `ec213b37…bfd3` (`artifact-v93`, `policy-000065`).
+
+## Re-run for the 94/1.1.92 release (ADR #380 stale-attempt supersede) — 2026-12-29
+
+Release gates re-run before publishing v94 (task #202):
+
+- **Opengrep** — 0 findings.
+- **Gitleaks** — 0 leaks (history).
+- **Trivy** — functions 0 HIGH/CRITICAL; browser-extension 0; app `gradle.lockfile` 47
+  (43H/4C, 23 unique CVEs) — baseline identical (accepted risk unchanged).
+- **Android lint (run ALONE)** — `:app:lintDebug` BUILD SUCCESSFUL in 11m40s; **"No issues
+  found."**
+- **JVM suite** — BUILD SUCCESSFUL: 3,288 tests green (incl. `UpdateInstallSupersedeTest`
+  6/6).
+- **UpdatePolicyTest** 27/27 after signing; `assembleRelease` 6m30s → APK 56,086,934 B,
+  SHA-256 `8ac0e4f2…4355c` (`artifact-v94`, `policy-000066`).

@@ -31,6 +31,8 @@ internal sealed interface InstallResult {
     data object Started : InstallResult
     data object AlreadyInstalled : InstallResult
     data object NeedsPermission : InstallResult
+    /** The staged attempt was for an older release than the newest signed offer and was discarded. */
+    data object Superseded : InstallResult
     data class Failed(val failure: AttemptError) : InstallResult
 }
 
@@ -68,6 +70,33 @@ internal fun manualCheckThrottled(
     checkStatus == CheckStatus.SUCCESS &&
     nowMs >= lastSuccessAtMs &&
     nowMs - lastSuccessAtMs < UpdateConfig.MANUAL_THROTTLE_MS
+
+/**
+ * A staged attempt is permanently dead once a freshly verified policy offers a newer release:
+ * the version floor is monotonic, so the older APK can never be authorized again. Observed
+ * 2026-12-29: a stale 1.1.89 attempt refused every Retry forever because the live offer had
+ * moved to 1.1.91.
+ */
+internal fun attemptSupersededBy(policy: UpdatePolicy, attempt: UpdateAttempt): Boolean {
+    val release = policy.release ?: return false
+    return policy.mode == PolicyMode.OFFER && release.versionCode > attempt.versionCode
+}
+
+/** Closed token naming why a freshly verified policy did not authorize the staged attempt. */
+internal fun installRefusalReason(policy: UpdatePolicy, attempt: UpdateAttempt): String {
+    val release = policy.release ?: return "HALT"
+    if (policy.mode != PolicyMode.OFFER) return policy.mode.name
+    if (release.versionCode > attempt.versionCode) return "VERSION_SUPERSEDED"
+    if (release.versionCode < attempt.versionCode) return "VERSION_BEHIND"
+    if (release.apkUrl != attempt.apkUrl ||
+        release.apkSizeBytes != attempt.apkSizeBytes ||
+        release.apkSha256Hex != attempt.apkSha256Hex
+    ) {
+        return "RELEASE_MISMATCH"
+    }
+    if (policy.policySequence < attempt.policySequence) return "SEQUENCE_STALE"
+    return "NOT_ELIGIBLE"
+}
 
 internal data class UpdateSnapshot(
     val configured: Boolean,
@@ -213,6 +242,7 @@ class UpdateCoordinator @Inject constructor(
                         versionCode = fetched.policy.release?.versionCode,
                         nowMs = now,
                     )
+                    supersedeIfOutdated(fetched.policy)
                     CheckOutcome.UPDATED
                 }
             }
@@ -421,6 +451,12 @@ class UpdateCoordinator @Inject constructor(
             if (fetched is PolicyFetch.Failed) {
                 store.recordCheckFailure(fetched.failure, System.currentTimeMillis())
             }
+            diagnostics.record(
+                code = "install_deferred",
+                policySequence = attempt.policySequence,
+                versionCode = attempt.versionCode,
+                reason = (fetched as? PolicyFetch.Failed)?.failure?.name ?: "POLICY_UNAVAILABLE",
+            )
             return deferCommit(attempt)
         }
         val policy = verified.policy
@@ -435,11 +471,23 @@ class UpdateCoordinator @Inject constructor(
             isInRollout(store.cohortId(), policy)
         if (!authorized) {
             cache(verified.envelopeJson, policy)
-            store.recordVerifiedPolicy(policy, verified.payloadHash, installed)
+            val floor = store.recordVerifiedPolicy(policy, verified.payloadHash, installed)
             store.recordCheckSuccess(
                 System.currentTimeMillis(),
                 project(policy, installed),
                 verified.envelopeJson,
+            )
+            if (floor == FloorResult.Accepted && attemptSupersededBy(policy, attempt)) {
+                discardAttempt(attempt)
+                recordInstallSuperseded(policy)
+                return InstallResult.Superseded
+            }
+            diagnostics.record(
+                code = "install_deferred",
+                policySequence = policy.policySequence,
+                mode = policy.mode.name,
+                versionCode = attempt.versionCode,
+                reason = installRefusalReason(policy, attempt),
             )
             return deferCommit(attempt)
         }
@@ -565,6 +613,10 @@ class UpdateCoordinator @Inject constructor(
     fun cancelAttempt() {
         val attempt = store.activeAttempt() ?: return
         if (!attempt.state.active) return
+        discardAttempt(attempt)
+    }
+
+    private fun discardAttempt(attempt: UpdateAttempt) {
         downloads.cancel(attempt.attemptId)
         if (!attempt.committed) attempt.sessionId?.let(installer::abandonSession)
         downloads.deleteAttemptFiles(attempt.attemptId)
@@ -574,6 +626,28 @@ class UpdateCoordinator @Inject constructor(
                 error = null,
                 updatedAtMs = System.currentTimeMillis(),
             ),
+        )
+    }
+
+    /**
+     * A successful check that signs a newer release retires an uncommitted attempt for an
+     * older one; otherwise it can never pass the pre-commit gate again (2026-12-29 incident).
+     * A committed session is left alone — the OS install prompt is still valid (plan §8.5).
+     */
+    private fun supersedeIfOutdated(policy: UpdatePolicy) {
+        val attempt = store.activeAttempt() ?: return
+        if (!attempt.state.active || attempt.committed) return
+        if (!attemptSupersededBy(policy, attempt)) return
+        discardAttempt(attempt)
+        recordInstallSuperseded(policy)
+    }
+
+    private fun recordInstallSuperseded(policy: UpdatePolicy) {
+        diagnostics.record(
+            code = "install_superseded",
+            policySequence = policy.policySequence,
+            mode = policy.mode.name,
+            versionCode = policy.release?.versionCode,
         )
     }
 

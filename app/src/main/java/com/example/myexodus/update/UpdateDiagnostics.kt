@@ -28,6 +28,7 @@ internal class UpdateDiagnostics(context: Context) {
         bytes: Long? = null,
         durationMs: Long? = null,
         installerStatus: String? = null,
+        reason: String? = null,
         nowMs: Long = System.currentTimeMillis(),
     ) {
         val entries = bounded(read(), nowMs)
@@ -42,6 +43,7 @@ internal class UpdateDiagnostics(context: Context) {
                 bytes?.let { put("bytes", it) }
                 durationMs?.let { put("ms", it) }
                 installerStatus?.let { put("inst", it) }
+                reason?.let { put("reason", it) }
             },
         )
         prefs.edit { putString(KEY_ENTRIES, bounded(entries, nowMs).toString()) }
@@ -54,6 +56,7 @@ internal class UpdateDiagnostics(context: Context) {
                 versionCode?.let { "ver:$it" },
                 bytes?.let { "bytes:$it" },
                 installerStatus,
+                reason,
             ).joinToString("_").takeIf { it.isNotEmpty() },
         )
     }
@@ -74,6 +77,7 @@ internal class UpdateDiagnostics(context: Context) {
                 entry.optLong("ms", 0).takeIf { it > 0 }?.let { append(" ms=$it") }
                 entry.optString("dm").takeIf { it.isNotBlank() }?.let { append(" dm=$it") }
                 entry.optString("inst").takeIf { it.isNotBlank() }?.let { append(" inst=$it") }
+                entry.optString("reason").takeIf { it.isNotBlank() }?.let { append(" reason=$it") }
                 appendLine()
             }
         }
