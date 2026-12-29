@@ -175,3 +175,26 @@ Extension artifacts rebuilt and republished as `browser-extension-v1.0.1` (the 1
 - **Publish** — `browser-extension-v1.0.1` prerelease in `Musila-ke/MyExodus-Releases`
   (chromium zip 636,107 B, firefox zip 636,229 B, helper 5,079 B); `browser-extension-v1.0.0`
   marked superseded.
+
+## Re-run for the 95/1.1.93 release (#204 lost-step reconciliation, ADR #381) — 2026-12-29
+
+Release gates re-run on the ADR #381 tree (UpdateCoordinator / UpdateInstaller /
+UpdateViewModel + `UpdateAttemptReconcileTest`) before publishing v95:
+
+- **Opengrep** — 7 rules, 671 files, **0 findings** (35 partially analyzed, 3 dirs skipped —
+  unchanged).
+- **Gitleaks** — history 352 commits / 27.05 MB: **0 leaks**; `git archive HEAD` export
+  22.47 MB: **0 leaks**.
+- **Trivy** — functions 0 HIGH/CRITICAL; browser-extension 0; app `gradle.lockfile` **47
+  (43H/4C)** — baseline identical (the ghcr DB re-download timed out; scanned with the
+  01:03 EAT 2026-12-29 cached DB via `--skip-db-update`).
+- **Android lint (run ALONE)** — `:app:lintDebug` BUILD SUCCESSFUL in 10m43s; **"No issues
+  found."** (report regenerated 23:43 EAT).
+- **Cloudflare security-audit skill (guidance mode)** — diff review of the #204 change
+  (`reconciledAttempt` pure table, `sessionState`, `applyReconciled`, `reload()` reconcile,
+  `check_failed` reason token): **0 confirmed findings**. New diagnostics carry closed enum
+  tokens only (`AttemptError.name`, `<from>><to>` — ADR #349 Decision 12); `sessionState`
+  queries only the app's own PackageInstaller session id from the persisted attempt.
+- **Stress probe** — `everyStateAndSessionReachesAFixpointWithinTwoReconciles`: all 12
+  `AttemptState` × 3 `SessionState` = 36 combinations converge (no reconcile loop can run
+  forever); `UpdateAttemptReconcileTest` 11/11 green.

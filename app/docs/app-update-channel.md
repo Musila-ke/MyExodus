@@ -39,11 +39,67 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-29):** `policy-000066` (sequence 66, OFFER 94/1.1.92, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v94` is the matching APK; publisher state
-`{highestPolicySequence: 66, highestVersionCode: 94}`. `policy-000058` is burned (wrong
+**Current head (2026-12-30):** `policy-000067` (sequence 67, OFFER 95/1.1.93, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v95` is the matching APK; publisher state
+`{highestPolicySequence: 67, highestVersionCode: 95}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-30 (v95/1.1.93).** Carries ADR #381 (#204 directive: "we need to
+ensure that things like this don't happen again" after the direct-APK accessibility incident):
+lost-step attempt reconciliation. `UPDATE_STATUS_UNKNOWN` (active + committed, so `install()`
+rejected, `supersedeIfOutdated` skipped it and no Cancel existed) and a `STAGING` attempt left
+by process death or cancelled staging had no exit and blocked every later update. Fix: pure
+`reconciledAttempt(attempt, session, nowMs)` table (`SessionState {MISSING, OPEN, COMMITTED}`
+from `UpdateInstaller.sessionState`, `SessionInfo.isCommitted()` API 29+): STAGING+COMMITTED →
+INSTALLING; STAGING+OPEN/MISSING → READY_TO_INSTALL (open leftover session abandoned);
+INSTALLING/AWAITING+missing → UPDATE_STATUS_UNKNOWN; UPDATE_STATUS_UNKNOWN → FAILED; live
+sessions untouched. Applied by `applyReconciled` from `reconcileAfterReplace()` (relayed from
+`UpdateViewModel.reload()` on every dialog touch, `retry()`, `UpdatePackageReplacedReceiver`)
+and from `reconcileOwnedAttempt()` at process start; `attempt_reconciled` diagnostic records
+`<from>><to>`; `check_failed` now carries the closed `AttemptError` reason token. Release notes
+"v95 (1.1.93): Fixes updates that got stuck. If an update was left waiting after the download
+finished (for example after a phone restart), opening Settings, Updates now restores it so you
+can install or cancel instead of staying stuck. Update checks that fail now record the reason
+so problems are diagnosed faster. No action needed." Gates before publish: full JVM suite
+BUILD SUCCESSFUL (341 classes, 3,299 tests, 0 failures, incl. `UpdateAttemptReconcileTest`
+11/11 and the 36-combination convergence stress test); `:app:lintDebug` alone "No issues
+found." (10m43s); Opengrep 0 findings; Gitleaks 0 leaks (history 352 commits / 27.05 MB +
+tracked export 22.47 MB); Trivy app lockfile 47 (43H/4C, 23 unique CVEs, baseline identical),
+functions 0, browser-extension 0; `UpdatePolicyTest` 27/27 after signing. Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases` (4m05s): versionCode 95 /
+versionName 1.1.93, APK 56,086,934 bytes, SHA-256
+`4f2b261565299f416d22840ecfc2dcedb831580f35bf8a4b154562a1b58d2648`. `artifact-v95` published
+as an immutable prerelease (`app-release.apk`, 56,086,934 B); `policy-000067` published as
+latest with `update-manifest.json` (1,338 B, SHA-256
+`7ab233ee484ff407a1b1ac8349dd99424b7c496895d54bcfb21197bec74ca7d0`, payload `policySequence`
+67, mode OFFER, cohort salt `7a7584cdcba44c8125257ba537318865`, rollout 100,
+issuedAtEpochSeconds 1798578523) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000066 (`dataset-root.json` 2,187 B `fd6ae602…`, `dataset-snapshot.json`
+551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`, `dataset-timestamp.json` 555 B
+`aead84ca…`; sequence-5 envelopes). Verified anonymously: the live
+`/releases/latest/download/update-manifest.json` is byte-identical to the local envelope and
+decodes to sequence 67, OFFER 95/1.1.93 at rollout 100; the anonymous `artifact-v95` download
+is 56,086,934 bytes with SHA-256 `4f2b26…d2648`; the four dataset assets download
+byte-identical.
+
+**X6532 in-app leg (2026-12-30, AFTER publish — owner-directed order).** Published first on
+the owner's instruction ("don't directly install. Go to settings, go to updates, check for
+updates, then download and install") so the real in-app updater path was what got proven
+instead of `install -r`. Phone started on 94/1.1.92 (firstInstallTime 2026-11-15 17:13:06,
+lastUpdateTime 2026-12-29 19:31:01 EAT). Settings → Updates opened via
+`am start -n com.example.myexodus/.MainActivity --ez extra_open_update true`: dialog showed
+"You're on version 1.1.92, the latest version." → tapped "Check again" → "Version 1.1.93 is
+available. Download size: 53.5 MB." → "Download" → progress → "Waiting for the system
+installer. Follow its prompt to finish." → Google Play Protect "This app looks safe" prompt →
+install confirmed 2026-12-30 00:15:26 EAT: versionCode 95, versionName 1.1.93, firstInstallTime
+preserved; pulled installed `base.apk` SHA-256 `4f2b26…d2648` identical to the built/published
+artifact. Telemetry proof in `telemetryEvents` (owner UID, installId `elH36jDzTQSEEYDqBzaug0`,
+area `update`): `check_ok` `seq:67_OFFER_ver:95` 21:13:07Z → `download_enqueued`
+`seq:67_ver:95_bytes:56086934` 21:13:18Z → `transfer_started` → `download_verified`
+21:14:48Z → `install_committed` 21:14:51Z → `install_status`
+`seq:67_ver:95_0_message_INSTALL_SUCCEEDED:_Session_installed` 21:15:38Z (uploaded
+21:16:18Z). `scripts/rotation-guard.sh` clean (accelerometer_rotation=0).
 
 **Publication record, 2026-12-29 (v94/1.1.92).** Carries ADR #380 (Arsene incident): a stale
 uncommitted staged update attempt is superseded when a freshly verified policy is OFFER with
@@ -1480,6 +1536,10 @@ DOWNLOAD_STARTING -> DOWNLOADING -> VERIFYING -> READY_TO_INSTALL
   -> STAGING -> INSTALLING -> [AWAITING_USER_CONFIRMATION] -> SUCCEEDED
 Any active state -> CANCELLED | FAILED
 INSTALLING / AWAITING_USER_CONFIRMATION -> UPDATE_STATUS_UNKNOWN when platform evidence is lost
+Lost-step recovery (2026-12-29, ADR #381):
+  STAGING + committed session -> INSTALLING
+  STAGING otherwise -> READY_TO_INSTALL (open leftover session abandoned, session id cleared)
+  UPDATE_STATUS_UNKNOWN -> FAILED (error kept as UPDATE_STATUS_UNKNOWN)
 ```
 
 Only one attempt is active. The attempt is persisted before the transfer work is enqueued, so a
@@ -1509,8 +1569,21 @@ Reconciliation sources:
   installed version, sweep stale files, record the upgrade notice, sync the protection marker,
   reconcile the owned attempt
 - `reconcileAfterReplace` and the startup path: if the installed version is at or above the
-  attempt target, the attempt becomes `SUCCEEDED` and its files are deleted; a committed
-  session that no longer exists becomes `UPDATE_STATUS_UNKNOWN`
+  attempt target, the attempt becomes `SUCCEEDED` and its files are deleted; otherwise the pure
+  `reconciledAttempt(attempt, session, now)` maps a recorded state whose step no longer exists
+  (ADR #381, 2026-12-29): `STAGING` + committed session (`SessionInfo.isCommitted`, API 29+;
+  older releases report existence only) -> `INSTALLING`; `STAGING` otherwise ->
+  `READY_TO_INSTALL` (an open leftover session is abandoned and the session id cleared);
+  `INSTALLING` / `AWAITING_USER_CONFIRMATION` without a session -> `UPDATE_STATUS_UNKNOWN`;
+  `UPDATE_STATUS_UNKNOWN` -> `FAILED` keeping the `UPDATE_STATUS_UNKNOWN` error. Every applied
+  transition records an `attempt_reconciled` diagnostic with the closed reason `<from>><to>`.
+  Before #381 `UPDATE_STATUS_UNKNOWN` and `STAGING` had no exit: the dialog offered no action
+  (or a "Check status" button that did nothing) and the active attempt blocked every later
+  update forever.
+- reconcile callers: main-process start (owned attempt), `UpdatePackageReplacedReceiver`, the
+  `STATUS_UNKNOWN` "Check status" action, and every `UpdateViewModel.reload()` (init, resume,
+  poll) — a state the dialog has no button for (`STAGING`, `INSTALLING`) cannot outlive a
+  screen visit
 - `DOWNLOAD_STARTING` at process start becomes `DOWNLOAD_FAILED` (death between the durable
   attempt write and a durable worker enqueue); WorkManager itself recovers a worker whose
   process died, and the transfer resumes from the bytes on disk
@@ -1711,6 +1784,12 @@ check outranks an older failed attempt so a re-offered release cannot be shadowe
 Every dialog also offers Close, the official release page in decision phases, Cancel download in
 cancellable phases, and Copy diagnostic summary.
 
+`STAGING` and `INSTALLING` show no primary action, but `UpdateViewModel.reload()` reconciles
+before every snapshot (ADR #381): `STAGING` re-enters `READY_TO_INSTALL` (or `INSTALLING` when
+the session was already committed) and a committed attempt whose session is gone becomes
+`UPDATE_STATUS_UNKNOWN`, which the next reconcile turns into `FAILED` with its Retry action.
+`STATUS_UNKNOWN`'s Check status runs the same reconcile, so the button is never a no-op.
+
 Settings shows, per plan §14: installed version, last authenticated metadata fetch (or "No
 verified update check yet"), and the last installation outcome (succeeded / failed with
 mapped reason / not confirmed). The one-time post-upgrade notice uses the signed release notes
@@ -1738,7 +1817,9 @@ the raw installer status number plus, when the system sent them, the developer-v
 reason and a bounded (160-char) `EXTRA_STATUS_MESSAGE` text:
 `inst=<status>[;verification=<n>][;message=<text>]`. They never hold cohort ID or hash,
 account or partner identity, screen activity, protection events, IP address or keys. The only
-egress is the user-initiated Copy diagnostic summary action.
+egress is the user-initiated Copy diagnostic summary action. `check_failed` carries the closed
+`AttemptError` reason token (`PolicyFetch.Failed.failure.name`; before ADR #381 the row held no
+detail at all), and `attempt_reconciled` carries the closed `<from>><to>` state pair.
 
 ## 10. Failure mapping
 

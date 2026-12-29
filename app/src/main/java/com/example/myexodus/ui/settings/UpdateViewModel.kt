@@ -238,6 +238,9 @@ class UpdateViewModel @Inject constructor(
 
     private suspend fun reload() {
         val (snapshot, notice) = withContext(Dispatchers.IO) {
+            // A process death or cancelled staging leaves states the dialog cannot exit
+            // (STAGING, UPDATE_STATUS_UNKNOWN); every screen touch re-runs the reconcile.
+            coordinator.reconcileAfterReplace()
             coordinator.snapshot() to coordinator.pendingUpgradeNotice()
         }
         val stalled = stalledNow(snapshot)

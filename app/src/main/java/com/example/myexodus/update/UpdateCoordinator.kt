@@ -98,6 +98,42 @@ internal fun installRefusalReason(policy: UpdatePolicy, attempt: UpdateAttempt):
     return "NOT_ELIGIBLE"
 }
 
+/** Platform view of the attempt's PackageInstaller session. */
+internal enum class SessionState { MISSING, OPEN, COMMITTED }
+
+/**
+ * What a persisted attempt must become once the step that owned it is gone (process death, a
+ * cancelled staging coroutine, or a lost install callback). Null means the recorded state
+ * still describes a live step. 2026-12-29: UPDATE_STATUS_UNKNOWN and STAGING had no exit and
+ * blocked every later update forever.
+ */
+internal fun reconciledAttempt(
+    attempt: UpdateAttempt,
+    session: SessionState,
+    nowMs: Long,
+): UpdateAttempt? {
+    val next = when (attempt.state) {
+        AttemptState.STAGING -> when (session) {
+            SessionState.COMMITTED -> AttemptState.INSTALLING
+            SessionState.OPEN, SessionState.MISSING -> AttemptState.READY_TO_INSTALL
+        }
+        AttemptState.INSTALLING, AttemptState.AWAITING_USER_CONFIRMATION ->
+            if (session == SessionState.MISSING) AttemptState.UPDATE_STATUS_UNKNOWN else return null
+        AttemptState.UPDATE_STATUS_UNKNOWN -> AttemptState.FAILED
+        else -> return null
+    }
+    return attempt.copy(
+        state = next,
+        error = when (next) {
+            AttemptState.READY_TO_INSTALL, AttemptState.INSTALLING -> null
+            else -> attempt.error ?: AttemptError.UPDATE_STATUS_UNKNOWN
+        },
+        committed = attempt.committed || next == AttemptState.INSTALLING,
+        sessionId = if (next == AttemptState.READY_TO_INSTALL) null else attempt.sessionId,
+        updatedAtMs = nowMs,
+    )
+}
+
 internal data class UpdateSnapshot(
     val configured: Boolean,
     val installedVersionCode: Long,
@@ -213,7 +249,11 @@ class UpdateCoordinator @Inject constructor(
             PolicyFetch.NotConfigured -> CheckOutcome.NOT_CONFIGURED
             is PolicyFetch.Failed -> {
                 store.recordCheckFailure(fetched.failure, now)
-                diagnostics.record("check_failed", nowMs = now)
+                diagnostics.record(
+                    code = "check_failed",
+                    reason = fetched.failure.name,
+                    nowMs = now,
+                )
                 CheckOutcome.FAILED
             }
             is PolicyFetch.Verified -> {
@@ -594,20 +634,25 @@ class UpdateCoordinator @Inject constructor(
             markInstalled(attempt)
             return@withLock
         }
-        if (attempt.state == AttemptState.INSTALLING ||
-            attempt.state == AttemptState.AWAITING_USER_CONFIRMATION
-        ) {
-            val session = attempt.sessionId
-            if (session == null || !withContext(Dispatchers.IO) { installer.sessionExists(session) }) {
-                store.saveAttempt(
-                    attempt.copy(
-                        state = AttemptState.UPDATE_STATUS_UNKNOWN,
-                        error = AttemptError.UPDATE_STATUS_UNKNOWN,
-                        updatedAtMs = System.currentTimeMillis(),
-                    ),
-                )
-            }
+        if (!attempt.state.active) return@withLock
+        val session = attempt.sessionId
+            ?.let { id -> withContext(Dispatchers.IO) { installer.sessionState(id) } }
+            ?: SessionState.MISSING
+        applyReconciled(attempt, session, System.currentTimeMillis())
+    }
+
+    private fun applyReconciled(attempt: UpdateAttempt, session: SessionState, nowMs: Long) {
+        val reconciled = reconciledAttempt(attempt, session, nowMs) ?: return
+        if (reconciled.state == AttemptState.READY_TO_INSTALL && session == SessionState.OPEN) {
+            attempt.sessionId?.let(installer::abandonSession)
         }
+        store.saveAttempt(reconciled)
+        diagnostics.record(
+            code = "attempt_reconciled",
+            policySequence = attempt.policySequence,
+            versionCode = attempt.versionCode,
+            reason = "${attempt.state.name}>${reconciled.state.name}",
+        )
     }
 
     fun cancelAttempt() {
@@ -708,18 +753,8 @@ class UpdateCoordinator @Inject constructor(
             )
             return
         }
-        if (attempt.state == AttemptState.INSTALLING) {
-            val session = attempt.sessionId
-            if (session == null || !installer.sessionExists(session)) {
-                store.saveAttempt(
-                    attempt.copy(
-                        state = AttemptState.UPDATE_STATUS_UNKNOWN,
-                        error = AttemptError.UPDATE_STATUS_UNKNOWN,
-                        updatedAtMs = now,
-                    ),
-                )
-            }
-        }
+        val session = attempt.sessionId?.let(installer::sessionState) ?: SessionState.MISSING
+        applyReconciled(attempt, session, now)
     }
 
     private fun markInstalled(attempt: UpdateAttempt) {

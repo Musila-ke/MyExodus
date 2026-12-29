@@ -122,10 +122,16 @@ internal class UpdateInstaller(private val context: Context) {
         }
     }
 
-    fun sessionExists(sessionId: Int): Boolean = runCatching {
-        context.packageManager.packageInstaller.getSessionInfo(sessionId)
-        true
-    }.getOrDefault(false)
+    /** Commitment is only observable from API 29; older releases report existence alone. */
+    fun sessionState(sessionId: Int): SessionState = runCatching {
+        val info = context.packageManager.packageInstaller.getSessionInfo(sessionId)
+            ?: return SessionState.MISSING
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isCommitted) {
+            SessionState.COMMITTED
+        } else {
+            SessionState.OPEN
+        }
+    }.getOrDefault(SessionState.MISSING)
 
     private fun statusPendingIntent(attempt: UpdateAttempt, sessionId: Int): PendingIntent {
         val callback = Intent(context, UpdateInstallReceiver::class.java)
