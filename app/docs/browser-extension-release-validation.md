@@ -276,8 +276,9 @@ browser's blocked-page error, and the block-page display is not counted there.
   (`dc703494…6417`, byte-identical to the 1.0.0/1.0.1 asset); sha256 matches §1. It supersedes
   `browser-extension-v1.0.1` (which carries a superseded note and stays as a prerelease;
   `browser-extension-v1.0.0` also stays as a superseded prerelease from 2026-12-29). Release notes
-  say "Load unpacked", not a store install; prerelease so `releases/latest` stays `policy-000069`
-  (verified). **Store listing/submission is owner-gated** (needs the store developer accounts; real
+  say "Load unpacked", not a store install; prerelease — at publication `releases/latest`
+  stayed `policy-000069` (verified; latest is now `policy-000070` after the v98 policy).
+  **Store listing/submission is owner-gated** (needs the store developer accounts; real
   store extension IDs come from the listings and must be added to `MX_BROWSER_CHROMIUM_EXTENSION_IDS`
   for CORS, then the functions redeployed).
 

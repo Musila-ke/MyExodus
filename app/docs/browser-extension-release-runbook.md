@@ -12,8 +12,9 @@ browserPermissionNotifyTrigger/Sweep, browserUninstallNotifyTrigger/Sweep) 12:24
 browser-area validator fix at 13:52:00 UTC and the #217/#220 backend changes). §6 item 4 DONE
 2026-12-31: **current prerelease `browser-extension-v1.0.2`** in `Musila-ke/MyExodus-Releases`
 with `myexodus-chromium-1.0.2.zip`, `myexodus-firefox-1.0.2.zip` and
-`install-chromium-helper.mjs` ("Load unpacked" notes; prerelease keeps `releases/latest` at
-`policy-000069`); `browser-extension-v1.0.1` and v1.0.0 are marked superseded (they predate
+`install-chromium-helper.mjs` ("Load unpacked" notes; prerelease — at publication
+`releases/latest` stayed `policy-000069`; latest is now `policy-000070` after the v98
+policy); `browser-extension-v1.0.1` and v1.0.0 are marked superseded (they predate
 #198 / the #214–#221 fix wave).
 Still OWNER-GATED: §6 store listings/submission (Edge/Opera/AMO). Release
 artifacts are green (`browser-extension-release-validation.md`, §6 table); plan refs: §7
@@ -144,8 +145,9 @@ npm run publish:dataset -- \
    notes say "Load unpacked" (not a store install); sha256 values as in
    `browser-extension-release-validation.md` §1. Also attach the Firefox ZIP the same way.
    **DONE 2026-12-31 — current: `browser-extension-v1.0.2`** **prerelease** in
-   `Musila-ke/MyExodus-Releases` (published 13:50:36 UTC, target main; keeps `/releases/latest` at
-   `policy-000069`; verified) with `myexodus-chromium-1.0.2.zip` (638,561 B, sha256
+   `Musila-ke/MyExodus-Releases` (published 13:50:36 UTC, target main; at publication
+   `/releases/latest` stayed `policy-000069`; latest is now `policy-000070` after the v98
+   policy) with `myexodus-chromium-1.0.2.zip` (638,561 B, sha256
    `6312a860…4b46`), `myexodus-firefox-1.0.2.zip` (638,682 B, `bf79e58c…6737`) and
    `install-chromium-helper.mjs` (5,079 B, sha256 `dc703494…6417`, unchanged). Supersedes
    `browser-extension-v1.0.1` (636,107 / 636,229 B, `5b2d7dfc…e4ab` / `eb129f8f…7826`) —
@@ -207,7 +209,7 @@ npm run publish:dataset -- \
 - [x] No `mxBrowserApi configuration missing or invalid` log, no 503 — 2026-12-28 (§3)
 - [x] CORS allow-origin returned for each registered Chromium extension ID (and Firefox pattern) — 2026-12-28 for the listed ID `ghcgmgjnagdklahhcfnhjecoecigdfch` (header)
 - [ ] Store listing IDs recorded in `browser-extension-backend.md`; env updated + redeployed
-- [x] GitHub Release assets + sha256 match `browser-extension-release-validation.md` §1 — verified 2026-12-31 on `browser-extension-v1.0.2` (prerelease; `browser-extension-v1.0.1`/`v1.0.0` superseded, assets kept with a superseded note; `releases/latest` stays `policy-000069`)
+- [x] GitHub Release assets + sha256 match `browser-extension-release-validation.md` §1 — verified 2026-12-31 on `browser-extension-v1.0.2` (prerelease; `browser-extension-v1.0.1`/`v1.0.0` superseded, assets kept with a superseded note; `releases/latest` now `policy-000070` after the v98 policy)
 - [x] Then unblock task #186 (X6532 end-to-end scenario: browser pairing QR scan needs the owner
       holding the phone; see task #186) and #179 (device evidence) — #186 closed 2026-12-29
       (`browser-extension-release-validation.md` §6.1–§6.3); #179 closed 2026-12-29 (§6.4 trace)
