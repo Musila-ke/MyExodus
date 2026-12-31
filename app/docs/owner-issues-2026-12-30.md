@@ -134,3 +134,37 @@ upload pending at wrap (next periodic pass). Extension 1.0.2 packed legs all fiv
 (`browser-extension-release-validation.md` §3) and published; update channel verified
 anonymously; gates ledger `security-scans-2026-12-31.md`.
 
+
+## 2026-12-31 (evening) — Category report: "Reported block-page displays received on this date" section removed; laptop-browser counters merged (ADR #385)
+
+- **Owner report 2026-12-31:** the Category reports page still ended with the section titled
+  "Reported block-page displays received on this date" plus a "Personal blocks" host list.
+  Owner: that section was agreed to be removed — a personal-rule block notifies the partner
+  instantly (SITE_BLOCKED push, #220) — and blocked-category attempts on the laptop browser
+  belong in the report counters alongside the phone's.
+- **Change (ADR #385, v98/1.1.96):** `BrowserSummaryCard`/`BrowserSummarySites`/host rows and
+  the strings `partner_reports_browser_title`, `partner_reports_browser_personal_rule`,
+  `partner_reports_browser_site_last_received`, `plurals.partner_reports_show_all_sites`
+  deleted from `CategoryReportsView`. The browser summary's `adult`/`gambling`/`social` counts
+  map onto the phone taxonomy (`ADULT`/`BETTING`/`SOCIAL`) and render inside `DigestHero` as
+  "Laptop browser: N reported block-page displays" under the matching category row (own row
+  when the digest has none); `personal_rule` never maps; a browser-only day builds the hero
+  from the summary alone; the note keeps the §4.13 wording (approximate, received-day basis,
+  no sites shared, never changes recovery). `sites` stays in the API model/response, unrendered.
+- **Status:** **PUBLISHED v98/1.1.96 (2026-12-31)** — `artifact-v98`, `policy-000070`; gates
+  ledger `security-scans-2026-12-31.md`; X6532 leg passed (old card gone, "Phone: 28 blocked
+  requests", About 1.1.96, Updates "0 minutes ago" against policy-000070); rotation guard
+  clean; publication record in `app-update-channel.md`.
+- **Follow-up (owner, same evening):** "when you merge … just say this request for browser,
+  this request for phone." Every digest counter now carries a `Phone:` prefix
+  (`partner_reports_phone_counter`) — hero total and each category-bar count — while browser
+  lines carry `Laptop browser:`; a browser-only hero total is labelled `Laptop browser:` too
+  (`partner_reports_browser_counter` over `partner_reports_browser_displays`). The two sources
+  are never summed or conflated; earlier-day rows (phone-only digests) stay unlabeled.
+- **Extension distribution folder (owner, same evening):** `~/Documents/MyExodus Extension/`
+  audited — stale 1.0.1 files moved to `/tmp/mx-ext-stale-backup-2026-12-31/`; Drive upload
+  subfolder `MyExodus Browser Extension v1.0.2/` created with the two 1.0.2 zips (Chrome /
+  Edge / Opera / Brave + Firefox), `install-chromium-helper.mjs`, and `README.txt`; hashes
+  match the `browser-extension-v1.0.2` release assets; live-loaded
+  `myexodus-chromium-1.0.1/` folder kept at its exact path (content 1.0.2, path-derived
+  extension ID).

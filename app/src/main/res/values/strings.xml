@@ -1104,22 +1104,23 @@
         <item quantity="one">%1$d website</item>
         <item quantity="other">%1$d websites</item>
     </plurals>
+    <!-- Owner directive 2026-12-31: every counter names its source — "Phone:" for digest
+         counters, "Laptop browser:" for browser counters — so the two are never conflated. -->
+    <string name="partner_reports_phone_counter">Phone: %1$s</string>
     <!-- Browser plan §4.13/§8.12: approximate reported block-page displays for
-         the server-received account-local day. The title is the exact metric label the plan
-         requires; the note says counts are approximate and received on this date (offline
-         reports may have been shown earlier) and never change recovery state. Decision 12
-         amendment 2026-12-31 (owner directive): personal-rule blocks also name the blocked
-         site host with count and last-received age; no other sites, URLs or page content
-         are reported. -->
-    <string name="partner_reports_browser_title">Reported block-page displays received on this date</string>
-    <string name="partner_reports_browser_note">Approximate count of block pages a paired browser reported, received by the server on this date. Reports uploaded later are counted on the day they arrive, so a display may have happened earlier. Personal blocks name only sites added as personal rules; no other sites, URLs, or page content are reported, and these numbers never change recovery progress.</string>
-    <string name="partner_reports_browser_site_last_received">Last received %1$s</string>
-    <string name="partner_reports_browser_incomplete">Some browser reports were incomplete, so these counts may be missing displays.</string>
-    <string name="partner_reports_browser_personal_rule">Personal blocks</string>
-    <plurals name="partner_reports_show_all_sites">
-        <item quantity="one">Show all %1$d site</item>
-        <item quantity="other">Show all %1$d sites</item>
+         the server-received account-local day, merged into the digest hero counters for the
+         matching categories (owner directive 2026-12-31: no separate "Reported block-page
+         displays received on this date" section). Personal-rule blocks never appear in
+         these counters or as hosts here — they arrive only as instant partner notifications
+         (SITE_BLOCKED, #220/ADR #383). The note keeps the plan's metric wording and says the
+         counts are approximate, received-day based, and never change recovery state. -->
+    <string name="partner_reports_browser_counter">Laptop browser: %1$s</string>
+    <plurals name="partner_reports_browser_displays">
+        <item quantity="one">%1$d reported block-page display</item>
+        <item quantity="other">%1$d reported block-page displays</item>
     </plurals>
+    <string name="partner_reports_browser_note">Laptop browser counts are approximate: reported block-page displays received from the paired browser on %1$s (its local day). Reports uploaded later are counted on the day they arrive, so a display may have happened earlier. No sites, URLs, or page content are shared here; personal-rule blocks notify you directly instead. These numbers never change recovery progress.</string>
+    <string name="partner_reports_browser_incomplete">Some browser reports were incomplete, so these counts may be missing displays.</string>
     <!-- FR-17 partner-visible protection status (plan §4.12; copy revised by owner directive
          2026-12-21, ADR #343 — silence still reads as unknown, never as deliberate disabling).
          Owner report 2026-12-27 (#158): the heartbeat's subject is the website-blocking tunnel

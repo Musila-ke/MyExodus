@@ -257,7 +257,10 @@ the API only reads them for the manifest and pack routes.
   `metric: 'reported_block_page_displays'`, `approximate: true`, `telemetryIncomplete`.
   #217: also `sites` — up to 20 `{host, count, lastReceivedAtMs}` entries from the day's
   `browserBlockSites` doc, newest-received first (`lastReceivedAtMs` desc, then host asc);
-  hosts with count ≤ 0 are omitted.
+  hosts with count ≤ 0 are omitted. The field stays in the response; the Android category
+  report no longer renders it (owner directive 2026-12-31, ADR #385 — personal-rule blocks
+  arrive as SITE_BLOCKED notifications and the browser counters merge into the phone digest
+  hero counters).
 - **Dataset.** Manifest: 304 on `if-none-match === etag`, 200 `application/json` otherwise;
   missing doc → 404; malformed doc → 503. Pack: `etag = "<sha256>"`, 304 on match, else the
   concatenated chunk bytes verified for length + sha256 (mismatch/missing chunk → 503).

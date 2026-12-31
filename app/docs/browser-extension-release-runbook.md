@@ -152,7 +152,15 @@ npm run publish:dataset -- \
    superseded note on its body — which in turn superseded `browser-extension-v1.0.0` (635,523 /
    635,643 B, `a5a57e75…0714` / `702e72be…98bc`). The same artifacts are copied to
    `~/Documents/MyExodus Extension/` (both 1.0.2 zips, the helper, unpacked `chromium-1.0.2/`;
-   the live-loaded folder was replaced in place — same extension ID, no re-pair). Download
+   the live-loaded folder was replaced in place — same extension ID, no re-pair). **Drive
+   upload folder (2026-12-31):** `~/Documents/MyExodus Extension/MyExodus Browser Extension v1.0.2/`
+   holds exactly the distribution set for Google Drive — `myexodus-chromium-1.0.2.zip`,
+   `myexodus-firefox-1.0.2.zip`, `install-chromium-helper.mjs` (hashes identical to the release
+   assets) and `README.txt` (install steps for Chrome/Edge/Opera/Brave + Firefox, pairing, update
+   channel pointer, SHA-256 list). Stale 1.0.1 files were moved to
+   `/tmp/mx-ext-stale-backup-2026-12-31/`. The live-loaded `myexodus-chromium-1.0.1/` folder
+   (content 1.0.2; owner Chrome extension ID `jnknjkgdibopfhomjcmijmmnegnmciop`) must keep its
+   exact path — unpacked extension IDs derive from the path, a rename drops the pairing. Download
    visibility is aggregate only: GitHub asset `download_count` via
    `https://api.github.com/repos/Musila-ke/MyExodus-Releases/releases/tags/browser-extension-v1.0.2`
    (anonymous) plus the `extensionVersion` each paired device reports to `browserDevices`. There is

@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myexodus.R
 import com.example.myexodus.browser.api.BrowserCategoryCount
 import com.example.myexodus.browser.api.BrowserSummary
+import com.example.myexodus.browser.api.BrowserSummarySite
 import com.example.myexodus.domainintel.CategoryCount
 import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.domainintel.CategoryTaxonomy
@@ -82,6 +83,12 @@ class CategoryReportsViewTest {
 
     private fun day(iso: String): String =
         LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+
+    /** Owner directive 2026-12-31: digest counters carry the "Phone:" source prefix. */
+    private fun phoneCount(pluralRes: Int, count: Long): String = str(
+        R.string.partner_reports_phone_counter,
+        compose.activity.resources.getQuantityString(pluralRes, count.toInt(), count),
+    )
 
     /** Owner incident 2026-12-13: the check-in the partner was notified about must replace
      *  the "no recent device check-in" claim, while the state stays honestly unknown. */
@@ -160,11 +167,9 @@ class CategoryReportsViewTest {
         }
 
         compose.onNodeWithText(str(R.string.category_name_betting)).assertIsDisplayed()
-        // The hero total and the category row both carry the same plural sentence.
+        // The hero total and the category row both carry the same source-labeled sentence.
         compose.onAllNodesWithText(
-            compose.activity.resources.getQuantityString(
-                R.plurals.partner_reports_blocked_count, 3, 3,
-            ),
+            phoneCount(R.plurals.partner_reports_blocked_count, 3),
         ).assertCountEquals(2)
         compose.onNodeWithText(str(R.string.partner_reports_source_note)).assertIsDisplayed()
         compose.onNodeWithText(str(R.string.partner_reports_empty_title)).assertDoesNotExist()
@@ -193,9 +198,7 @@ class CategoryReportsViewTest {
         }
 
         compose.onAllNodesWithText(
-            compose.activity.resources.getQuantityString(
-                R.plurals.partner_reports_blocked_websites, 5, 5,
-            ),
+            phoneCount(R.plurals.partner_reports_blocked_websites, 5),
         ).assertCountEquals(2)
         compose.onNodeWithText(
             compose.activity.resources.getQuantityString(
@@ -236,9 +239,7 @@ class CategoryReportsViewTest {
         }
 
         compose.onAllNodesWithText(
-            compose.activity.resources.getQuantityString(
-                R.plurals.partner_reports_blocked_websites, 4, 4,
-            ),
+            phoneCount(R.plurals.partner_reports_blocked_websites, 4),
         ).assertCountEquals(2)
         compose.onAllNodesWithText(
             compose.activity.resources.getQuantityString(
@@ -310,43 +311,166 @@ class CategoryReportsViewTest {
         ).assertIsDisplayed()
     }
 
-    /** Browser plan §4.13/§8.12: the browser summary card carries the plan's exact metric
-     *  label, the received date, the four categories and the incomplete-telemetry note;
-     *  it never blocks or replaces the digests when the fetch fails (null). */
+    private fun browserSummary(
+        day: String = "2026-12-28",
+        adult: Long = 4,
+        gambling: Long = 0,
+        social: Long = 2,
+        personalRule: Long = 1,
+        sites: List<BrowserSummarySite> = listOf(
+            BrowserSummarySite(host = "instagram.com", count = 1, lastReceivedAtMs = 1_760_000_000_000L),
+        ),
+        incomplete: Boolean = true,
+    ) = BrowserSummary(
+        timeZone = "Africa/Nairobi",
+        receivedDay = day,
+        metric = "reported_block_page_displays",
+        approximate = true,
+        categories = listOf(
+            BrowserCategoryCount("adult", adult),
+            BrowserCategoryCount("gambling", gambling),
+            BrowserCategoryCount("social", social),
+            BrowserCategoryCount("personal_rule", personalRule),
+        ),
+        sites = sites,
+        telemetryIncomplete = incomplete,
+    )
+
+    /** Owner directive 2026-12-31: no separate "Reported block-page displays received on this
+     *  date" card — the laptop browser's counters join the digest hero per category (plus a
+     *  row for a browser-only category), personal-rule blocks are never listed as hosts here
+     *  (they arrive as instant notifications), and the approximate/received-day note stays. */
     @Test
-    fun browserSummary_showsApproximateReportedDisplaysWithTheRequiredLabel() {
+    fun browserSummary_mergesIntoTheDigestHeroCounters_withoutTheOldSection() {
+        compose.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                CategoryReportsView(
+                    pairId = "pair-a",
+                    onLoad = {
+                        PartnerInbox(
+                            digests = listOf(
+                                CategoryDigestReport(
+                                    utcDate = "2026-12-28",
+                                    notificationId = "0f0f0f0f-0000-4000-8000-000000000010",
+                                    subjectUid = "subject",
+                                    categories = listOf(CategoryCount(CategoryTaxonomy.ADULT, 5)),
+                                    generatedAtMs = 0,
+                                    source = "device_reported",
+                                    countBasis = "websites",
+                                ),
+                            ),
+                            protectionStatus = emptyList(),
+                        )
+                    },
+                    onLoadBrowserSummary = { browserSummary() },
+                )
+            }
+        }
+
+        // Digest counters are phone-labeled; browser counters browser-labeled — never merged.
+        compose.onAllNodesWithText(phoneCount(R.plurals.partner_reports_blocked_websites, 5))
+            .assertCountEquals(2)
+        compose.onNodeWithText(
+            str(R.string.partner_reports_browser_counter, "4 reported block-page displays"),
+        ).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.category_name_social)).assertIsDisplayed()
+        compose.onNodeWithText(
+            str(R.string.partner_reports_browser_counter, "2 reported block-page displays"),
+        ).assertIsDisplayed()
+        compose.onNodeWithText(
+            str(R.string.partner_reports_browser_note, day("2026-12-28")),
+        ).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_browser_incomplete)).assertIsDisplayed()
+        // The old card and the personal-rule host list are gone.
+        compose.onNodeWithText("Reported block-page displays received on this date").assertDoesNotExist()
+        compose.onNodeWithText("Personal blocks").assertDoesNotExist()
+        compose.onNodeWithText("instagram.com").assertDoesNotExist()
+    }
+
+    /** A day with browser counters but no phone digest still gets the hero, built from the
+     *  browser summary alone (date = its received day, total = its counter sum). */
+    @Test
+    fun browserSummaryWithoutDigest_rendersTheHeroFromBrowserCountersOnly() {
+        compose.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                CategoryReportsView(
+                    pairId = "pair-a",
+                    onLoad = { emptyInbox() },
+                    onLoadBrowserSummary = { browserSummary(sites = emptyList()) },
+                )
+            }
+        }
+
+        compose.onNodeWithText(day("2026-12-28")).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.category_name_adult)).assertIsDisplayed()
+        compose.onNodeWithText(
+            str(R.string.partner_reports_browser_counter, "6 reported block-page displays"),
+        ).assertIsDisplayed()
+        compose.onNodeWithText(
+            str(R.string.partner_reports_browser_counter, "4 reported block-page displays"),
+        ).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_empty_title)).assertDoesNotExist()
+    }
+
+    /** A failed browser-summary fetch hides only the browser lines; the phone hero renders
+     *  exactly as before with its "Phone:" labels. */
+    @Test
+    fun browserSummaryFailure_hidesBrowserCounters_keepsThePhoneHero() {
+        compose.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                CategoryReportsView(
+                    pairId = "pair-a",
+                    onLoad = {
+                        PartnerInbox(
+                            digests = listOf(
+                                CategoryDigestReport(
+                                    utcDate = "2026-12-28",
+                                    notificationId = "0f0f0f0f-0000-4000-8000-000000000012",
+                                    subjectUid = "subject",
+                                    categories = listOf(CategoryCount(CategoryTaxonomy.ADULT, 5)),
+                                    generatedAtMs = 0,
+                                    source = "device_reported",
+                                    countBasis = "websites",
+                                ),
+                            ),
+                            protectionStatus = emptyList(),
+                        )
+                    },
+                    onLoadBrowserSummary = { null },
+                )
+            }
+        }
+
+        compose.onNodeWithText(day("2026-12-28")).assertIsDisplayed()
+        compose.onAllNodesWithText(phoneCount(R.plurals.partner_reports_blocked_websites, 5))
+            .assertCountEquals(2)
+        compose.onNodeWithText(str(R.string.partner_reports_source_note_websites)).assertIsDisplayed()
+        compose.onNodeWithText("Laptop browser", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(
+            str(R.string.partner_reports_browser_incomplete),
+        ).assertDoesNotExist()
+    }
+
+    /** A summary carrying only personal-rule blocks produces no counters and no note — the
+     *  page stays in its empty state (personal-rule blocks are push-only). */
+    @Test
+    fun browserSummaryWithOnlyPersonalRuleCounts_showsTheEmptyState() {
         compose.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 CategoryReportsView(
                     pairId = "pair-a",
                     onLoad = { emptyInbox() },
                     onLoadBrowserSummary = {
-                        BrowserSummary(
-                            timeZone = "Africa/Nairobi",
-                            receivedDay = "2026-12-28",
-                            metric = "reported_block_page_displays",
-                            approximate = true,
-                            categories = listOf(
-                                BrowserCategoryCount("adult", 4),
-                                BrowserCategoryCount("gambling", 0),
-                                BrowserCategoryCount("social", 2),
-                                BrowserCategoryCount("personal_rule", 1),
-                            ),
-                            telemetryIncomplete = true,
-                        )
+                        browserSummary(adult = 0, gambling = 0, social = 0, personalRule = 5)
                     },
                 )
             }
         }
 
-        compose.onNodeWithText(str(R.string.partner_reports_browser_title)).assertIsDisplayed()
-        compose.onNodeWithText(day("2026-12-28")).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.category_name_adult)).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.category_name_betting)).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.category_name_social)).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.partner_reports_browser_personal_rule)).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.partner_reports_browser_note)).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.partner_reports_browser_incomplete)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.partner_reports_empty_title)).assertIsDisplayed()
+        compose.onNodeWithText("Laptop browser", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.partner_reports_browser_note, day("2026-12-28")))
+            .assertDoesNotExist()
     }
 
     /** Owner directive 2026-12-12 (cognitive load): changes disclose four at a time. */

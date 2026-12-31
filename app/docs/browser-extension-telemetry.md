@@ -193,11 +193,13 @@ app/
 
 - **API client.** `BrowserApi.browserSummary(token, requestId, pairId: String? = null)` returns
   `BrowserSummary(timeZone, receivedDay, metric, approximate, categories: List<BrowserCategoryCount>,
-  telemetryIncomplete)`. `BrowserApiClient` calls `GET /api/v1/partner/browser-summary` with
+  sites: List<BrowserSummarySite>, telemetryIncomplete)` (the `sites` field arrived with #217).
+  `BrowserApiClient` calls `GET /api/v1/partner/browser-summary` with
   `?pairId=` URL-encoded when supplied (query omitted when null), exact-key parsing:
   `timeZone` non-empty bounded string, `receivedDay` `YYYY-MM-DD`, `metric` must equal
   `reported_block_page_displays`, `approximate` must be `true`, categories exact keys with
   enum `adult|gambling|social|personal_rule`, non-negative integer count, no duplicate category,
+  `sites` rows `{host, count, lastReceivedAtMs}` validated with the host contract, and
   boolean `telemetryIncomplete`. Anything else → `BrowserApiException("INVALID_RESPONSE")`.
 - **Repository.** `BrowserSummaryRepository.summary(pairId)` returns `null` on any failure and
   records closed rows on the Android diagnostics ledger under the `browser` area:
@@ -207,21 +209,35 @@ app/
 - **Wiring.** `MainActivity` injects `BrowserSummaryRepository`, passes
   `onLoadBrowserSummary = { pairId -> browserSummaryRepository.summary(pairId) }` through
   `AppShell` → `PartnerScreen` → `CategoryReportsView`.
-- **UI.** `CategoryReportsView` keeps `browserSummary: BrowserSummary?`; each attempt/pair change
-  clears it and refetches for the current pair after the inbox resolves, so a slow summary never
-  delays the digests and a partner switch never shows the previous partner's summary. The card
-  renders only when a summary is non-null (failures hide it, never block the page):
-  - Title `partner_reports_browser_title` = "Reported block-page displays received on this date"
-    (plan §4.13 wording: received-on-this-date, never "happened on this date").
-  - Received date formatted from `receivedDay` with the existing `digestDay` localized format.
-  - One proportional `BrowserCategoryBar` per category: localized category label (`adult` →
-    `category_name_adult`, `gambling` → `category_name_betting`, `social` →
-    `category_name_social`, `personal_rule` → `partner_reports_browser_personal_rule` "Personal
-    blocks"), count, and a theme `primary` bar on `surfaceContainerHighest`; zero count draws no
-    bar sliver.
-  - Note `partner_reports_browser_note` explains approximate counts, server-received day (reports
-    uploaded later count on arrival), that it is not a list of sites visited, and that it never
-    changes recovery progress.
+- **UI (owner directive 2026-12-31, ADR #385).** `CategoryReportsView` keeps
+  `browserSummary: BrowserSummary?`; each attempt/pair change clears it and refetches for the
+  current pair after the inbox resolves, so a slow summary never delays the digests and a
+  partner switch never shows the previous partner's summary. There is no separate "Reported
+  block-page displays received on this date" card (removed 2026-12-31); the browser counters
+  merge into the `DigestHero` counters and render only when a summary is non-null (failures
+  hide them, never block the page):
+  - `adult`/`gambling`/`social` map onto the phone taxonomy ids (`CategoryTaxonomy.ADULT`/
+    `BETTING`/`SOCIAL`) and render as `partner_reports_browser_counter` "Laptop browser: %1$s"
+    under the matching phone category row (the `%1$s` is
+    `plurals.partner_reports_browser_displays`: "N reported block-page display(s)").
+  - Every digest counter names its source: the hero total and each `CategoryBar` count carry
+    the `partner_reports_phone_counter` "Phone: %1$s" prefix (owner directive 2026-12-31),
+    so phone and browser numbers are never read as merged. Earlier-day rows are phone-only
+    digests and stay unlabeled.
+  - A browser category with a positive count that the phone digest has no row for gets its own
+    `BrowserCategoryRow` (localized category name + the same counter line).
+  - `personal_rule` is never mapped — no counter, and `sites` is not displayed on this page
+    (the API field stays parsed); personal-rule blocks arrive only as SITE_BLOCKED partner
+    notifications (§7 above, ADR #383).
+  - A day with browser counters but no phone digest still gets the hero: date =
+    `receivedDay` (localized with `digestDay`), total = the mapped counter sum labelled
+    "Laptop browser: %1$s" (`partner_reports_browser_counter` over
+    `plurals.partner_reports_browser_displays`).
+  - Note `partner_reports_browser_note` (with the formatted `receivedDay`) keeps the plan
+    §4.13 metric wording ("reported block-page displays received … on this date"), says the
+    counts are approximate and received-day based (reports uploaded later count on arrival),
+    that no sites/URLs/page content are shared here (personal-rule blocks notify directly),
+    and that the numbers never change recovery progress.
   - `telemetryIncomplete` adds `partner_reports_browser_incomplete` in `error` color.
   Uses the existing `PartnerSurface` card language, typography roles and theme color tokens;
   no new colors, icons, emoji or em dashes.

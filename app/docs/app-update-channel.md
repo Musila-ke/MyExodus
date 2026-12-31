@@ -39,11 +39,53 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-31):** `policy-000069` (sequence 69, OFFER 97/1.1.95, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v97` is the matching APK; publisher state
-`{highestPolicySequence: 69, highestVersionCode: 97}`. `policy-000058` is burned (wrong
+**Current head (2026-12-31):** `policy-000070` (sequence 70, OFFER 98/1.1.96, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v98` is the matching APK; publisher state
+`{highestPolicySequence: 70, highestVersionCode: 98}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-31 (v98/1.1.96).** Carries ADR #385 (owner complaint on the
+Category reports page): the separate "Reported block-page displays received on this date"
+section is removed; laptop-browser blocked-category counts show in the same day card beside
+the phone's, each labelled by source (`Phone: %1$s` on the digest counters, `Laptop browser:`
+on browser lines and a browser-only hero); personal-rule laptop-browser blocks notify the
+partner directly via the shipped #220 SITE_BLOCKED push. Release notes "v98 (1.1.96): The
+partner's Category reports page now shows laptop-browser block counts beside the phone's in
+the same day card, each labelled by source ("Phone:" and "Laptop browser:"). The separate
+"Reported block-page displays received on this date" section is gone; personal-rule blocks on
+the laptop browser notify the partner directly. No action needed." Gates before publish: full
+JVM suite BUILD SUCCESSFUL (3,323 tests / 0 failures / 0 errors / 0 skipped, 343 classes,
+11m 32s); `:app:lintDebug` alone "No issues found." (16m 3s, 0 issue elements in the XML);
+Opengrep 0 findings (676 files, 7 rules); Gitleaks 0 leaks (56.34 MB, flags only the
+gitignored `functions/.env.*` ×2); Trivy app lockfile 47 (43H/4C, baseline identical),
+functions 0, browser-extension 0; instrumented `CategoryReportsViewTest` OK (14 tests) on the
+MyExodus_API37 AVD; Cloudflare security-audit guidance diff review 0 findings
+(`security-scans-2026-12-31.md`). Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`: versionCode 98 / versionName
+1.1.96, APK 56,109,894 bytes, SHA-256
+`2ce54f090fa2aa0dd03f860317a06bbfe5113303b3a6f94ee939c6c3d3e6cff0`. `artifact-v98` published as
+an immutable prerelease (`app-release.apk`, 56,109,894 B); `policy-000070` published as latest
+with `update-manifest.json` (1,382 B, SHA-256
+`260fccaae80d4572088f424a62c741add77a0c021612cde3601892476072c0e4`, payload `policySequence`
+70, mode OFFER, cohort salt `c15cb8f5832407e46fcfbe5afc3ac4b6`, rollout 100,
+issuedAtEpochSeconds 1798733084) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000069 (`dataset-root.json` 2,187 B `fd6ae602…`,
+`dataset-snapshot.json` 551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`,
+`dataset-timestamp.json` 555 B `aead84ca…`; sequence-5 envelopes). Verified anonymously: the
+live `/releases/latest/download/update-manifest.json` is byte-identical to the local envelope
+and decodes to sequence 70, OFFER 98/1.1.96 at rollout 100; the anonymous `artifact-v98`
+download is 56,109,894 bytes with SHA-256 `2ce54f09…6cff0`; the four dataset assets download
+byte-identical. **X6532 device leg (pre-publish, on the exact artifact):** installed -r
+v98/1.1.96 → launch shows the update dialog for 1.1.96; Partner → Category reports → the old
+"Reported block-page displays received on this date" card is gone, the day card shows "28 /
+Phone: 28 blocked requests" and "Adult content / Phone: 28 blocked requests" (no Laptop
+browser line: the pair summary is the partner's own daily doc, Arsene `aE9Ai…` doc 404 →
+all-zero summary; the owner's account daily doc holds {adult: 3, personal_rule: 5}); Settings →
+About "Version 1.1.96"; Settings → Updates → "You're on version 1.1.96, the latest version.",
+"Last verified update check: 0 minutes ago" (in-app check against policy-000070 live).
+`scripts/rotation-guard.sh` clean (accelerometer_rotation=0). Details: ADR #385,
+`security-scans-2026-12-31.md`.
 
 **Publication record, 2026-12-31 (v97/1.1.95).** Carries the #214–#221 fix wave (ADR #383
 #214–#220, ADR #384 #221): DNS first-retry hedge + exhaustion debounce (#214), canonical website

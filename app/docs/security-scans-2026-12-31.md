@@ -85,3 +85,82 @@ do not re-queue alerts; dismiss is local-only per account and refuses active dev
   stay untouched). Device legs, Firebase deploy, extension 1.0.2 and app v97
   publication are recorded in `owner-issues-2026-12-30.md` / `app-update-channel.md`
   at wrap.
+
+---
+
+# v98/1.1.96 wrap (ADR #385 — Category reports source labels)
+
+Second wrap of the day on top of the #214–#221 commit: ADR #385 reworks the partner's
+Category reports page per the owner's complaint — the "Reported block-page displays
+received on this date" section is removed, laptop-browser blocked-category counts sit in
+the same day card beside the phone's with source labels (`Phone: %1$s` via
+`partner_reports_phone_counter`; `Laptop browser:` on browser lines and browser-only hero).
+Tools re-run in the v98 working tree (version bumped to 98 / 1.1.96, otherwise the same
+diff). Tool versions unchanged: Trivy 0.77.0, Opengrep 2.2.0, Gitleaks 8.30.1.
+
+## Opengrep (SAST)
+
+- `opengrep scan --config scripts/myexodus-opengrep-rules.yml --timeout 0 .` — 7 rules,
+  **676 files, 0 findings**; 34 partially analyzed, 3 dirs skipped (same Kotlin-parser
+  limitation as v97 wrap).
+
+## Gitleaks (secrets)
+
+- `gitleaks dir . --redact -v` — **56.34 MB, 2 flags, both `functions/.env.myexodus-53804`**
+  (gitignored local production env, deliberately NOT allowlisted). Baseline identical.
+
+## Trivy (dependencies)
+
+- **App** — `app/gradle.lockfile`: **47 findings (43 HIGH, 4 CRITICAL)** — baseline
+  identical to the v97 wrap above (no dependency change).
+- **Functions** — `functions/package-lock.json`: **0 HIGH/CRITICAL**.
+- **Extension** — `browser-extension/package-lock.json`: **0 HIGH/CRITICAL**.
+
+## JVM unit suite
+
+- `./gradlew :app:testDebugUnitTest` — **BUILD SUCCESSFUL in 11m 32s**;
+  **3,323 tests / 0 failures / 0 errors / 0 skipped**, 343 classes. New in this wrap:
+  `CategoryReportsViewTest.browserSummaryFailure_hidesBrowserCounters_keepsThePhoneHero`
+  and `browserSummaryWithOnlyPersonalRuleCounts_showsTheEmptyState` (+ the `phoneCount()`
+  helper; the rendered default test asserts "Phone: 28 blocked requests").
+
+## Android lint (ADR #208, run ALONE)
+
+- `./gradlew :app:lintDebug` — **BUILD SUCCESSFUL in 16m 3s**; `lint-results-debug.txt`:
+  **"No issues found."** — 0 errors / 0 warnings / 0 hints (`lint-results-debug.xml` has
+  0 `<issue>` elements; the 1 grep hit was the `<issues>` root tag). Run alone.
+
+## Instrumented suite (API-37 AVD, MyExodus_API37)
+
+- `:app:compileDebugAndroidTestKotlin` OK; `adb shell am instrument` leg for
+  `CategoryReportsViewTest` — **OK (14 tests)** on `emulator-5554`. First attempt after
+  boot hit the documented post-boot ANR rig flake ("Process crashed"); re-run after the
+  AOT compile settled passed cleanly.
+
+## Cloudflare security-audit skill (guidance mode) — diff review of ADR #385
+
+Reviewed the changed surfaces: `CategoryReportsView.kt` (source-labelled counter rows,
+browser-only hero branch, removed old card), `strings.xml` (4 strings deleted, zero
+remaining references; `partner_reports_phone_counter` added), `BrowserSummaryRepository`
+unchanged boundary (still reads the partner's `browserTelemetryAccountDaily` doc via
+`partnerSummary`, other-member resolution enforced server-side). **0 confirmed findings.**
+
+## Plan fidelity (v98 sweep)
+
+- ADR #385 is the owner-approved rework; no plan file edited (untracked `app/plans/*.md`
+  untouched). Source/docs checked: `browser-extension-policy-sync.md` and
+  `app-update-channel.md` agree with the shipped behavior; ADR #385 Status = PUBLISHED,
+  Open = None. Publication facts: `artifact-v98` + `policy-000070`; device leg + in-app
+  update check ("0 minutes ago") recorded in `app-update-channel.md`.
+
+## Distribution folder (browser extension 1.0.2)
+
+- `~/Documents/MyExodus Extension/` audited and cleaned at this wrap: stale 1.0.1 files
+  (`chromium-1.0.1/`, both 1.0.1 zips, `.DS_Store`) moved to
+  `/tmp/mx-ext-stale-backup-2026-12-31/`; upload subfolder
+  `MyExodus Browser Extension v1.0.2/` created with `README.txt` (SHA-256
+  `5370f9591e93da90d7c6487920904f264349b397619a4bea6df7da11c520a051`) + both 1.0.2 zips +
+  `install-chromium-helper.mjs`, hashes matching the GitHub release assets byte-for-byte.
+- The live-loaded `myexodus-chromium-1.0.1/` folder (content 1.0.2, owner Chrome extension
+  ID `jnknjkgdibopfhomjcmijmmnegnmciop`) stays at its exact path: unpacked extension IDs
+  derive from the path, so a rename would drop the pairing.

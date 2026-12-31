@@ -39,11 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.myexodus.R
-import com.example.myexodus.browser.api.BrowserCategoryCount
 import com.example.myexodus.browser.api.BrowserSummary
-import com.example.myexodus.browser.api.BrowserSummarySite
 import com.example.myexodus.domainintel.CategoryCount
 import com.example.myexodus.domainintel.CategoryDigestReport
+import com.example.myexodus.domainintel.CategoryTaxonomy
 import com.example.myexodus.domainintel.PartnerInbox
 import com.example.myexodus.domainintel.PartnerProtectionStatus
 import com.example.myexodus.domainintel.PartnerSharingEvent
@@ -105,7 +104,7 @@ internal fun CategoryReportsView(
         failed = loaded == null
         loading = false
         // Loaded after the page resolves so a slow browser-summary call never delays the
-        // digests; the card is additive and appears only when the fetch succeeds.
+        // digests; the browser counters merge into the hero only when the fetch succeeds.
         browserSummary = runCatching { onLoadBrowserSummary(pairId) }.getOrNull()
     }
 
@@ -134,7 +133,9 @@ internal fun CategoryReportsView(
                 inbox.sharing.forEach { state -> SharingCard(state) }
                 inbox.protectionStatus.forEach { status -> ProtectionCard(status) }
                 if (inbox.sharingEvents.isNotEmpty()) SharingUpdatesCard(inbox.sharingEvents)
-                if (inbox.digests.isEmpty()) {
+                val browserCounters = browserSummary?.let(::browserCounters).orEmpty()
+                val newestDigest = inbox.digests.firstOrNull()
+                if (newestDigest == null && browserCounters.none { it.count > 0 }) {
                     PartnerSurface(spacing = 8.dp) {
                         Text(
                             stringResource(R.string.partner_reports_empty_title),
@@ -147,22 +148,23 @@ internal fun CategoryReportsView(
                         )
                     }
                 } else {
-                    DigestHero(inbox.digests.first())
+                    DigestHero(newestDigest, browserSummary, browserCounters)
                     if (inbox.digests.size > 1) EarlierDigests(inbox.digests.drop(1))
-                    val note = when {
-                        inbox.digests.all { it.countBasis == "websites" } ->
-                            R.string.partner_reports_source_note_websites
-                        inbox.digests.none { it.countBasis == "websites" } ->
-                            R.string.partner_reports_source_note
-                        else -> R.string.partner_reports_source_note_mixed
+                    if (newestDigest != null) {
+                        val note = when {
+                            inbox.digests.all { it.countBasis == "websites" } ->
+                                R.string.partner_reports_source_note_websites
+                            inbox.digests.none { it.countBasis == "websites" } ->
+                                R.string.partner_reports_source_note
+                            else -> R.string.partner_reports_source_note_mixed
+                        }
+                        Text(
+                            stringResource(note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        stringResource(note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
-                browserSummary?.let { BrowserSummaryCard(it) }
             }
         }
     }
@@ -401,11 +403,28 @@ internal fun ProtectionCard(status: PartnerProtectionStatus) {
 }
 
 /** The newest day leads with its total and one proportional bar per category; the number and
- *  the bar always travel together, so nothing is encoded by color or length alone. */
+ *  the bar always travel together, so nothing is encoded by color or length alone.
+ *
+ *  Owner directive 2026-12-31: the laptop browser's approximate reported block-page displays
+ *  sit beside the digest counters for the matching categories instead of a separate "Reported
+ *  block-page displays received on this date" section — never summed: every counter names its
+ *  source ("Phone:" / "Laptop browser:"). Personal-rule blocks stay out of the counters —
+ *  they arrive as instant partner notifications (ADR #383 §7). A browser-only day (no phone
+ *  digest) still gets the hero, built from the browser summary alone. */
 @Composable
-private fun DigestHero(digest: CategoryDigestReport) {
-    val total = digest.categories.sumOf { it.count }
-    val maxCount = digest.categories.maxOfOrNull { it.count } ?: 0L
+private fun DigestHero(
+    digest: CategoryDigestReport?,
+    browser: BrowserSummary?,
+    browserCounters: List<BrowserCounter>,
+) {
+    val day = digest?.utcDate ?: browser?.receivedDay ?: return
+    val digestCategories = digest?.categories.orEmpty()
+    val positiveBrowser = browserCounters.filter { it.count > 0 }
+    val browserById = positiveBrowser.associate { it.categoryId to it.count }
+    val browserOnly = positiveBrowser.filter { counter ->
+        digestCategories.none { it.categoryId == counter.categoryId }
+    }
+    val browserDay = browser?.receivedDay?.let { digestDay(it) }
     PartnerSurface(spacing = 16.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -413,27 +432,63 @@ private fun DigestHero(digest: CategoryDigestReport) {
             verticalAlignment = Alignment.Bottom,
         ) {
             Text(
-                digestDay(digest.utcDate),
+                digestDay(day),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
             Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    total.toString(),
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    blockedCountLabel(digest.countBasis, total),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (digest != null) {
+                    val total = digest.categories.sumOf { it.count }
+                    Text(
+                        total.toString(),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        phoneCountLabel(digest.countBasis, total),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val total = positiveBrowser.sumOf { it.count }
+                    Text(
+                        total.toString(),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        stringResource(R.string.partner_reports_browser_counter, browserDisplaysLabel(total)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            digest.categories.forEach { category -> CategoryBar(category, maxCount, digest.countBasis) }
+            if (digest != null) {
+                val maxCount = digest.categories.maxOfOrNull { it.count } ?: 0L
+                digest.categories.forEach { category ->
+                    CategoryBar(category, maxCount, digest.countBasis, browserById[category.categoryId] ?: 0)
+                }
+            }
+            browserOnly.forEach { counter -> BrowserCategoryRow(counter) }
+        }
+        if (browser != null && positiveBrowser.isNotEmpty() && browserDay != null) {
+            Text(
+                stringResource(R.string.partner_reports_browser_note, browserDay),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (browser.telemetryIncomplete) {
+                Text(
+                    stringResource(R.string.partner_reports_browser_incomplete),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }
@@ -449,7 +504,12 @@ private fun blockedCountLabel(countBasis: String, count: Long): String = pluralS
 )
 
 @Composable
-private fun CategoryBar(category: CategoryCount, maxCount: Long, countBasis: String) {
+private fun CategoryBar(
+    category: CategoryCount,
+    maxCount: Long,
+    countBasis: String,
+    browserCount: Long = 0,
+) {
     val fraction = if (maxCount > 0) {
         (category.count.toFloat() / maxCount).coerceIn(0.04f, 1f)
     } else {
@@ -467,7 +527,7 @@ private fun CategoryBar(category: CategoryCount, maxCount: Long, countBasis: Str
                 modifier = Modifier.weight(1f),
             )
             Text(
-                blockedCountLabel(countBasis, category.count),
+                phoneCountLabel(countBasis, category.count),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -486,159 +546,58 @@ private fun CategoryBar(category: CategoryCount, maxCount: Long, countBasis: Str
                     .background(MaterialTheme.colorScheme.primary),
             )
         }
+        if (browserCount > 0) BrowserCounterLine(browserCount)
     }
 }
 
-/** Browser plan §4.13/§8.12; Decision 12 amendment 2026-12-31 (owner directive): the
- *  approximate reported block-page displays for the server-received account-local day. The
- *  title is the exact metric label the plan requires ("reported block-page displays received
- *  on this date"). Personal-rule blocks list the blocked site hosts with count and
- *  last-received age; the personal-rule bar stays only when no site rows arrived (older
- *  extensions report counts only). The note explains that offline reports may have been
- *  displayed earlier and that these counts never change recovery state. */
+/** Owner directive 2026-12-31: digest counters carry a "Phone:" source prefix so they are
+ *  never read as merged with the laptop-browser line beneath them. */
 @Composable
-private fun BrowserSummaryCard(summary: BrowserSummary) {
-    val sites = summary.sites
-    val barCategories = if (sites.isEmpty()) {
-        summary.categories
-    } else {
-        summary.categories.filterNot { it.categoryId == "personal_rule" }
-    }
-    val maxCount = barCategories.maxOfOrNull { it.count } ?: 0L
-    PartnerSurface(spacing = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                stringResource(R.string.partner_reports_browser_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                digestDay(summary.receivedDay),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            barCategories.forEach { category -> BrowserCategoryBar(category, maxCount) }
-        }
-        if (sites.isNotEmpty()) BrowserSummarySites(sites)
-        Text(
-            stringResource(R.string.partner_reports_browser_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (summary.telemetryIncomplete) {
-            Text(
-                stringResource(R.string.partner_reports_browser_incomplete),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-    }
-}
+private fun phoneCountLabel(countBasis: String, count: Long): String =
+    stringResource(R.string.partner_reports_phone_counter, blockedCountLabel(countBasis, count))
 
-/** Personal-rule block sites, newest first (server order); disclosed four rows at a time like
- *  the other long lists on this page. */
-@Composable
-private fun BrowserSummarySites(sites: List<BrowserSummarySite>) {
-    var showAll by rememberSaveable { mutableStateOf(false) }
-    val visible = if (showAll) sites else sites.take(SITE_PREVIEW_COUNT)
-    val now = LocalPartnerNowMillis.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.partner_reports_browser_personal_rule),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        visible.forEach { site -> BrowserSummarySiteRow(site, now) }
-        if (sites.size > SITE_PREVIEW_COUNT) {
-            TextButton(onClick = { showAll = !showAll }) {
-                Text(
-                    if (showAll) stringResource(R.string.partner_reports_show_fewer)
-                    else pluralStringResource(R.plurals.partner_reports_show_all_sites, sites.size, sites.size),
-                )
-            }
+/** One laptop-browser counter mapped onto the phone taxonomy id. */
+private data class BrowserCounter(val categoryId: Int, val count: Long)
+
+/** Browser category ids that share a phone taxonomy category. `personal_rule` never maps:
+ *  personal-rule blocks arrive as instant notifications, not report counters. */
+private fun browserCounters(summary: BrowserSummary): List<BrowserCounter> =
+    summary.categories.mapNotNull { category ->
+        val id = when (category.categoryId) {
+            "social" -> CategoryTaxonomy.SOCIAL
+            "adult" -> CategoryTaxonomy.ADULT
+            "gambling" -> CategoryTaxonomy.BETTING
+            else -> null
         }
+        id?.let { BrowserCounter(it, category.count) }
     }
+
+@Composable
+private fun BrowserCounterLine(count: Long) {
+    Text(
+        stringResource(R.string.partner_reports_browser_counter, browserDisplaysLabel(count)),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
-private fun BrowserSummarySiteRow(site: BrowserSummarySite, nowMillis: Long) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                site.host,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                site.count.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            stringResource(
-                R.string.partner_reports_browser_site_last_received,
-                relativeTimeText(nowMillis, site.lastReceivedAtMs),
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+private fun browserDisplaysLabel(count: Long): String = pluralStringResource(
+    R.plurals.partner_reports_browser_displays,
+    count.toInt(),
+    count,
+)
 
-/** Same bar geometry as [CategoryBar]: name and number on the row, proportional bar under;
- *  a zero count draws no bar. */
+/** A category the laptop browser reported but the phone digest has none for today. */
 @Composable
-private fun BrowserCategoryBar(category: BrowserCategoryCount, maxCount: Long) {
-    val fraction = if (maxCount > 0 && category.count > 0) {
-        (category.count.toFloat() / maxCount).coerceIn(0.04f, 1f)
-    } else {
-        0f
-    }
+private fun BrowserCategoryRow(counter: BrowserCounter) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                browserCategoryLabel(category.categoryId),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                category.count.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(fraction)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-        }
+        Text(
+            stringResource(categoryNameRes(counter.categoryId)),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        BrowserCounterLine(counter.count)
     }
-}
-
-@Composable
-private fun browserCategoryLabel(categoryId: String): String = when (categoryId) {
-    "adult" -> stringResource(R.string.category_name_adult)
-    "gambling" -> stringResource(R.string.category_name_betting)
-    "social" -> stringResource(R.string.category_name_social)
-    else -> stringResource(R.string.partner_reports_browser_personal_rule)
 }
 
 /** Older days stay scannable as one compact card: date and total on the row, the per-category
@@ -707,4 +666,3 @@ private fun digestDay(utcDate: String): String = runCatching {
 
 private const val UPDATE_PREVIEW_COUNT = 4
 private const val DIGEST_PREVIEW_COUNT = 4
-private const val SITE_PREVIEW_COUNT = 4

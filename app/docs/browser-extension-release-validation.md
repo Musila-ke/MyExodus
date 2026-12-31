@@ -34,7 +34,12 @@ deterministic zips (same inputs → byte-identical):
   manifests 1.0.2, same permission shape; `build/e2e/ext` synced to 1.0.2 then removed; artifacts
   copied to `~/Documents/MyExodus Extension/`: both zips, the helper, unpacked `chromium-1.0.2/`,
   and the live-loaded unpacked folder contents replaced in place with 1.0.2 — Chrome picks it up
-  on Reload at `chrome://extensions`, same extension id, no re-pair). The 1.0.1 zips appear in §3
+  on Reload at `chrome://extensions`, same extension id, no re-pair). The distribution folder was
+  then cleaned for Google Drive (2026-12-31): upload subfolder
+  `MyExodus Browser Extension v1.0.2/` = both 1.0.2 zips + helper + `README.txt` (hash-verified
+  against the release assets); stale 1.0.1 files moved to `/tmp/mx-ext-stale-backup-2026-12-31/`;
+  the live-loaded `myexodus-chromium-1.0.1/` folder keeps its exact path (path-derived extension
+  ID; renaming would drop the pairing). The 1.0.1 zips appear in §3
   history only: `build/myexodus-chromium-1.0.1.zip` 636,107 B `5b2d7dfc…e4ab`,
   `build/myexodus-firefox-1.0.1.zip` 636,229 B `eb129f8f…7826`.
 
@@ -619,8 +624,10 @@ was re-run end to end from the phone toggles:
   an existing Chrome profile does not change (manifest `key` unchanged — the unpacked reload keeps
   its pairing; the owner replaced the folder contents and clicked Reload, no re-pair). The live
   `~/Documents/MyExodus Extension/` copy was replaced in place with the 1.0.2 zips and unpacked
-  folder. No in-extension self-update: updating is re-download + reload unpacked (Chromium) or the
-  store when listings exist.
+  folder; the Drive-ready upload subfolder is `MyExodus Browser Extension v1.0.2/` (both zips +
+  helper + README.txt, hash-verified against `browser-extension-v1.0.2`). No in-extension
+  self-update: updating is re-download + reload unpacked (Chromium) or the store when listings
+  exist.
 - **No extension remote diagnostics rail** through Step 14 (closed-token console warnings + local
   bounded telemetry only); `diagnostics-coverage.md` notes it.
 - **#187 browser partner alerts live legs (§6.2, 2026-12-29):** the three jobs (`PRIVATE_WINDOW_LOST`,
