@@ -835,7 +835,35 @@ object PartnerNotifications {
         kind: String,
         pairId: String? = null,
         partnerName: String? = null,
+        host: String? = null,
     ) {
+        // #220: a personal-rule site was blocked on the laptop browser. The host was
+        // validated by the parser; without it there is no honest sentence to show.
+        if (kind == PartnerPushParser.KIND_SITE_BLOCKED) {
+            val siteHost = host ?: return
+            val generic = context.getString(R.string.partner_browser_alert_site_blocked, siteHost)
+            post(
+                context,
+                CHANNEL_ACCOUNTABILITY_EVENTS,
+                context.getString(R.string.partner_channel_activity_name),
+                NotificationManager.IMPORTANCE_HIGH,
+                NOTIF_BROWSER_ALERT,
+                R.string.partner_browser_alert_title,
+                R.string.partner_browser_alert_site_blocked,
+                namedTitle = partnerName?.let {
+                    context.getString(R.string.partner_browser_alert_title_named, it)
+                },
+                // Always non-null so the unformatted textRes is never resolved.
+                namedText = partnerName?.let {
+                    context.getString(R.string.partner_browser_alert_site_blocked_named, it, siteHost)
+                } ?: generic,
+                publicText = generic,
+                tag = partnerTag("browser-alert", notificationId),
+                openPartnerView = VIEW_RULES,
+                openPairId = pairId,
+            )
+            return
+        }
         val (textRes, namedRes) = when (kind) {
             PartnerPushParser.KIND_BROWSER_UNINSTALL ->
                 R.string.partner_browser_alert_uninstall to R.string.partner_browser_alert_uninstall

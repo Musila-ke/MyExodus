@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.myexodus.R
 import com.example.myexodus.blocking.RulesRepository
+import com.example.myexodus.browser.policy.BrowserRuleDomains
 import com.example.myexodus.blocking.usage.PlatformUsageReader
 import com.example.myexodus.blocking.usage.UsageAccountingEngine
 import com.example.myexodus.data.db.entity.RestrictionRule
@@ -257,6 +258,17 @@ fun BatchEditorScreen(
                         { error = itemErrorTemplate.format(host, siteDuplicateMessage); return }
                 }
             }
+        } else {
+            // Stored hosts are canonical (lowercased/punycoded) so the browser extension's
+            // strict domain compiler never sees a value it rejects (2026-12-30).
+            for (host in websites) {
+                val normalized = BrowserRuleDomains.normalizedTarget(host)
+                if (normalized == null) {
+                    error = itemErrorTemplate.format(host, invalidWebsiteMessage)
+                    return
+                }
+                storedWebsites = storedWebsites - host + normalized
+            }
         }
 
         if (websites.isNotEmpty() && websiteEngineBlocker != null && !enginePromptHandled) {
@@ -442,9 +454,11 @@ fun BatchEditorScreen(
                 TextButton(
                     enabled = hostDraft.isNotBlank() && !saving,
                     onClick = {
-                        val host = hostDraft.trim()
+                        // Canonical host (lowercased/punycoded) from the moment it is added,
+                        // matching what the save path stores (2026-12-30).
+                        val host = BrowserRuleDomains.normalizedTarget(hostDraft.trim())
                         when {
-                            !isValidWebsiteTarget(host) -> error = invalidWebsiteMessage
+                            host == null -> error = invalidWebsiteMessage
                             targetKey(host, "WEBSITE") in existingWebsiteKeys ||
                                 websites.any { targetKey(it, "WEBSITE") == targetKey(host, "WEBSITE") } ->
                                 error = duplicateTemplate.format(host)

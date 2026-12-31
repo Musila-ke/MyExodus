@@ -304,11 +304,16 @@ class BrowserApiClient(
             if (categories.map { it.categoryId }.toSet().size != categories.size) {
                 throw CryptoFormatException("browser summary.categories: duplicate category")
             }
+            val sites = requireArrayField(fields.getValue("sites"), "browser summary.sites")
+                .map(::parseBrowserSummarySite)
+            if (sites.map { it.host }.toSet().size != sites.size) {
+                throw CryptoFormatException("browser summary.sites: duplicate host")
+            }
             val telemetryIncomplete = requireBooleanField(
                 fields.getValue("telemetryIncomplete"),
                 "browser summary.telemetryIncomplete",
             )
-            BrowserSummary(timeZone, receivedDay, metric, approximate, categories, telemetryIncomplete)
+            BrowserSummary(timeZone, receivedDay, metric, approximate, categories, sites, telemetryIncomplete)
         }
     }
 
@@ -321,6 +326,28 @@ class BrowserApiClient(
         )
         val count = requireNonNegativeInt(fields.getValue("count"), "browser summary category.count")
         return BrowserCategoryCount(categoryId, count)
+    }
+
+    private fun parseBrowserSummarySite(value: JsonValue): BrowserSummarySite {
+        val fields = requireExactObject(value, BROWSER_SUMMARY_SITE_KEYS, "browser summary site")
+        val host = requireStringField(fields.getValue("host"), "browser summary site.host")
+        if (!isSummaryHost(host)) throw CryptoFormatException("browser summary site.host: invalid")
+        val count = requireNonNegativeInt(fields.getValue("count"), "browser summary site.count")
+        val lastReceivedAtMs = requireNonNegativeInt(
+            fields.getValue("lastReceivedAtMs"),
+            "browser summary site.lastReceivedAtMs",
+        )
+        return BrowserSummarySite(host, count, lastReceivedAtMs)
+    }
+
+    /** The summary site-host contract (extension compiler `ruleCompiler.ts` validateDomain):
+     *  the server only echoes hosts that passed it. */
+    private fun isSummaryHost(host: String): Boolean {
+        if (host.isEmpty() || host.length > 253) return false
+        val labels = host.split('.')
+        if (labels.size < 2) return false
+        if (labels.any { !HOST_LABEL_RE.matches(it) }) return false
+        return labels.any { !NUMERIC_LABEL_RE.matches(it) }
     }
 
     private data class RawResponse(val status: Int, val body: String, val retryAfter: String?)
@@ -607,9 +634,13 @@ class BrowserApiClient(
             "deviceId", "policyEpoch", "policyRevision", "envelopeStored", "requestId",
         )
         private val BROWSER_SUMMARY_KEYS = listOf(
-            "timeZone", "receivedDay", "metric", "approximate", "categories", "telemetryIncomplete",
+            "timeZone", "receivedDay", "metric", "approximate", "categories", "sites",
+            "telemetryIncomplete",
         )
         private val BROWSER_SUMMARY_CATEGORY_KEYS = listOf("categoryId", "count")
+        private val BROWSER_SUMMARY_SITE_KEYS = listOf("host", "count", "lastReceivedAtMs")
+        private val HOST_LABEL_RE = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+        private val NUMERIC_LABEL_RE = Regex("^[0-9]+$")
         private val ERROR_KEYS = listOf("code", "message", "retryable", "correlationId")
         private val TIME_PROOF_KEYS = listOf(
             "protocol", "deviceId", "requestId", "serverTimeMs", "controlKeyId", "signature",

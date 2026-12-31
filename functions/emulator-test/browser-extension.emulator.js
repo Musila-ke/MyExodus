@@ -28,7 +28,7 @@ const { ipRateSuffix } = require('../browser-extension/auth');
 const { runUninstallNotify, runUninstallNotifySweep } = require('../browser-extension/uninstall');
 const {
   runPermissionNotify, runPermissionNotifySweep,
-  KIND_HOST_ACCESS_LOST, KIND_PRIVATE_WINDOW_LOST,
+  KIND_HOST_ACCESS_LOST, KIND_PRIVATE_WINDOW_LOST, KIND_SITE_BLOCKED,
   WAKE_TYPE_BROWSER_ALERT, WAKE_TYPE_UNINSTALL,
 } = require('../browser-extension/browser-alerts');
 
@@ -2192,6 +2192,144 @@ test('events: hourly cap → 429 with Retry-After, daily cap → 422 + telemetry
   );
 });
 
+test('events: personal-rule sites rows update browserBlockSites and surface in the partner summary', async () => {
+  const device = await pairedDevice();
+  const { deviceId, browserSigning } = device;
+  const eventsPath = `/api/v1/browser/devices/${deviceId}/events`;
+  const day = '2026-12-27';
+
+  const firstBatch = nodeCrypto.randomUUID();
+  const first = await deviceRequest({
+    deviceId, signingKey: browserSigning, method: 'POST', path: eventsPath,
+    body: {
+      batchId: firstBatch, policyRevision: '1',
+      counts: [{ categoryId: 'personal_rule', countDelta: 2 }],
+      sites: [{ host: 'instagram.com', countDelta: 2 }],
+    },
+  });
+  assert.strictEqual(first.res.status, 200, first.res.body.toString());
+  assert.deepStrictEqual(jsonOf(first.res), {
+    batchId: firstBatch,
+    accepted: true,
+    duplicate: false,
+    receivedDay: day,
+    acceptedCounts: [{ categoryId: 'personal_rule', countDelta: 2 }],
+  });
+  const batchSnap = await db.doc(`${COL.telemetryBatches}/${deviceId}__${firstBatch}`).get();
+  assert.deepStrictEqual(batchSnap.get('sites'), [{ host: 'instagram.com', countDelta: 2 }]);
+  const sitesPath = `${COL.blockSites}/${UID_OWNER}__${day}`;
+  let sitesSnap = await db.doc(sitesPath).get();
+  assert.strictEqual(sitesSnap.get('accountUid'), UID_OWNER);
+  assert.strictEqual(sitesSnap.get('day'), day);
+  assert.deepStrictEqual(sitesSnap.get('sites'), {
+    'instagram.com': { count: 2, lastReceivedAtServerMs: NOW },
+  });
+  assert.strictEqual(sitesSnap.get('updatedAtServerMs'), NOW);
+
+  clockMs = NOW + 60_000;
+  const second = await deviceRequest({
+    deviceId, signingKey: browserSigning, method: 'POST', path: eventsPath,
+    body: {
+      batchId: nodeCrypto.randomUUID(), policyRevision: '1',
+      counts: [{ categoryId: 'personal_rule', countDelta: 3 }],
+      sites: [
+        { host: 'instagram.com', countDelta: 1 },
+        { host: 'tiktok.com', countDelta: 2 },
+      ],
+    },
+  });
+  assert.strictEqual(second.res.status, 200, second.res.body.toString());
+  clockMs = NOW + 120_000;
+  const third = await deviceRequest({
+    deviceId, signingKey: browserSigning, method: 'POST', path: eventsPath,
+    body: {
+      batchId: nodeCrypto.randomUUID(), policyRevision: '1',
+      counts: [{ categoryId: 'personal_rule', countDelta: 1 }],
+      sites: [{ host: 'z.example.com', countDelta: 1 }],
+    },
+  });
+  assert.strictEqual(third.res.status, 200, third.res.body.toString());
+  sitesSnap = await db.doc(sitesPath).get();
+  assert.deepStrictEqual(sitesSnap.get('sites'), {
+    'instagram.com': { count: 3, lastReceivedAtServerMs: NOW + 60_000 },
+    'tiktok.com': { count: 2, lastReceivedAtServerMs: NOW + 60_000 },
+    'z.example.com': { count: 1, lastReceivedAtServerMs: NOW + 120_000 },
+  });
+
+  await db.doc('pairings/pair-1').set({ status: 'active', members: [UID_PARTNER, UID_OWNER] });
+  const summary = await send('GET', '/api/v1/partner/browser-summary', {
+    headers: androidHeaders('partner-token', nodeCrypto.randomUUID()),
+  });
+  assert.strictEqual(summary.status, 200, summary.body.toString());
+  const summaryBody = jsonOf(summary);
+  assert.deepStrictEqual(summaryBody.sites, [
+    { host: 'z.example.com', count: 1, lastReceivedAtMs: NOW + 120_000 },
+    { host: 'instagram.com', count: 3, lastReceivedAtMs: NOW + 60_000 },
+    { host: 'tiktok.com', count: 2, lastReceivedAtMs: NOW + 60_000 },
+  ]);
+  assert.deepStrictEqual(summaryBody.categories, [
+    { categoryId: 'adult', count: 0 },
+    { categoryId: 'gambling', count: 0 },
+    { categoryId: 'social', count: 0 },
+    { categoryId: 'personal_rule', count: 6 },
+  ]);
+});
+
+test('events: sites rows reject invalid shapes and honor the 50-host daily cap', async () => {
+  const device = await pairedDevice();
+  const { deviceId, browserSigning } = device;
+  const eventsPath = `/api/v1/browser/devices/${deviceId}/events`;
+  const withSites = (sites) => ({
+    batchId: nodeCrypto.randomUUID(),
+    policyRevision: '1',
+    counts: [{ categoryId: 'personal_rule', countDelta: 1 }],
+    sites,
+  });
+  const invalidBodies = [
+    [{
+      batchId: nodeCrypto.randomUUID(), policyRevision: '1',
+      counts: [{ categoryId: 'adult', countDelta: 1 }],
+      sites: [{ host: 'instagram.com', countDelta: 1 }],
+    }, 'VALIDATION_FAILED'],
+    [withSites([]), 'VALIDATION_FAILED'],
+    [withSites([{ host: 'Instagram.com', countDelta: 1 }]), 'VALIDATION_FAILED'],
+    [withSites([{ host: 'localhost', countDelta: 1 }]), 'VALIDATION_FAILED'],
+    [withSites([{ host: 'instagram.com', countDelta: 1 }, { host: 'instagram.com', countDelta: 1 }]), 'VALIDATION_FAILED'],
+    [withSites([{ host: 'instagram.com', countDelta: 0 }]), 'VALIDATION_FAILED'],
+    [withSites([{ host: 'instagram.com', countDelta: 1, extra: 1 }]), 'VALIDATION_FAILED'],
+    [withSites(Array.from({ length: 51 }, (_, i) => ({ host: `h${i}.example.com`, countDelta: 1 }))), 'VALIDATION_FAILED'],
+    [withSites([{ host: 'instagram.com', countDelta: 501 }]), 'TELEMETRY_BATCH_TOO_LARGE'],
+  ];
+  for (const [body, code] of invalidBodies) {
+    const { res, requestId } = await deviceRequest({
+      deviceId, signingKey: browserSigning, method: 'POST', path: eventsPath, body,
+    });
+    assertError(res, code === 'TELEMETRY_BATCH_TOO_LARGE' ? 422 : 400, code, requestId);
+  }
+  const sitesPath = `${COL.blockSites}/${UID_OWNER}__2026-12-27`;
+  assert.strictEqual((await db.doc(sitesPath).get()).exists, false);
+
+  const seeded = {};
+  for (let i = 0; i < 50; i += 1) {
+    seeded[`seed${i}.example.com`] = { count: 1, lastReceivedAtServerMs: NOW - 1000 };
+  }
+  await db.doc(sitesPath).set({
+    accountUid: UID_OWNER, day: '2026-12-27', sites: seeded, updatedAtServerMs: NOW - 1000,
+  });
+  const capped = await deviceRequest({
+    deviceId, signingKey: browserSigning, method: 'POST', path: eventsPath,
+    body: withSites([
+      { host: 'seed0.example.com', countDelta: 2 },
+      { host: 'new.example.com', countDelta: 1 },
+    ]),
+  });
+  assert.strictEqual(capped.res.status, 200, capped.res.body.toString());
+  const sites = (await db.doc(sitesPath).get()).get('sites');
+  assert.strictEqual(Object.keys(sites).length, 50);
+  assert.deepStrictEqual(sites['seed0.example.com'], { count: 3, lastReceivedAtServerMs: NOW });
+  assert.strictEqual(sites['new.example.com'], undefined);
+});
+
 // --- partner summary -----------------------------------------------------------------------
 
 test('partner summary: approximate account-local day counts for one active pairing; pair selection rules', async () => {
@@ -2229,6 +2367,7 @@ test('partner summary: approximate account-local day counts for one active pairi
       { categoryId: 'social', count: 0 },
       { categoryId: 'personal_rule', count: 1 },
     ],
+    sites: [],
     telemetryIncomplete: false,
   });
   const byPair = await send('GET', '/api/v1/partner/browser-summary', {
@@ -2764,6 +2903,92 @@ test('permission alert notify: closed browser-alert wake to browser-rule partner
     v: '1', type: WAKE_TYPE_BROWSER_ALERT, id: sweepId, kind: KIND_PRIVATE_WINDOW_LOST, pairId: 'pair-1',
   });
   assert.strictEqual((await db.doc(`${COL.permissionNotifications}/${sweepId}`).get()).get('status'), 'SENT');
+});
+
+test('site-blocked alerts: personal-rule sites rows queue one SITE_BLOCKED job per host with a 10-minute cooldown, and the wake carries the host', async () => {
+  const device = await pairedDevice();
+  const { deviceId, browserSigning } = device;
+  const eventsPath = `/api/v1/browser/devices/${deviceId}/events`;
+  const sendSites = (sites) => deviceRequest({
+    deviceId, signingKey: browserSigning, method: 'POST', path: eventsPath,
+    body: {
+      batchId: nodeCrypto.randomUUID(), policyRevision: '1',
+      counts: [{ categoryId: 'personal_rule', countDelta: 1 }],
+      sites,
+    },
+  });
+  const jobs = async () => (await db.collection(COL.permissionNotifications).get()).docs
+    .map((doc) => ({ id: doc.id, ...doc.data() }));
+
+  const first = await sendSites([{ host: 'instagram.com', countDelta: 1 }, { host: 'tiktok.com', countDelta: 1 }]);
+  assert.strictEqual(first.res.status, 200, first.res.body.toString());
+  let rows = await jobs();
+  assert.strictEqual(rows.length, 2);
+  assert.deepStrictEqual(rows.map((row) => row.host).sort(), ['instagram.com', 'tiktok.com']);
+  for (const row of rows) {
+    assert.strictEqual(row.deviceId, deviceId);
+    assert.strictEqual(row.accountUid, UID_OWNER);
+    assert.strictEqual(row.kind, KIND_SITE_BLOCKED);
+    assert.strictEqual(row.status, 'PENDING');
+    assert.strictEqual(row.attempts, 0);
+    assert.strictEqual(row.createdAtServerMs, NOW);
+    assert.strictEqual(row.updatedAtMs, NOW);
+  }
+  assert.deepStrictEqual(
+    (await db.doc(`${COL.blockAlertCooldowns}/${UID_OWNER}`).get()).get('hosts'),
+    { 'instagram.com': NOW, 'tiktok.com': NOW },
+  );
+  assert.ok(logLines.some((line) => line.event === 'permission_alert_queued' && line.kind === KIND_SITE_BLOCKED));
+
+  // Same hosts inside the 10-minute window queue nothing; a new host still queues.
+  clockMs = NOW + 9 * 60 * 1000;
+  const muted = await sendSites([{ host: 'instagram.com', countDelta: 2 }, { host: 'x.example.com', countDelta: 1 }]);
+  assert.strictEqual(muted.res.status, 200, muted.res.body.toString());
+  rows = await jobs();
+  assert.strictEqual(rows.length, 3);
+  assert.deepStrictEqual(rows.map((row) => row.host).sort(), ['instagram.com', 'tiktok.com', 'x.example.com']);
+  assert.deepStrictEqual(
+    (await db.doc(`${COL.blockAlertCooldowns}/${UID_OWNER}`).get()).get('hosts'),
+    { 'instagram.com': NOW, 'tiktok.com': NOW, 'x.example.com': NOW + 9 * 60 * 1000 },
+  );
+
+  // After the cooldown expires instagram.com queues again and expired entries are pruned.
+  clockMs = NOW + 10 * 60 * 1000;
+  const again = await sendSites([{ host: 'instagram.com', countDelta: 1 }]);
+  assert.strictEqual(again.res.status, 200, again.res.body.toString());
+  rows = await jobs();
+  assert.strictEqual(rows.length, 4);
+  assert.strictEqual(rows.filter((row) => row.host === 'instagram.com').length, 2);
+  assert.deepStrictEqual(
+    (await db.doc(`${COL.blockAlertCooldowns}/${UID_OWNER}`).get()).get('hosts'),
+    { 'x.example.com': NOW + 9 * 60 * 1000, 'instagram.com': NOW + 10 * 60 * 1000 },
+  );
+
+  // The queued job delivers a closed wake carrying the host to the visible partner only.
+  await db.doc('pairings/pair-1').set({ status: 'active', members: [UID_OWNER, UID_PARTNER] });
+  await db.doc('pairings/pair-2').set({ status: 'active', members: [UID_OWNER, UID_OTHER] });
+  await db.doc(`users/${UID_PARTNER}/push_installations/inst-1`).set({
+    provider: 'fcm', token: 'partner-fcm-token-1', stale: false, pushEligible: true,
+  });
+  await db.doc(`users/${UID_OTHER}/push_installations/inst-2`).set({
+    provider: 'fcm', token: 'other-fcm-token-2', stale: false, pushEligible: true,
+  });
+  await db.doc(`categorySharingConsent/${UID_OWNER}`).set({
+    protectionSharing: true, protectionPairIds: ['pair-1'],
+  });
+  const job = (await jobs()).find((row) => row.host === 'x.example.com');
+  const calls = [];
+  const outcome = await runPermissionNotify({
+    db, notificationId: job.id,
+    send: async (installation, wakeData) => { calls.push({ installation, wakeData }); },
+    now: () => clockMs,
+  });
+  assert.deepStrictEqual(outcome, { status: 'SENT', sent: 1 });
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].installation.id, 'inst-1');
+  assert.deepStrictEqual(calls[0].wakeData, {
+    v: '1', type: WAKE_TYPE_BROWSER_ALERT, id: job.id, kind: KIND_SITE_BLOCKED, host: 'x.example.com', pairId: 'pair-1',
+  });
 });
 
 // --- rate limits ---------------------------------------------------------------------------

@@ -221,6 +221,12 @@ class PartnerPresentationTest {
             PartnerAlert.BrowserAlert(BrowserAlertKind.PRIVATE_WINDOW_LOST, now),
             browserAlert(row.copy(kind = BrowserAlertKind.PRIVATE_WINDOW_LOST.wire)),
         )
+        assertEquals(
+            PartnerAlert.BrowserAlert(BrowserAlertKind.SITE_BLOCKED, now, "instagram.com"),
+            browserAlert(
+                row.copy(kind = BrowserAlertKind.SITE_BLOCKED.wire, host = "instagram.com"),
+            ),
+        )
         assertNull(browserAlert(row.copy(kind = "something_else")))
     }
 

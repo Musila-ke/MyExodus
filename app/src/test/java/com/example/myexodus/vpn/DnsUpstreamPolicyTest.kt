@@ -137,4 +137,14 @@ class DnsUpstreamPolicyTest {
         assertFalse(DnsUpstreamPolicy.transportV6For(clientIsV6 = false, v6Available = true))
         assertFalse(DnsUpstreamPolicy.transportV6For(clientIsV6 = false, v6Available = false))
     }
+
+    @Test
+    fun retryDelayMs_hedgesOnlyTheFirstRetry() {
+        // Owner-approved 2026-12-31: the first re-send goes out at 300 ms (attempts counts
+        // the first send, so attempts=1 is the wait before retry #1), later ones at 1 s.
+        assertEquals(300L, DnsUpstreamPolicy.retryDelayMs(1))
+        assertEquals(300L, DnsUpstreamPolicy.retryDelayMs(0))
+        assertEquals(DnsUpstreamPolicy.RETRY_INTERVAL_MS, DnsUpstreamPolicy.retryDelayMs(2))
+        assertEquals(DnsUpstreamPolicy.RETRY_INTERVAL_MS, DnsUpstreamPolicy.retryDelayMs(5))
+    }
 }

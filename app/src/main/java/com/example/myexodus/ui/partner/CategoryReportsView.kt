@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.example.myexodus.R
 import com.example.myexodus.browser.api.BrowserCategoryCount
 import com.example.myexodus.browser.api.BrowserSummary
+import com.example.myexodus.browser.api.BrowserSummarySite
 import com.example.myexodus.domainintel.CategoryCount
 import com.example.myexodus.domainintel.CategoryDigestReport
 import com.example.myexodus.domainintel.PartnerInbox
@@ -488,14 +489,22 @@ private fun CategoryBar(category: CategoryCount, maxCount: Long, countBasis: Str
     }
 }
 
-/** Browser plan §4.13/§8.12: the approximate category-only reported block-page displays for
- *  the server-received account-local day. The title is the exact metric label the plan
- *  requires ("reported block-page displays received on this date"), and the note explains
- *  that offline reports may have been displayed earlier and that these counts never change
- *  recovery state. */
+/** Browser plan §4.13/§8.12; Decision 12 amendment 2026-12-31 (owner directive): the
+ *  approximate reported block-page displays for the server-received account-local day. The
+ *  title is the exact metric label the plan requires ("reported block-page displays received
+ *  on this date"). Personal-rule blocks list the blocked site hosts with count and
+ *  last-received age; the personal-rule bar stays only when no site rows arrived (older
+ *  extensions report counts only). The note explains that offline reports may have been
+ *  displayed earlier and that these counts never change recovery state. */
 @Composable
 private fun BrowserSummaryCard(summary: BrowserSummary) {
-    val maxCount = summary.categories.maxOfOrNull { it.count } ?: 0L
+    val sites = summary.sites
+    val barCategories = if (sites.isEmpty()) {
+        summary.categories
+    } else {
+        summary.categories.filterNot { it.categoryId == "personal_rule" }
+    }
+    val maxCount = barCategories.maxOfOrNull { it.count } ?: 0L
     PartnerSurface(spacing = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -509,8 +518,9 @@ private fun BrowserSummaryCard(summary: BrowserSummary) {
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            summary.categories.forEach { category -> BrowserCategoryBar(category, maxCount) }
+            barCategories.forEach { category -> BrowserCategoryBar(category, maxCount) }
         }
+        if (sites.isNotEmpty()) BrowserSummarySites(sites)
         Text(
             stringResource(R.string.partner_reports_browser_note),
             style = MaterialTheme.typography.bodySmall,
@@ -523,6 +533,60 @@ private fun BrowserSummaryCard(summary: BrowserSummary) {
                 color = MaterialTheme.colorScheme.error,
             )
         }
+    }
+}
+
+/** Personal-rule block sites, newest first (server order); disclosed four rows at a time like
+ *  the other long lists on this page. */
+@Composable
+private fun BrowserSummarySites(sites: List<BrowserSummarySite>) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val visible = if (showAll) sites else sites.take(SITE_PREVIEW_COUNT)
+    val now = LocalPartnerNowMillis.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(R.string.partner_reports_browser_personal_rule),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        visible.forEach { site -> BrowserSummarySiteRow(site, now) }
+        if (sites.size > SITE_PREVIEW_COUNT) {
+            TextButton(onClick = { showAll = !showAll }) {
+                Text(
+                    if (showAll) stringResource(R.string.partner_reports_show_fewer)
+                    else pluralStringResource(R.plurals.partner_reports_show_all_sites, sites.size, sites.size),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserSummarySiteRow(site: BrowserSummarySite, nowMillis: Long) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                site.host,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                site.count.toString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            stringResource(
+                R.string.partner_reports_browser_site_last_received,
+                relativeTimeText(nowMillis, site.lastReceivedAtMs),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -643,3 +707,4 @@ private fun digestDay(utcDate: String): String = runCatching {
 
 private const val UPDATE_PREVIEW_COUNT = 4
 private const val DIGEST_PREVIEW_COUNT = 4
+private const val SITE_PREVIEW_COUNT = 4

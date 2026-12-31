@@ -1,15 +1,17 @@
 'use strict';
-// Partner approximate browser summary (plan §4.13, §8.7): server-received account-local
-// day counts for one active pairing — never domains, URLs, titles, referrers, individual
-// event timestamps or client-asserted relapse status.
+// Partner approximate browser summary (plan §4.13, §8.7; Decision 12 amendment 2026-12-31):
+// server-received account-local day counts for one active pairing, plus — personal-rule
+// blocks only — blocked site hosts with counts and last-received time. Never URLs, paths,
+// titles, referrers, individual event timestamps or client-asserted relapse status.
 
 const { authenticateAndroid } = require('./auth');
 const { ApiError } = require('./errors');
-const { COL, dayKeyAt, accountTimeZone, telemetryAccountDayDocId } = require('./store');
+const { COL, dayKeyAt, accountTimeZone, telemetryAccountDayDocId, blockSitesDocId } = require('./store');
 const { isSafeString } = require('./validators');
 
 const CATEGORY_ORDER = ['adult', 'gambling', 'social', 'personal_rule'];
 const MAX_PAIRINGS_PER_USER = 50;
+const MAX_SUMMARY_SITES = 20;
 
 function activeSubjectOf(data, uid) {
   if (!data || data.status !== 'active' || !Array.isArray(data.members) || !data.members.includes(uid)) {
@@ -50,12 +52,24 @@ async function partnerSummary(ctx) {
   const timeZone = accountTimeZone(accountSnap.exists ? accountSnap.data() : null);
   const receivedDay = dayKeyAt(ctx.nowMs, timeZone);
   const daySnap = await ctx.db.doc(`${COL.telemetryAccountDaily}/${telemetryAccountDayDocId(subjectUid, receivedDay)}`).get();
+  const sitesSnap = await ctx.db.doc(`${COL.blockSites}/${blockSitesDocId(subjectUid, receivedDay)}`).get();
   const rawCounts = daySnap.exists ? daySnap.get('counts') : null;
   const counts = rawCounts && typeof rawCounts === 'object' ? rawCounts : {};
   const categories = CATEGORY_ORDER.map((categoryId) => ({
     categoryId,
     count: Number(counts[categoryId]) || 0,
   }));
+  const rawSites = sitesSnap.exists ? sitesSnap.get('sites') : null;
+  const sites = [];
+  if (rawSites && typeof rawSites === 'object') {
+    for (const [host, entry] of Object.entries(rawSites)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const count = Number(entry.count) || 0;
+      if (count <= 0) continue;
+      sites.push({ host, count, lastReceivedAtMs: Number(entry.lastReceivedAtServerMs) || 0 });
+    }
+  }
+  sites.sort((a, b) => b.lastReceivedAtMs - a.lastReceivedAtMs || (a.host < b.host ? -1 : a.host > b.host ? 1 : 0));
   return {
     status: 200,
     json: {
@@ -64,6 +78,7 @@ async function partnerSummary(ctx) {
       metric: 'reported_block_page_displays',
       approximate: true,
       categories,
+      sites: sites.slice(0, MAX_SUMMARY_SITES),
       telemetryIncomplete: daySnap.exists && daySnap.get('telemetryIncomplete') === true,
     },
   };

@@ -127,15 +127,21 @@ data class DevicePolicyPublishResult(
 
 data class BrowserCategoryCount(val categoryId: String, val count: Long)
 
-/** Plan §4.13/§8.12: approximate category-only reported block-page displays for the
- *  server-received account-local day ([receivedDay] in [timeZone]). Never domains, URLs or
- *  relapse state. */
+/** One blocked personal-rule site in the summary (Decision 12 amendment 2026-12-31): the
+ *  lowercase domain, its block-page display count and the last server-received time. */
+data class BrowserSummarySite(val host: String, val count: Long, val lastReceivedAtMs: Long)
+
+/** Plan §4.13/§8.12: approximate reported block-page displays for the server-received
+ *  account-local day ([receivedDay] in [timeZone]); [sites] lists personal-rule blocks by
+ *  host (Decision 12 amendment 2026-12-31). Never other domains, URLs, paths or relapse
+ *  state. */
 data class BrowserSummary(
     val timeZone: String,
     val receivedDay: String,
     val metric: String,
     val approximate: Boolean,
     val categories: List<BrowserCategoryCount>,
+    val sites: List<BrowserSummarySite>,
     val telemetryIncomplete: Boolean,
 )
 

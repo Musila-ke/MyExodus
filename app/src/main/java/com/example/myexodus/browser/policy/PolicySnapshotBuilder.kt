@@ -50,7 +50,14 @@ object BrowserPolicyProjection {
         youtubeRestricted = youtubeRestricted,
         rules = rules
             .filter { it.targetType == "WEBSITE" && it.isEnabled && !it.isExpiredAt(nowMs) }
-            .map { PolicyRuleInput(ruleId = it.ruleId, domain = it.blockedPackage, expiresAtMs = it.blockExpiresAt) },
+            .mapNotNull { rule ->
+                // One domain the extension's compiler rejects discards the whole policy, and
+                // DNR requestDomains cannot express a scheme, port or path pin — the same
+                // line the DNS blocklist draws (browser-extension DNR compiler, 2026-12-30).
+                val domain = BrowserRuleDomains.domainOfTarget(rule.blockedPackage)
+                    ?: return@mapNotNull null
+                PolicyRuleInput(ruleId = rule.ruleId, domain = domain, expiresAtMs = rule.blockExpiresAt)
+            },
     )
 }
 

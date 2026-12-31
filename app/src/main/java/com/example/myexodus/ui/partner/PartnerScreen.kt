@@ -2822,10 +2822,14 @@ private fun permissionEffectRes(capability: MonitoringCapability, cause: Accessi
         MonitoringCapability.WEBSITE_FILTER -> R.string.partner_permission_lost_vpn
     }
 
-private fun browserAlertEffectRes(kind: BrowserAlertKind): Int = when (kind) {
-    BrowserAlertKind.UNINSTALL -> R.string.partner_alert_browser_removal
-    BrowserAlertKind.HOST_ACCESS_LOST -> R.string.partner_alert_browser_access_off
-    BrowserAlertKind.PRIVATE_WINDOW_LOST -> R.string.partner_alert_browser_private_window_off
+@Composable
+private fun browserAlertEffect(alert: PartnerAlert.BrowserAlert): String = when (alert.kind) {
+    BrowserAlertKind.UNINSTALL -> stringResource(R.string.partner_alert_browser_removal)
+    BrowserAlertKind.HOST_ACCESS_LOST -> stringResource(R.string.partner_alert_browser_access_off)
+    BrowserAlertKind.PRIVATE_WINDOW_LOST -> stringResource(R.string.partner_alert_browser_private_window_off)
+    BrowserAlertKind.SITE_BLOCKED -> alert.host
+        ?.let { stringResource(R.string.partner_alert_browser_site_blocked, it) }
+        ?: stringResource(R.string.partner_alert_browser_site_blocked_generic)
 }
 
 /**
@@ -2898,7 +2902,7 @@ private fun AlertRow(alert: PartnerAlert, onClick: (() -> Unit)? = null) {
                 R.string.partner_alert_sharing_stopped
             },
         )
-        is PartnerAlert.BrowserAlert -> stringResource(browserAlertEffectRes(alert.kind))
+        is PartnerAlert.BrowserAlert -> browserAlertEffect(alert)
     }
     Row(
         Modifier

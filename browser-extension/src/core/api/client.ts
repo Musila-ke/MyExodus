@@ -601,10 +601,15 @@ export async function sendAckRequest(input: AckRequestInput): Promise<AckRespons
   }
 }
 
-// Exact events ingest body field set (backend EVENTS_KEYS). Device identity comes from
-// the authenticated ticket, never this body.
+// Exact events ingest body field set (backend EVENTS_KEYS; optional sites = EVENTS_SITE_KEYS).
+// Device identity comes from the authenticated ticket, never this body.
 export type EventsCountRow = {
   categoryId: TelemetryCategory;
+  countDelta: number;
+};
+
+export type EventsSiteRow = {
+  host: string;
   countDelta: number;
 };
 
@@ -612,6 +617,7 @@ export type EventsRequestBody = {
   batchId: string;
   policyRevision: string;
   counts: EventsCountRow[];
+  sites?: EventsSiteRow[];
 };
 
 export interface EventsRequestInput {

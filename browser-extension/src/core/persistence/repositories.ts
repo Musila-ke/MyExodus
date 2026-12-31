@@ -13,6 +13,7 @@ export const META_KEYS = Object.freeze({
   telemetryHourly: 'telemetryHourly',
   telemetryDegraded: 'telemetryDegraded',
   telemetryDiagnostics: 'telemetryDiagnostics',
+  pairedBrowserLabel: 'pairedBrowserLabel',
 });
 
 export interface MetaRecord<T> {

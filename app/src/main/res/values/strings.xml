@@ -1059,6 +1059,10 @@
     <string name="partner_browser_alert_host_access_lost_named">%1$s’s browser on the laptop last reported that its access to websites was turned off. Tap to review.</string>
     <string name="partner_browser_alert_private_window_lost">The browser on the laptop last reported that blocking in private windows is off. Tap to review.</string>
     <string name="partner_browser_alert_private_window_lost_named">%1$s’s browser on the laptop last reported that blocking in private windows is off. Tap to review.</string>
+    <!-- Owner directive 2026-12-31 (#220): a personal-rule site was blocked on the laptop
+         browser; %1$s is the validated host, rendered verbatim. -->
+    <string name="partner_browser_alert_site_blocked">The browser on the laptop blocked %1$s. Tap to review.</string>
+    <string name="partner_browser_alert_site_blocked_named">%1$s’s browser on the laptop blocked %2$s. Tap to review.</string>
     <string name="partner_reports_sharing_title">What is shared with you</string>
     <string name="partner_reports_sharing_categories_none">No category reports are shared with you right now.</string>
     <string name="partner_reports_protection_sharing_row">Website blocking status</string>
@@ -1100,14 +1104,22 @@
         <item quantity="one">%1$d website</item>
         <item quantity="other">%1$d websites</item>
     </plurals>
-    <!-- Browser plan §4.13/§8.12: approximate category-only reported block-page displays for
+    <!-- Browser plan §4.13/§8.12: approximate reported block-page displays for
          the server-received account-local day. The title is the exact metric label the plan
          requires; the note says counts are approximate and received on this date (offline
-         reports may have been shown earlier) and never change recovery state. -->
+         reports may have been shown earlier) and never change recovery state. Decision 12
+         amendment 2026-12-31 (owner directive): personal-rule blocks also name the blocked
+         site host with count and last-received age; no other sites, URLs or page content
+         are reported. -->
     <string name="partner_reports_browser_title">Reported block-page displays received on this date</string>
-    <string name="partner_reports_browser_note">Approximate count of block pages a paired browser reported, received by the server on this date. Reports uploaded later are counted on the day they arrive, so a display may have happened earlier; this is not a list of sites visited and never changes recovery progress.</string>
+    <string name="partner_reports_browser_note">Approximate count of block pages a paired browser reported, received by the server on this date. Reports uploaded later are counted on the day they arrive, so a display may have happened earlier. Personal blocks name only sites added as personal rules; no other sites, URLs, or page content are reported, and these numbers never change recovery progress.</string>
+    <string name="partner_reports_browser_site_last_received">Last received %1$s</string>
     <string name="partner_reports_browser_incomplete">Some browser reports were incomplete, so these counts may be missing displays.</string>
     <string name="partner_reports_browser_personal_rule">Personal blocks</string>
+    <plurals name="partner_reports_show_all_sites">
+        <item quantity="one">Show all %1$d site</item>
+        <item quantity="other">Show all %1$d sites</item>
+    </plurals>
     <!-- FR-17 partner-visible protection status (plan §4.12; copy revised by owner directive
          2026-12-21, ADR #343 — silence still reads as unknown, never as deliberate disabling).
          Owner report 2026-12-27 (#158): the heartbeat's subject is the website-blocking tunnel
@@ -1160,7 +1172,7 @@
     <string name="partner_tile_rules_none">None shared with you yet</string>
     <string name="partner_rules_empty_title">No rule updates yet</string>
     <string name="partner_rules_empty_body">When a rule or batch you watch changes, or a blocked app is opened, it shows up here.</string>
-    <string name="partner_rules_intro">Newest first. Each row names what changed, including blocked-app attempts and browser alerts.</string>
+    <string name="partner_rules_intro">Newest first. Each row names what changed, including blocked-app attempts and browser alerts. Blocked-app attempts follow the other phone\'s Blocked apps sharing setting, not a rule.</string>
     <string name="partner_day_today">Today</string>
     <string name="partner_day_yesterday">Yesterday</string>
     <plurals name="partner_rules_count">
@@ -1381,6 +1393,8 @@
     <string name="partner_alert_browser_removal">Removal signal</string>
     <string name="partner_alert_browser_access_off">Website access turned off</string>
     <string name="partner_alert_browser_private_window_off">Private-window blocking turned off</string>
+    <string name="partner_alert_browser_site_blocked">Blocked %1$s</string>
+    <string name="partner_alert_browser_site_blocked_generic">Blocked a website</string>
     <!-- Owner ruling 2026-11-15 (#246): the hub's hard paused state. -->
     <string name="partner_paused_card_title">Accountability is paused</string>
     <string name="partner_paused_card_body">They signed out %1$s. Nothing new is shared until they sign back in.</string>
@@ -2395,7 +2409,7 @@
     <string name="browser_device_details_show">Show details</string>
     <string name="browser_device_details_hide">Hide details</string>
     <string name="browser_device_summary_revoked">Revoked. It removes its rules the next time it connects.</string>
-    <string name="browser_device_summary_uninstalled">This browser reported that MyExodus was removed. Revoke it to remove it from your account.</string>
+    <string name="browser_device_summary_uninstalled">This browser reported that MyExodus was removed. Delete it to remove it from your account.</string>
     <string name="browser_device_summary_not_connected">Open this browser to finish setup.</string>
     <string name="browser_device_summary_active">Protection is active.</string>
     <string name="browser_device_summary_active_stale">Protection was active the last time this browser connected. It hasn\'t connected recently.</string>
@@ -2418,6 +2432,11 @@
     <string name="browser_revoke_confirm_title">Revoke %1$s?</string>
     <string name="browser_revoke_confirm_body">The browser removes its rules the next time it connects. To use it again you will need to pair it again.</string>
     <string name="browser_revoke_confirm_action">Revoke</string>
+    <string name="browser_device_delete">Delete</string>
+    <string name="browser_delete_confirm_title">Delete %1$s?</string>
+    <string name="browser_delete_confirm_body_removed">The browser is revoked and removed from your list. To use it again you will need to pair it again.</string>
+    <string name="browser_delete_confirm_body_revoked">It is removed from your list. It removes its rules the next time it connects.</string>
+    <string name="browser_delete_confirm_action">Delete</string>
 
     <string name="browser_presence_active_recently_seen">seen recently</string>
     <string name="browser_presence_not_recently_connected">not recently connected</string>
@@ -2434,6 +2453,7 @@
     <string name="browser_value_unknown">unknown</string>
 
     <string name="browser_message_device_revoked">Browser revoked. It removes its rules the next time it connects.</string>
+    <string name="browser_message_device_deleted">Browser removed from your list.</string>
     <string name="browser_message_unpair_approved">Unpair approved. The browser is revoked and cleans up on its next connection.</string>
     <string name="browser_message_unpair_denied">Unpair request denied. The browser keeps its current policy and rules.</string>
     <string name="browser_message_action_failed">That action didn\'t complete. %1$s</string>

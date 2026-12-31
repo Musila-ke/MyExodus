@@ -414,8 +414,14 @@ async function firefoxRun({ zipPath, checks, firefoxBin, geckodriver }) {
     assertChecks(checks, 'firefox onboarding tab opened on install', Boolean(onbHandle));
     if (onbHandle) {
       await ff.switchTo(onbHandle);
-      await sleep(400);
-      const onbText = await ff.execute('return document.body.innerText');
+      // Permission reads are async: the coverage row starts as "—". Poll instead of a fixed
+      // sleep (400 ms flaked under load; 1.0.1 passed, 1.0.2 run sampled mid-read).
+      let onbText = '';
+      for (let i = 0; i < 40; i++) {
+        await sleep(300);
+        onbText = await ff.execute('return document.body.innerText');
+        if (onbText.includes('Not covered')) break;
+      }
       result.onboardingText = onbText;
       expectText(checks, 'firefox onboarding', onbText, ['Set up this browser', 'Site access', 'Private windows', 'Current coverage', 'Not covered', 'Coverage limits']);
       const extBase = onbUrl.slice(0, onbUrl.indexOf('onboarding.html'));

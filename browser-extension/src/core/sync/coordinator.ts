@@ -313,7 +313,7 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
           try {
             await input.scheduleRetry(delayMs);
           } catch {
-            // The periodic 15-minute alarm remains the retry floor.
+            // The periodic 1-minute alarm remains the retry floor.
           }
         }
         return baseOutcome('retryable_failure', code);
@@ -643,10 +643,21 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
     const driftAtStart = syncState.driftDetected;
     const policyFreshnessEligible =
       !policyRejected && !manifestInvalid && !recoveryRequired && (!manifestPresent || manifestVerified);
+    // Compile output is deterministic from (policy, dataset, family) except timed-rule expiries,
+    // which depend on verified server time (FR-13/FR-17). A routine sync with none of these
+    // recompiles the whole dataset for nothing (~15-25 s CPU that starved block-page telemetry).
+    const policyHasTimedRules =
+      effectivePolicy !== null &&
+      effectivePolicy.personalRestrictions.some((restriction) => restriction.expiresAtUtc !== null);
     let reconcileOutcome: SyncOutcome['reconcile'] = 'none';
     let reconcileCode: string | null = null;
 
-    if (!recoveryRequired && effectivePolicy !== null && (!activatedThisSync || driftAtStart)) {
+    if (
+      !recoveryRequired &&
+      effectivePolicy !== null &&
+      (!activatedThisSync || driftAtStart) &&
+      (driftAtStart || policyRecordToCommit !== null || policyHasTimedRules)
+    ) {
       const recompiled = await recompileActiveDataset({
         db,
         policy: effectivePolicy,
@@ -721,6 +732,20 @@ export function createSyncCoordinator(input: SyncCoordinatorDeps): SyncCoordinat
           reconcileCode = activationFailureCode(result);
         }
       }
+    } else if (
+      !recoveryRequired &&
+      effectivePolicy !== null &&
+      !activatedThisSync &&
+      !driftAtStart &&
+      policyRecordToCommit === null &&
+      !policyHasTimedRules &&
+      policyFreshnessEligible
+    ) {
+      // Routine sync with nothing to compile: skip the recompile but keep the old success-path
+      // freshness patch so presence reads stay identical to a reconciled 'unchanged' sync.
+      const routineUpdate: Partial<StoredStatus> = { policyFreshness: 'current' };
+      if (!manifestPresent) routineUpdate.datasetFreshness = 'current';
+      await patchStatus(db, routineUpdate);
     }
 
     // No activation ran this sync but a newly verified policy record still needs to land so the

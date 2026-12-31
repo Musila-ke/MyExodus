@@ -556,6 +556,60 @@ class PartnerPushParserTest {
     }
 
     @Test
+    fun browserAlertWake_siteBlockedCarriesAValidatedHost() {
+        // #220 (owner directive 2026-12-31): SITE_BLOCKED names the personal-rule host the
+        // laptop browser blocked; the host must satisfy the domain contract.
+        assertEquals(
+            PartnerPushWake.BrowserAlert(
+                MESSAGE_ID, PartnerPushParser.KIND_SITE_BLOCKED, PAIR_ID, "instagram.com",
+            ),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_BROWSER_ALERT", "id" to MESSAGE_ID,
+                    "kind" to PartnerPushParser.KIND_SITE_BLOCKED,
+                    "host" to "instagram.com", "pairId" to PAIR_ID,
+                ),
+            ),
+        )
+        assertEquals(
+            PartnerPushWake.BrowserAlert(
+                MESSAGE_ID, PartnerPushParser.KIND_SITE_BLOCKED, null, "sub.a-b.example.com",
+            ),
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_BROWSER_ALERT", "id" to MESSAGE_ID,
+                    "kind" to PartnerPushParser.KIND_SITE_BLOCKED,
+                    "host" to "sub.a-b.example.com",
+                ),
+            ),
+        )
+        for (host in listOf(
+            "Instagram.com", "localhost", "1.2.3.4", "a..example", "-bad.example",
+            "bad-.example", "bad_label.example", "a.example.", "",
+        )) {
+            assertEquals(
+                "host=$host",
+                PartnerPushWake.Ignored,
+                PartnerPushParser.parse(
+                    mapOf(
+                        "v" to "1", "type" to "PARTNER_BROWSER_ALERT", "id" to MESSAGE_ID,
+                        "kind" to PartnerPushParser.KIND_SITE_BLOCKED, "host" to host,
+                    ),
+                ),
+            )
+        }
+        assertEquals(
+            PartnerPushWake.Ignored,
+            PartnerPushParser.parse(
+                mapOf(
+                    "v" to "1", "type" to "PARTNER_BROWSER_ALERT", "id" to MESSAGE_ID,
+                    "kind" to PartnerPushParser.KIND_SITE_BLOCKED,
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun unknownOrAbsentType_isIgnored() {
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(emptyMap()))
         assertEquals(PartnerPushWake.Ignored, PartnerPushParser.parse(mapOf("v" to "1")))

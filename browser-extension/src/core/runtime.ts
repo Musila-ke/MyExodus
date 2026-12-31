@@ -25,7 +25,7 @@ import { readTelemetryOutboxState } from './telemetry/outbox.ts';
 export const SYNC_ALARM_NAME = 'mx-sync';
 export const READBACK_ALARM_NAME = 'mx-readback';
 export const RETRY_ALARM_NAME = 'mx-retry';
-export const SYNC_ALARM_PERIOD_MINUTES = 15;
+export const SYNC_ALARM_PERIOD_MINUTES = 1;
 export const READBACK_ALARM_PERIOD_MINUTES = 6 * 60;
 // Shorter retries use one single-hop timer; alarms keep the 1-minute minimum across browsers.
 export const RETRY_ALARM_MIN_DELAY_MS = 60_000;
@@ -112,8 +112,10 @@ export async function handleRuntimeMessage(
   ) {
     const pairing = options.pairing ?? null;
     if (pairing === null) return null;
-    if (message.type === MESSAGE_PAIRING_STATE) return pairing.snapshot();
-    if (message.type === MESSAGE_PAIRING_START) return await pairing.start(message.browserLabel);
+    if (message.type === MESSAGE_PAIRING_STATE) return await pairing.state();
+    if (message.type === MESSAGE_PAIRING_START) {
+      return await pairing.start(message.browserLabel, { rePair: message.rePair === true });
+    }
     if (message.type === MESSAGE_PAIRING_POLL) return await pairing.poll();
     if (message.type === MESSAGE_PAIRING_CONFIRM) return await pairing.confirm();
     return await pairing.cancel();
@@ -336,7 +338,13 @@ export function registerRuntime(api: BrowserApiLike = getBrowserApi(), options: 
           browserVersion: options.browserVersion ?? parseBrowserVersion(),
           ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
           ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
-          onPaired: async () => (coordinator === null ? null : (await coordinator.sync()).status),
+          // First sync (download + import + compile) takes 15-25 s; confirm must not block on it.
+          // The pairing UI shows "The policy will sync now." while syncStatus is null.
+          onPaired: () => {
+            if (coordinator === null) return null;
+            void coordinator.sync().then(() => refresh(), logFailure);
+            return null;
+          },
         });
 
   const ensureAlarms = (): void => {

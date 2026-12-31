@@ -81,8 +81,8 @@ class VpnUpstreamRecoveryInstrumentedTest {
 
         // 2. A second exhausted query in the same outage must not add a row.
         triggerResolve(uniqueName("exhaust-2"))
-        // Longer than the longest retry chain (~6 s: 5 candidates + 1 retry at 1 s), so the
-        // second query genuinely exhausts inside this window (ADR #350).
+        // Longer than the longest retry chain (~4.3 s: 300 ms first-retry hedge + 1 s per
+        // later attempt), so the second query genuinely exhausts inside this window (ADR #350).
         SystemClock.sleep(8_000)
         assertEquals("a second exhaust in the same outage adds no row", rowsBefore + 1, v4ExhaustRows())
 

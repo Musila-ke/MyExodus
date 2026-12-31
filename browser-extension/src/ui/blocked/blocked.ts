@@ -4,6 +4,7 @@ import {
   BLOCK_PAGE_CONTEXT_MESSAGE,
   BLOCK_PAGE_VIEW_MESSAGE,
   isTelemetryCategory,
+  isTelemetryHost,
   type TelemetryCategory,
 } from '../../core/telemetry/blockPageMessage.ts';
 
@@ -102,19 +103,22 @@ function goBack(): void {
   }, BACK_FALLBACK_MS);
 }
 
-// Approximate category-only display report (plan §4.13, §8.12): the page never supplies a
-// policy revision and never reads the original URL. Best effort; failures never touch the UI.
-function reportDisplay(category: TelemetryCategory): void {
+// Approximate display report (plan §4.13, §8.12): the page never supplies a policy
+// revision and never reads the original URL. A personal-rule block carries its host from
+// the redirect URL (owner directive 2026-12-31). Best effort; failures never touch the UI.
+function reportDisplay(category: TelemetryCategory, host: string | null): void {
   void (async () => {
     try {
       const api = getBrowserApi();
-      const context: unknown = await api.runtime.sendMessage({ type: BLOCK_PAGE_CONTEXT_MESSAGE, category });
+      const contextMessage = host === null
+        ? { type: BLOCK_PAGE_CONTEXT_MESSAGE, category }
+        : { type: BLOCK_PAGE_CONTEXT_MESSAGE, category, host };
+      const context: unknown = await api.runtime.sendMessage(contextMessage);
       if (context === null || typeof context !== 'object' || (context as { ok?: unknown }).ok !== true) return;
-      await api.runtime.sendMessage({
-        type: BLOCK_PAGE_VIEW_MESSAGE,
-        category,
-        clientEventId: crypto.randomUUID(),
-      });
+      const viewMessage = host === null
+        ? { type: BLOCK_PAGE_VIEW_MESSAGE, category, clientEventId: crypto.randomUUID() }
+        : { type: BLOCK_PAGE_VIEW_MESSAGE, category, clientEventId: crypto.randomUUID(), host };
+      await api.runtime.sendMessage(viewMessage);
     } catch {
       // Approximate telemetry is best effort.
     }
@@ -135,14 +139,18 @@ function init(): void {
     }
   }
 
-  const category = new URLSearchParams(location.search).get('category');
+  const params = new URLSearchParams(location.search);
+  const category = params.get('category');
+  const hostParam = params.get('host');
+  // The host is display-independent telemetry only: the copy below never shows it.
+  const host = category === 'personal_rule' && isTelemetryHost(hostParam) ? hostParam : null;
   const copy = copyForCategory(category);
   setText('blocked-title', copy.title);
   setText('blocked-message', copy.message);
   document.title = `${copy.title} · MyExodus`;
   root.removeAttribute('data-hidden');
   document.getElementById('go-back')?.addEventListener('click', goBack);
-  if (category !== null && isTelemetryCategory(category)) reportDisplay(category);
+  if (category !== null && isTelemetryCategory(category)) reportDisplay(category, host);
 }
 
 init();

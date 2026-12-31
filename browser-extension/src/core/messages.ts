@@ -13,7 +13,7 @@ export type RuntimeMessage =
   | { type: typeof MESSAGE_GET_STATUS }
   | { type: typeof MESSAGE_SYNC_NOW }
   | { type: typeof MESSAGE_PAIRING_STATE }
-  | { type: typeof MESSAGE_PAIRING_START; browserLabel: string }
+  | { type: typeof MESSAGE_PAIRING_START; browserLabel: string; rePair?: boolean }
   | { type: typeof MESSAGE_PAIRING_POLL }
   | { type: typeof MESSAGE_PAIRING_CONFIRM }
   | { type: typeof MESSAGE_PAIRING_CANCEL }
@@ -28,8 +28,11 @@ export interface SyncNowResult {
 
 export function isRuntimeMessage(value: unknown): value is RuntimeMessage {
   if (value === null || typeof value !== 'object') return false;
-  const record = value as { type?: unknown; browserLabel?: unknown };
-  if (record.type === MESSAGE_PAIRING_START) return typeof record.browserLabel === 'string';
+  const record = value as { type?: unknown; browserLabel?: unknown; rePair?: unknown };
+  if (record.type === MESSAGE_PAIRING_START) {
+    return typeof record.browserLabel === 'string' &&
+      (record.rePair === undefined || typeof record.rePair === 'boolean');
+  }
   return record.type === MESSAGE_GET_STATUS ||
     record.type === MESSAGE_SYNC_NOW ||
     record.type === MESSAGE_PAIRING_STATE ||

@@ -412,9 +412,18 @@ class PartnerDashboardSourceTest {
             kind = BrowserAlertKind.PRIVATE_WINDOW_LOST.wire,
             occurredAtMs = now - 60_000L, expiresAtMs = now + 86_400_000L,
         )
-        val paired = source(browserRows = listOf(newer, older)).source.load(now)
+        // #220: a site-blocked row carries its host through to the alert row.
+        val siteBlocked = PartnerBrowserAlert(
+            pairId = "pair-1", eventId = "evt-3", kind = BrowserAlertKind.SITE_BLOCKED.wire,
+            host = "instagram.com",
+            occurredAtMs = now - 30_000L, expiresAtMs = now + 86_400_000L,
+        )
+        val paired = source(browserRows = listOf(siteBlocked, newer, older)).source.load(now)
             as PartnerDashboardUi.Paired
         val expected = listOf(
+            PartnerAlert.BrowserAlert(
+                BrowserAlertKind.SITE_BLOCKED, now - 30_000L, "instagram.com",
+            ),
             PartnerAlert.BrowserAlert(BrowserAlertKind.PRIVATE_WINDOW_LOST, now - 60_000L),
             PartnerAlert.BrowserAlert(BrowserAlertKind.UNINSTALL, now - 120_000L),
         )

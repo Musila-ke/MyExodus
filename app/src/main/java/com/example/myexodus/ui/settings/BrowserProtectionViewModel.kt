@@ -148,6 +148,10 @@ class BrowserProtectionViewModel @Inject constructor(
             devicesRepository.decideUnpair(deviceId, unpairRequestId, approve)
         }
 
+    fun dismiss(device: BrowserDeviceItem) = runDeviceAction(device.deviceId, "device_deleted") {
+        devicesRepository.dismiss(device)
+    }
+
     fun dismissMessage() {
         _state.update { it.copy(message = null) }
     }

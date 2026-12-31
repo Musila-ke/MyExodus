@@ -20,6 +20,11 @@ const COL = Object.freeze({
   telemetryHourly: 'browserTelemetryHourly',
   telemetryDeviceDaily: 'browserTelemetryDeviceDaily',
   telemetryAccountDaily: 'browserTelemetryAccountDaily',
+  // Owner directive 2026-12-31 (Decision 12 amendment): per-account-local-day personal-rule
+  // site block counts (host -> {count, lastReceivedAtServerMs}) the partner summary reads.
+  blockSites: 'browserBlockSites',
+  // Per-account site-block alert cooldown: hosts -> last queued ms (10-minute quiet window).
+  blockAlertCooldowns: 'browserBlockAlertCooldowns',
   uninstallCapabilities: 'browserUninstallCapabilities',
   uninstallNotifications: 'browserUninstallNotifications',
   permissionNotifications: 'browserPermissionNotifications',
@@ -44,6 +49,8 @@ const TELEMETRY_BATCH_RETENTION_MS = 35 * DAY_MS;
 const TELEMETRY_HOURLY_CAP = 20;
 const TELEMETRY_BATCH_CAP = 500;
 const TELEMETRY_DAILY_CAP = 2000;
+const BLOCK_SITES_MAX_HOSTS_PER_DAY = 50;
+const BLOCK_ALERT_COOLDOWN_MS = 10 * 60 * 1000;
 const DEVICE_LIST_PAGE_SIZE = 50;
 const DEFAULT_TIME_ZONE = 'Africa/Nairobi';
 
@@ -153,6 +160,10 @@ function telemetryDeviceDayDocId(deviceId, day) {
 }
 
 function telemetryAccountDayDocId(accountUid, day) {
+  return `${accountUid}__${day}`;
+}
+
+function blockSitesDocId(accountUid, day) {
   return `${accountUid}__${day}`;
 }
 
@@ -267,6 +278,8 @@ module.exports = {
   TELEMETRY_HOURLY_CAP,
   TELEMETRY_BATCH_CAP,
   TELEMETRY_DAILY_CAP,
+  BLOCK_SITES_MAX_HOSTS_PER_DAY,
+  BLOCK_ALERT_COOLDOWN_MS,
   DEVICE_LIST_PAGE_SIZE,
   DEFAULT_TIME_ZONE,
   idempotencyDocId,
@@ -282,6 +295,7 @@ module.exports = {
   telemetryHourDocId,
   telemetryDeviceDayDocId,
   telemetryAccountDayDocId,
+  blockSitesDocId,
   effectiveLastSeenMs,
   presenceOf,
   policyFreshnessOf,

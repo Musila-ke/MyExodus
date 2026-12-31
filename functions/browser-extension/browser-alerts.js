@@ -24,6 +24,7 @@ const WAKE_TYPE_UNINSTALL = 'PARTNER_UNINSTALL_SIGNAL';
 const WAKE_TYPE_BROWSER_ALERT = 'PARTNER_BROWSER_ALERT';
 const KIND_HOST_ACCESS_LOST = 'HOST_ACCESS_LOST';
 const KIND_PRIVATE_WINDOW_LOST = 'PRIVATE_WINDOW_LOST';
+const KIND_SITE_BLOCKED = 'SITE_BLOCKED';
 
 const CANCEL_RELATION_REVOKED = 'RELATION_REVOKED';
 const CANCEL_NO_BROWSER_PARTNER = 'NO_BROWSER_PARTNER';
@@ -139,10 +140,14 @@ async function runPermissionNotify({ db, notificationId, send = defaultSend(), n
     return { status: 'CANCELLED' };
   }
 
+  // Only site-blocked alerts name the personal-rule host (owner directive 2026-12-31);
+  // permission-loss kinds never carry one.
+  const wakeBase = { v: '1', type: WAKE_TYPE_BROWSER_ALERT, id: notificationId, kind: job.kind };
+  if (job.kind === KIND_SITE_BLOCKED) wakeBase.host = job.host;
   const sent = await dispatchToPartners({
     db,
     pairs,
-    wakeBase: { v: '1', type: WAKE_TYPE_BROWSER_ALERT, id: notificationId, kind: job.kind },
+    wakeBase,
     send,
     log,
     warnEvent: 'permission_alert_wake_failed',
@@ -204,6 +209,7 @@ module.exports = {
   WAKE_TYPE_BROWSER_ALERT,
   KIND_HOST_ACCESS_LOST,
   KIND_PRIVATE_WINDOW_LOST,
+  KIND_SITE_BLOCKED,
   CANCEL_RELATION_REVOKED,
   CANCEL_NO_BROWSER_PARTNER,
   defaultSend,

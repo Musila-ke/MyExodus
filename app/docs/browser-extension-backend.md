@@ -31,11 +31,11 @@ HTTP rewrite `/api/v1/**` → `mxBrowserApi`, see `firebase.json`). Verified 202
 | `store.js` | Collections, constants, idempotency doc-id/record/replay, account-timezone day/hour buckets, device list item, cursor codec, revocation builder |
 | `routes-public.js` | Pairing create/poll/complete, dataset manifest/pack, uninstall landing callback |
 | `routes-device.js` | Device challenge, sync (queues browser permission-loss alert jobs, #187), ack, unpair-request, revocation-receipt, revocation-ack |
-| `routes-telemetry.js` | Approximate category telemetry ingestion |
+| `routes-telemetry.js` | Approximate block-page telemetry ingestion (+ #217 per-host `sites` rows for `personal_rule`, #220 SITE_BLOCKED alert jobs) |
 | `routes-android-pairing.js` | Policy-key registration/rotation, pairing approval |
 | `routes-android-devices.js` | Device list, policy publish, revoke, unpair decision |
-| `routes-partner.js` | Partner category summary |
-| `browser-alerts.js` | #187 browser partner alerts: recipient selection (`eligiblePartnersOf` via `protectionVisibleForPair`), `permissionLossKinds` transition matrix, shared `dispatchToPartners`, permission-alert job notify/sweep, trigger/sweep wiring |
+| `routes-partner.js` | Partner category summary (+ #217 `sites` hosts with counts) |
+| `browser-alerts.js` | #187 browser partner alerts: recipient selection (`eligiblePartnersOf` via `protectionVisibleForPair`), `permissionLossKinds` transition matrix, shared `dispatchToPartners`, permission-alert job notify/sweep (kinds `HOST_ACCESS_LOST`/`PRIVATE_WINDOW_LOST`/`SITE_BLOCKED`), trigger/sweep wiring |
 | `uninstall.js` | Uninstall capability issue/consume, notify job (routed through `browser-alerts`), sweep, triggers |
 | `observe.js` | `hashForLog` (sha256 hex slice 0..12) and `logEvent` (structured closed-token logs; `deps.log` injectable) |
 | `validators.js` / `json.js` | Exact-key set checks, JCS canonicalization, strict JSON parser |
@@ -170,9 +170,11 @@ IP buckets key on `sha256Hex(ip).slice(0, 24)` (raw IP never stored). All return
 | `browserTelemetryHourly` | `<deviceId>__<day>__<hour>` | `{deviceId, day, hour, counts, updatedAtServerMs}` (cap 20 per category per device-hour) |
 | `browserTelemetryDeviceDaily` | `<deviceId>__<day>` | `{deviceId, accountUid, day, counts, updatedAtServerMs}` (cap 2,000 per category per device-day) |
 | `browserTelemetryAccountDaily` | `<accountUid>__<day>` | `{accountUid, day, counts, updatedAtServerMs}` + `telemetryIncomplete: true` when a daily cap was hit — the partner summary reads this doc |
+| `browserBlockSites` | `<accountUid>__<day>` | #217 (Decision 12 amendment 2026-12-31): `{accountUid, day, sites: {host: {count, lastReceivedAtServerMs}}, updatedAtServerMs}` — personal-rule block hosts per account-local received day, ≤50 distinct hosts/day; the partner summary reads this doc |
+| `browserBlockAlertCooldowns` | `<accountUid>` | #220 `{accountUid, hosts: {host: lastQueuedMs}, updatedAtServerMs}` — 10-minute per-host quiet window for SITE_BLOCKED alert jobs; expired entries pruned on each write (full doc replace, never `merge: true` — merge deep-merges the nested map and resurrects pruned hosts) |
 | `browserUninstallCapabilities` | `<sha256(capability)>` | `{deviceId, accountUid, createdAtServerMs, expiresAtServerMs, consumedAtServerMs}` (90-day lifetime, rotated by sync below 14 days; raw capability never stored) |
 | `browserUninstallNotifications` | `<deviceId>` (one job per device) | `{deviceId, accountUid, notificationId, status: PENDING\|SENT\|FAILED\|CANCELLED, attempts, createdAtServerMs, updatedAtMs, lastSentAtMs?, cancelReason?}`; recipients = active pairs protection-visible to this account (#187) |
-| `browserPermissionNotifications` | `<uuid>` (one job per loss kind per transition, #187) | `{deviceId, accountUid, kind: HOST_ACCESS_LOST\|PRIVATE_WINDOW_LOST, status: PENDING\|SENT\|FAILED\|CANCELLED, attempts, createdAtServerMs, updatedAtMs, lastSentAtMs?, cancelReason?}` |
+| `browserPermissionNotifications` | `<uuid>` (one job per loss kind per transition, #187; one per host per cooldown window for #220) | `{deviceId, accountUid, kind: HOST_ACCESS_LOST\|PRIVATE_WINDOW_LOST\|SITE_BLOCKED, host? (SITE_BLOCKED only), status: PENDING\|SENT\|FAILED\|CANCELLED, attempts, createdAtServerMs, updatedAtMs, lastSentAtMs?, cancelReason?}` |
 | `browserDatasetCurrent` | `current` | `{manifest, datasetVersion, manifestText, etag}` |
 | `browserDatasetPacks` | `<version>` | `{chunks, compressedBytes, sha256}` |
 | `browserDatasetPackChunks` | `<version>__<index>` | `{dataBase64}` |
@@ -234,6 +236,14 @@ the API only reads them for the manifest and pack routes.
   local hour; daily cap 2,000 per device/category → 422 `TELEMETRY_DAILY_CAP` and
   `telemetryIncomplete: true` merged on the account-day doc. Duplicate `batchId` with the
   same body digest returns the stored 200 with `duplicate: true`.
+  #217: the body may also carry `sites` (`[{host, countDelta}]`, 1–50 unique rows,
+  `countDelta` 1..500, host validated by `isSiteHost` — the same lowercase-label contract as
+  the extension compiler) only when `counts` includes `personal_rule`. Sites accumulate on
+  the account-day `browserBlockSites` doc (new hosts skipped once 50 distinct hosts exist for
+  the day). Inside the same transaction #220 queues one `SITE_BLOCKED` job per host not in
+  `browserBlockAlertCooldowns` and refreshes that doc (10-minute per-host quiet window);
+  a `permission_alert_queued` log line per queued job carries `device` (hashed) and `kind`
+  only — the host is never logged server-side.
 - **Revocation.** Revoke records a signed receipt and clears the presence entry; repeat
   revoke returns `alreadyRevoked: true`. Unpair decision: `deny` clears the pending request;
   `approve` revokes with receipt reason `approved_unpair`. Revocation-scope receipt fetch
@@ -245,6 +255,9 @@ the API only reads them for the manifest and pack routes.
   `FORBIDDEN`, > 1 → 400 `VALIDATION_FAILED`). Returns account-timezone `receivedDay`, the
   fixed four-category list `adult, gambling, social, personal_rule` (count 0 when absent),
   `metric: 'reported_block_page_displays'`, `approximate: true`, `telemetryIncomplete`.
+  #217: also `sites` — up to 20 `{host, count, lastReceivedAtMs}` entries from the day's
+  `browserBlockSites` doc, newest-received first (`lastReceivedAtMs` desc, then host asc);
+  hosts with count ≤ 0 are omitted.
 - **Dataset.** Manifest: 304 on `if-none-match === etag`, 200 `application/json` otherwise;
   missing doc → 404; malformed doc → 503. Pack: `etag = "<sha256>"`, 304 on match, else the
   concatenated chunk bytes verified for length + sha256 (mismatch/missing chunk → 503).
@@ -265,6 +278,15 @@ the API only reads them for the manifest and pack routes.
   same `eligiblePartnersOf` filter, trigger and 5-minute sweep; wake `{v:'1', type:
   'PARTNER_BROWSER_ALERT', id, kind, pairId}` (`kind` closed set `HOST_ACCESS_LOST` |
   `PRIVATE_WINDOW_LOST`); same cancel reasons and attempt limit as uninstall.
+  #220 adds kind `SITE_BLOCKED`, queued from the telemetry ingest transaction (see Telemetry):
+  the wake is `{v:'1', type:'PARTNER_BROWSER_ALERT', id, kind:'SITE_BLOCKED', host, pairId}` —
+  `host` is carried only for this kind and permission-loss wakes never include it. Job doc
+  adds `host` for this kind only.
+  **Decision 12 amendment (owner directive 2026-12-31):** the personal-rule host is the one
+  and only user content the browser rail shares with the partner — it appears in the partner
+  summary `sites` list and in the SITE_BLOCKED wake/notification, with its block count and
+  last-received time. Category-list blocks never carry a host; URLs, paths, page titles and
+  referrers are still never collected or sent.
 
 ## 9. Idempotency
 
@@ -310,7 +332,7 @@ carries its capability in the URL), capabilities, tickets, tokens, nonces or req
 | `uninstall_wake_failed` | warn | `reason` (closed token) |
 | `uninstall_sweep` | info | `examined`, `sent` |
 | `uninstall_sweep_entry_failed` | warn | `reason` (class name) |
-| `permission_alert_queued` | info | `device`, `kind` (#187: one per loss job written on /sync) |
+| `permission_alert_queued` | info | `device`, `kind` (#187: one per loss job written on /sync; #220: one per SITE_BLOCKED job queued in telemetry ingest — host never logged) |
 | `permission_alert_notify` | info | `device`, `kind`, `status`, `sent` |
 | `permission_alert_wake_failed` | warn | `reason` (closed token) |
 | `permission_alert_sweep` | info | `examined`, `sent` |

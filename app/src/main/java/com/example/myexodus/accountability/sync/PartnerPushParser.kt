@@ -1,5 +1,7 @@
 package com.example.myexodus.accountability.sync
 
+import com.example.myexodus.browser.policy.BrowserRuleDomains
+
 /**
  * Plan Step 9 (§8.12): the complete client-side contract for a push payload. A wake is a
  * generic synchronization trigger — never content — so the only decisions are "run the sync
@@ -63,11 +65,14 @@ internal sealed interface PartnerPushWake {
     /** #187 (ADR #378): the browser on the laptop reported a removal signal
      *  (PARTNER_UNINSTALL_SIGNAL) or lost an important permission (PARTNER_BROWSER_ALERT,
      *  closed [kind] vocabulary from /sync transitions). Opaque [notificationId]; [pairId]
-     *  routes the tap to that pair's Rules & blocks page (owner directive 2026-12-30). */
+     *  routes the tap to that pair's Rules & blocks page (owner directive 2026-12-30).
+     *  #220 (owner directive 2026-12-31): SITE_BLOCKED alerts carry the personal-rule
+     *  [host] the browser blocked (validated domain, never null for that kind). */
     data class BrowserAlert(
         val notificationId: String,
         val kind: String,
         val pairId: String? = null,
+        val host: String? = null,
     ) : PartnerPushWake
 
     /** Not ours, an unknown schema version, or a malformed id. */
@@ -140,13 +145,16 @@ internal object PartnerPushParser {
 
     /** #187 (ADR #378): functions/browser-extension/browser-alerts.js buildWakeData —
      *  `{v, type, id, pairId}` for the uninstall removal signal and `{v, type, id, kind,
-     *  pairId}` for a permission loss; no device or account data. */
+     *  pairId}` for a permission loss; no device or account data. #220 adds the host-carrying
+     *  `{v, type, id, kind: SITE_BLOCKED, host, pairId}` wake (owner directive 2026-12-31). */
     const val TYPE_PARTNER_UNINSTALL_SIGNAL = "PARTNER_UNINSTALL_SIGNAL"
     const val TYPE_PARTNER_BROWSER_ALERT = "PARTNER_BROWSER_ALERT"
     const val KEY_KIND = "kind"
+    const val KEY_HOST = "host"
     const val KIND_BROWSER_UNINSTALL = "UNINSTALL"
     const val KIND_HOST_ACCESS_LOST = "HOST_ACCESS_LOST"
     const val KIND_PRIVATE_WINDOW_LOST = "PRIVATE_WINDOW_LOST"
+    const val KIND_SITE_BLOCKED = "SITE_BLOCKED"
     private val PERMISSION_ALERT_KINDS = setOf(KIND_HOST_ACCESS_LOST, KIND_PRIVATE_WINDOW_LOST)
 
     /** The notice types `functions/dms-processor.js` dispatches — the app picks the copy. */
@@ -266,13 +274,24 @@ internal object PartnerPushParser {
             }
             TYPE_PARTNER_BROWSER_ALERT -> {
                 val id = data[KEY_ID]
-                val kind = data[KEY_KIND]?.takeIf { it in PERMISSION_ALERT_KINDS }
-                if (id != null && MESSAGE_ID.matches(id) && kind != null) {
-                    PartnerPushWake.BrowserAlert(
-                        id, kind, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]),
+                when {
+                    id == null || !MESSAGE_ID.matches(id) -> PartnerPushWake.Ignored
+                    data[KEY_KIND] == KIND_SITE_BLOCKED -> {
+                        // #220: a site-blocked alert is meaningless without its valid host.
+                        val host = data[KEY_HOST]?.takeIf(BrowserRuleDomains::isValidHost)
+                        if (host == null) {
+                            PartnerPushWake.Ignored
+                        } else {
+                            PartnerPushWake.BrowserAlert(
+                                id, KIND_SITE_BLOCKED,
+                                PartnerNudgePush.validPairId(data[KEY_PAIR_ID]), host,
+                            )
+                        }
+                    }
+                    data[KEY_KIND] in PERMISSION_ALERT_KINDS -> PartnerPushWake.BrowserAlert(
+                        id, data[KEY_KIND]!!, PartnerNudgePush.validPairId(data[KEY_PAIR_ID]),
                     )
-                } else {
-                    PartnerPushWake.Ignored
+                    else -> PartnerPushWake.Ignored
                 }
             }
             TYPE_PARTNER_AVAILABILITY -> {

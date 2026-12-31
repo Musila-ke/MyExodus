@@ -30,6 +30,7 @@ class BrowserDevicesRepository @Inject constructor(
     private val api: BrowserApi,
     private val auth: BrowserAuth,
     private val enrolledDevices: EnrolledBrowserDeviceStore,
+    private val dismissedDevices: DismissedBrowserDeviceStore,
     private val diagnostics: DiagnosticsRecorder,
 ) {
     suspend fun list(): DevicesOutcome {
@@ -51,8 +52,10 @@ class BrowserDevicesRepository @Inject constructor(
             diagnostics.record(DiagnosticArea.BROWSER, "devices_load_failed", "code:${e.code}")
             return DevicesOutcome.Failed(e.code)
         }
-        diagnostics.record(DiagnosticArea.BROWSER, "devices_loaded", "count:${devices.size}")
-        return DevicesOutcome.Loaded(devices)
+        val dismissed = dismissedDevices.list(token.uid)
+        val visible = devices.filterNot { it.deviceId in dismissed && isDismissable(it) }
+        diagnostics.record(DiagnosticArea.BROWSER, "devices_loaded", "count:${visible.size}")
+        return DevicesOutcome.Loaded(visible)
     }
 
     suspend fun revoke(deviceId: String): DeviceActionOutcome {
@@ -81,6 +84,26 @@ class BrowserDevicesRepository @Inject constructor(
             DeviceActionOutcome.Failed(e.code)
         }
     }
+
+    /** Deletes a revoked or removed device from the owner's list. A removed device is still
+     *  paired server-side, so it is revoked first; a failed revoke keeps it listed. */
+    suspend fun dismiss(device: BrowserDeviceItem): DeviceActionOutcome {
+        val token = auth.current() ?: return DeviceActionOutcome.Failed("NOT_SIGNED_IN")
+        if (!isDismissable(device)) return DeviceActionOutcome.Failed("DEVICE_STATE_CONFLICT")
+        val removed = device.deviceStatus == "paired"
+        if (removed) {
+            when (val revoked = revoke(device.deviceId)) {
+                DeviceActionOutcome.Done -> Unit
+                is DeviceActionOutcome.Failed -> return revoked
+            }
+        }
+        dismissedDevices.add(token.uid, device.deviceId)
+        diagnostics.record(DiagnosticArea.BROWSER, "device_dismissed", if (removed) "removed" else "revoked")
+        return DeviceActionOutcome.Done
+    }
+
+    private fun isDismissable(device: BrowserDeviceItem): Boolean =
+        device.deviceStatus != "paired" || device.uninstallSignalReceivedAtServerMs != null
 
     private companion object {
         // DELETED DEVICES page at 50; 40 pages is far past any real account and stops a

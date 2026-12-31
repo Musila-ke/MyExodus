@@ -230,12 +230,12 @@ test('handleRuntimeMessage routes pairing messages to the pairing flow', async (
   const api = makeApi();
   const calls = [];
   const pairing = {
-    snapshot: () => {
-      calls.push('snapshot');
+    state: async () => {
+      calls.push('state');
       return { phase: 'idle' };
     },
-    start: async (label) => {
-      calls.push(`start:${label}`);
+    start: async (label, options) => {
+      calls.push(`start:${label}${options?.rePair === true ? ':rePair' : ''}`);
       return { phase: 'awaiting_scan' };
     },
     poll: async () => {
@@ -259,6 +259,14 @@ test('handleRuntimeMessage routes pairing messages to the pairing flow', async (
     await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_START', browserLabel: 'Chrome on macOS' }, { pairing }),
     { phase: 'awaiting_scan' },
   );
+  assert.deepEqual(
+    await runtime.handleRuntimeMessage(
+      api,
+      { type: 'MX_PAIRING_START', browserLabel: 'Chrome on macOS', rePair: true },
+      { pairing },
+    ),
+    { phase: 'awaiting_scan' },
+  );
   assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_POLL' }, { pairing }), {
     phase: 'approved',
   });
@@ -268,7 +276,14 @@ test('handleRuntimeMessage routes pairing messages to the pairing flow', async (
   assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_CANCEL' }, { pairing }), {
     phase: 'cancelled',
   });
-  assert.deepEqual(calls, ['snapshot', 'start:Chrome on macOS', 'poll', 'confirm', 'cancel']);
+  assert.deepEqual(calls, [
+    'state',
+    'start:Chrome on macOS',
+    'start:Chrome on macOS:rePair',
+    'poll',
+    'confirm',
+    'cancel',
+  ]);
   assert.deepEqual(await runtime.handleRuntimeMessage(api, { type: 'MX_PAIRING_START' }), {
     ok: false,
     error: 'unknown_message',
@@ -311,12 +326,12 @@ test('registerRuntime registers all listeners synchronously and creates the peri
     .sort((left, right) => left.name.localeCompare(right.name));
   assert.deepEqual(created, [
     { name: 'mx-readback', delay: 360, period: 360 },
-    { name: 'mx-sync', delay: 15, period: 15 },
+    { name: 'mx-sync', delay: 1, period: 1 },
   ]);
 });
 
 test('existing alarms with the right period are kept and a wrong period is recreated', async () => {
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   runtime.registerRuntime(api, { coordinator: stubCoordinator().coordinator, canary: null });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(api.__created.length, 0);
@@ -327,14 +342,14 @@ test('existing alarms with the right period are kept and a wrong period is recre
   assert.deepEqual(
     wrong.__created.map((alarm) => ({ name: alarm.name, delay: alarm.delayInMinutes, period: alarm.periodInMinutes })),
     [
-      { name: 'mx-sync', delay: 15, period: 15 },
+      { name: 'mx-sync', delay: 1, period: 1 },
       { name: 'mx-readback', delay: 360, period: 360 },
     ],
   );
 });
 
 test('onInstalled and onStartup run recovery startup', async () => {
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const stub = stubCoordinator();
   runtime.registerRuntime(api, { coordinator: stub.coordinator, canary: null });
   api.__listeners.installed[0]();
@@ -345,14 +360,14 @@ test('onInstalled and onStartup run recovery startup', async () => {
 });
 
 test('mx-sync alarm runs a cheap check then sync and full readback only on drift', async () => {
-  const healthy = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const healthy = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const okStub = stubCoordinator();
   runtime.registerRuntime(healthy, { coordinator: okStub.coordinator, canary: null });
   healthy.__listeners.alarm[0]({ name: 'mx-sync' });
   await flushUntil(() => okStub.calls.cheapCheck === 1 && okStub.calls.sync === 1);
   assert.equal(okStub.calls.fullReadback, 0);
 
-  const drifted = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const drifted = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const mismatchStub = stubCoordinator({
     cheapCheckOutcome: { status: 'mismatch', expectedRuleCount: 3, observedRuleCount: 1 },
   });
@@ -361,7 +376,7 @@ test('mx-sync alarm runs a cheap check then sync and full readback only on drift
   await flushUntil(() => mismatchStub.calls.fullReadback === 1 && mismatchStub.calls.sync === 1);
   assert.equal(mismatchStub.calls.cheapCheck, 1);
 
-  const orphaned = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const orphaned = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const orphanStub = stubCoordinator({
     cheapCheckOutcome: { status: 'no_active_snapshot', ownedRuleCount: 0, orphaned: true },
   });
@@ -372,7 +387,7 @@ test('mx-sync alarm runs a cheap check then sync and full readback only on drift
 });
 
 test('mx-readback, mx-retry and unknown alarms route to their own tasks only', async () => {
-  const readback = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const readback = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const readbackStub = stubCoordinator();
   runtime.registerRuntime(readback, { coordinator: readbackStub.coordinator, canary: null });
   readback.__listeners.alarm[0]({ name: 'mx-readback' });
@@ -380,7 +395,7 @@ test('mx-readback, mx-retry and unknown alarms route to their own tasks only', a
   assert.equal(readbackStub.calls.sync, 0);
   assert.equal(readbackStub.calls.cheapCheck, 0);
 
-  const retry = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const retry = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const retryStub = stubCoordinator();
   runtime.registerRuntime(retry, { coordinator: retryStub.coordinator, canary: null });
   retry.__listeners.alarm[0]({ name: 'mx-retry' });
@@ -388,7 +403,7 @@ test('mx-readback, mx-retry and unknown alarms route to their own tasks only', a
   assert.equal(retryStub.calls.fullReadback, 0);
   assert.equal(retryStub.calls.cheapCheck, 0);
 
-  const unknown = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const unknown = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const unknownStub = stubCoordinator();
   runtime.registerRuntime(unknown, { coordinator: unknownStub.coordinator, canary: null });
   unknown.__listeners.alarm[0]({ name: 'mx-other' });
@@ -403,7 +418,7 @@ test('mx-readback, mx-retry and unknown alarms route to their own tasks only', a
 });
 
 test('permission changes trigger a sync', async () => {
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const stub = stubCoordinator();
   runtime.registerRuntime(api, { coordinator: stub.coordinator, canary: null });
   api.__listeners.permAdded[0]({ origins: ['<all_urls>'] });
@@ -413,10 +428,10 @@ test('permission changes trigger a sync', async () => {
 });
 
 test('runtime messages require the extension sender id and answer GET_STATUS', async () => {
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const stub = stubCoordinator();
   const pairing = {
-    snapshot: () => ({ phase: 'idle' }),
+    state: async () => ({ phase: 'idle' }),
     start: async () => ({ phase: 'awaiting_scan' }),
     poll: async () => ({ phase: 'awaiting_scan' }),
     confirm: async () => ({ phase: 'completed' }),
@@ -525,7 +540,7 @@ test('runtime message listener routes MX_UNPAIR_REQUEST to coordinator.requestUn
       return { ok: true, requestId };
     },
   };
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   runtime.registerRuntime(api, { coordinator, canary: null, nowMs: () => 1_800_000_000_000 });
   const listener = api.__listeners.message[0];
   let returned;
@@ -626,7 +641,7 @@ test('buildStatus derives the telemetry dimension from pairing, outbox, degradat
 
 test('runtime listener routes block-page messages through sender validation', async () => {
   const db = await getDatabase();
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   runtime.registerRuntime(api, { coordinator: stubCoordinator().coordinator, canary: null, nowMs: () => 1_800_000_000_000 });
   const listener = api.__listeners.message[0];
   const extensionSender = {
@@ -676,7 +691,7 @@ test('runtime listener records block-page views and flushes telemetry only on co
       return { status: 'idle', batchesSent: 0 };
     },
   };
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   runtime.registerRuntime(api, {
     coordinator: stubCoordinator().coordinator,
     telemetryBatcher,
@@ -709,7 +724,7 @@ test('runtime listener records block-page views and flushes telemetry only on co
 });
 
 test('onInstalled with reason install opens the onboarding page and other reasons do not', async () => {
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   runtime.registerRuntime(api, { coordinator: stubCoordinator().coordinator, canary: null });
   api.__listeners.installed[0]({ reason: 'update' });
   api.__listeners.installed[0]();
@@ -719,7 +734,7 @@ test('onInstalled with reason install opens the onboarding page and other reason
   await flushUntil(() => api.__tabsCreated.length === 1);
   assert.deepEqual(api.__tabsCreated, [{ url: 'chrome-extension://ext-id-1/onboarding.html' }]);
 
-  const headless = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]], noTabs: true });
+  const headless = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]], noTabs: true });
   runtime.registerRuntime(headless, { coordinator: stubCoordinator().coordinator, canary: null });
   headless.__listeners.installed[0]({ reason: 'install' });
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -778,7 +793,7 @@ test('buildStatus exposes pending unpair and private-window access state', async
 
 test('permission changes run the enforcement canary after syncing', async () => {
   const db = await getDatabase();
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const stub = stubCoordinator();
   const state = { calls: 0 };
   const canary = {
@@ -800,7 +815,7 @@ test('permission changes run the enforcement canary after syncing', async () => 
 test('startup and mx-readback run the enforcement canary after their coordinator work', async () => {
   const db = await getDatabase();
   const order = [];
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const base = stubCoordinator();
   const coordinator = {
     ...base.coordinator,
@@ -830,7 +845,7 @@ test('startup and mx-readback run the enforcement canary after their coordinator
 });
 
 test('only activating sync outcomes trigger the enforcement canary', async () => {
-  const quiet = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const quiet = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const quietStub = stubCoordinator();
   const quietCanary = countingCanary();
   runtime.registerRuntime(quiet, { coordinator: quietStub.coordinator, canary: quietCanary.canary });
@@ -839,14 +854,14 @@ test('only activating sync outcomes trigger the enforcement canary', async () =>
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(quietCanary.state.calls, 0);
 
-  const activated = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const activated = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const activatedStub = stubCoordinator({ syncOutcome: { ...SYNCED, reconcile: 'activated' } });
   const activatedCanary = countingCanary();
   runtime.registerRuntime(activated, { coordinator: activatedStub.coordinator, canary: activatedCanary.canary });
   activated.__listeners.alarm[0]({ name: 'mx-sync' });
   await flushUntil(() => activatedStub.calls.sync === 1 && activatedCanary.state.calls === 1);
 
-  const dataset = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const dataset = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   const datasetStub = stubCoordinator({ syncOutcome: { ...SYNCED, dataset: 'activated' } });
   const datasetCanary = countingCanary();
   runtime.registerRuntime(dataset, { coordinator: datasetStub.coordinator, canary: datasetCanary.canary });
@@ -856,7 +871,7 @@ test('only activating sync outcomes trigger the enforcement canary', async () =>
 
 test('overlapping canary runs are coalesced into one execution', async () => {
   const db = await getDatabase();
-  const api = makeApi({ initialAlarms: [['mx-sync', 15], ['mx-readback', 360]] });
+  const api = makeApi({ initialAlarms: [['mx-sync', 1], ['mx-readback', 360]] });
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;

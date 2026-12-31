@@ -33,6 +33,15 @@ function render(snapshot: StatusSnapshot): void {
     grantButton.disabled = snapshot.dimensions.hostAccess === 'all_sites';
     grantButton.textContent = snapshot.dimensions.hostAccess === 'all_sites' ? 'Site access is on' : 'Grant site access';
   }
+  const paired = snapshot.dimensions.deviceAuthorization === 'paired';
+  const pairLink = document.getElementById('pair-link');
+  if (pairLink) pairLink.setAttribute('data-hidden', paired ? 'true' : 'false');
+  setText(
+    'next-steps-hint',
+    paired
+      ? 'This browser is paired and receives your policy from your MyExodus app. You can change site access at any time in settings.'
+      : 'Pair this browser with your MyExodus app to receive your policy. You can change site access at any time in settings.',
+  );
 }
 
 async function load(): Promise<void> {

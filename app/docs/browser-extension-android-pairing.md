@@ -176,13 +176,23 @@ mismatch the user cancels; nothing is pinned.
 `BrowserDevicesRepository`:
 
 - `list()` follows `nextCursor` across `GET /api/v1/android/browser-devices` up to 40 pages
-  (`Failed("PAGINATION_LIMIT")` beyond that, each call a fresh UUID request ID); success
-  records `devices_loaded` (`count:<n>`); API failure records `devices_load_failed`
-  (`code:<code>`).
+  (`Failed("PAGINATION_LIMIT")` beyond that, each call a fresh UUID request ID); devices the
+  owner deleted via `dismiss` are filtered out of the visible list while they are revoked or
+  removed (a dismissed ID the server reports paired-and-active again reappears); success
+  records `devices_loaded` (`count:<n>`, visible count); API failure records
+  `devices_load_failed` (`code:<code>`).
 - `revoke(deviceId)` posts `{reasonCode: "android_revoked", requestId}` →
   `device_revoked` / `device_revoke_failed` (`code:<code>`).
 - `decideUnpair(deviceId, unpairRequestId, approve)` posts `decision: "approve" | "deny"` →
   `unpair_decided` (detail = decision) / `unpair_decision_failed` (`code:<code>`).
+- `dismiss(device)` deletes a revoked or removed entry from the owner's list (#221). A
+  removed device is still paired server-side, so it is revoked first (`revoke` above; a
+  failed revoke returns that failure and leaves it listed); a revoked device is hidden
+  without any server call. The hidden ID is stored per account in
+  `DismissedBrowserDeviceStore` (SharedPreferences `browser_dismissed_devices`, key
+  `acct:<uid>`, never uploaded) and the action records `device_dismissed` with detail
+  `removed` or `revoked`. An actively paired device is refused (`DEVICE_STATE_CONFLICT`,
+  no row, nothing hidden).
 - `NOT_SIGNED_IN` returns before any API call and writes no diagnostic row.
 
 **Device card (`DeviceCard`)** — compact summary card (owner-reported 2026-12-28, #189; status
@@ -190,7 +200,7 @@ truthfulness #198, 2026-12-29): browser label + status pill (`paired` / `removed
 a paired device with `uninstallSignalReceivedAtServerMs` shows a NEGATIVE "Removed" pill, never
 green "Paired"), a meta line (`family · last seen`, or "never connected"), and one plain-language
 summary line from `deviceSummaryRes` — revoked / removed signal ("This browser reported that
-MyExodus was removed. Revoke it to remove it from your account.") / open this browser to finish
+MyExodus was removed. Delete it to remove it from your account.") / open this browser to finish
 setup / site access off / site access limited / protection was active the last time this browser
 connected, hasn't connected recently / protection is active / partly active / protection not
 running yet / waiting for the browser to report its status. Order matters: revoked wins over
@@ -203,7 +213,11 @@ enforcement, lost host access beats a stored active enforcement, and a stale pre
 line. X6532 render proof 2026-12-29: the paired + removal-signal card rendered the "Removed" pill,
 the uninstall summary and "Removal signal reported 39m ago"; revoked cards rendered "Revoked".
 When a pending unpair exists on a paired device, an unpair request row with Approve / Deny;
-only paired devices show Revoke with a confirmation dialog (error-colored confirm). The
+paired devices without a removal signal show Revoke with a confirmation dialog
+(error-colored confirm); revoked and removed devices show Delete instead (#221) with its
+own confirmation dialog — the removed body says the browser is revoked and removed from the
+list, the revoked body says it is removed from the list, and the confirm action calls
+`viewModel.dismiss(device)` which shows the `device_deleted` notice on success. The
 devices pane shows a dedicated loading card (`browser_devices_loading_body`) while the first
 load runs, and the "Couldn't check your browsers" card only when there are no devices to show
 (or above the list when a refresh failed). Actions run one at a time (`busyDeviceId`),
@@ -251,7 +265,7 @@ ID token for an active account.
 
 - Settings gains the "Browser protection" index row (`browser_settings_title`) after App
   Lock → `BrowserProtectionPane` (`PANE_BROWSER`); back returns to the index. Success
-  messages: `device_revoked`, `unpair_approved`, `unpair_denied`; failures map closed codes
+  messages: `device_revoked`, `device_deleted`, `unpair_approved`, `unpair_denied`; failures map closed codes
   to user copy (`browserErrorRes`).
 - `BrowserDeviceNotifications`: channel `browser_devices` (id 4300), posts only when
   `NotificationAccess.canPost`, title/body with the browser label + family, tap opens
@@ -264,9 +278,10 @@ ID token for an active account.
   `key_register_failed`, `pairing_approved`, `pairing_approve_failed`, `pairing_completed`,
   `pairing_session_expired`, `pairing_session_cancelled`, `pairing_poll_failed`,
   `devices_loaded`, `devices_load_failed`, `device_revoked`, `device_revoke_failed`,
-  `unpair_decided`, `unpair_decision_failed` — never a capability, token, label or key
+  `unpair_decided`, `unpair_decision_failed`, `device_dismissed` (detail `revoked`/`removed`,
+  #221) — never a capability, token, label or key
   material; details are closed tokens (`code:…`, `count:N`, `invalid`/`expired`,
-  `registered`/`already_registered`, `conflict`, `approve`/`deny`).
+  `registered`/`already_registered`, `conflict`, `approve`/`deny`, `revoked`/`removed`).
 
 ## 9. Verification evidence (2026-12-28)
 
@@ -291,7 +306,10 @@ ID token for an active account.
     field and server-substitution mismatch cases.
   - `BrowserDevicesRepositoryTest` covers cursor pagination, the 40-page cap, closed-code
     error mapping with diagnostics rows, revoke/unpair request bodies and the NOT_SIGNED_IN
-    short-circuit.
+    short-circuit; #221 adds dismiss of revoked/removed devices: local hide vs revoke-then-
+    hide, a failed revoke keeps the device listed, paired-active refusal, per-account
+    isolation and reappearance when the server reports the device paired again (16/16 pass,
+    2026-12-31).
   - `PolicyKeyStoreTest` covers mint-once persistence across store instances, rotation
     deleting the prior key, missing-Keystore-key re-mint, markRegistered persistence and
     per-account isolation. `PairingQrPayloadTest` covers the 10-field parse + 12 contract

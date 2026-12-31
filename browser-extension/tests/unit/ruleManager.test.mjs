@@ -312,7 +312,7 @@ test('initial activation journals before DNR, applies the delta, commits and cle
   assert.ok(activeState !== null);
   assert.equal(activeState.activationId, result.activationId);
   assert.equal(activeState.family, 'chromium');
-  assert.equal(activeState.compilerVersion, 1);
+  assert.equal(activeState.compilerVersion, 2);
   assert.equal(activeState.policyEpoch, 'epoch-1');
   assert.equal(activeState.revision, '1');
   assert.equal(activeState.datasetVersion, 'ds-1');
@@ -1272,7 +1272,7 @@ test('invalid activation requests are rejected as target_mismatch without side e
     requestFor({ ...report, digestHex: '1'.repeat(64) }),
     requestFor({ ...report, ruleCount: report.ruleCount + 1 }),
     requestFor({ ...report, family: 'firefox' }),
-    { report: { ...report, compilerVersion: 2 }, datasetVersion: 'ds-1' },
+    { report: { ...report, compilerVersion: 3 }, datasetVersion: 'ds-1' },
   ];
   for (const bad of badRequests) {
     const result = await manager.activate(bad);

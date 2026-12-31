@@ -227,6 +227,8 @@ class DnsSinkholeVpnService : VpnService() {
     @Volatile private var upstreamDown6 = false
     private val recoveryHold4 = UpstreamRecoveryHold(UPSTREAM_RECOVERY_HOLD_MS)
     private val recoveryHold6 = UpstreamRecoveryHold(UPSTREAM_RECOVERY_HOLD_MS)
+    private val exhaustionGate4 = UpstreamExhaustionGate()
+    private val exhaustionGate6 = UpstreamExhaustionGate()
 
     private data class NetworkDns(val servers: List<InetAddress>, val v6Available: Boolean, val atMs: Long)
     @Volatile private var networkDnsCache: NetworkDns? = null
@@ -838,18 +840,19 @@ class DnsSinkholeVpnService : VpnService() {
     }
 
     /**
-     * Bounded retransmission (ADR #318, ADR #350): every [DnsUpstreamPolicy.RETRY_INTERVAL_MS]
-     * an unanswered pending query advances to the next candidate — covering lost UDP and
-     * upstreams that are unreachable (send throws) or silently blocked. Once the full chain
-     * is spent ([DnsUpstreamPolicy.maxAttempts]) the device is answered SERVFAIL locally so
-     * it fails fast and re-queries instead of timing out.
+     * Bounded retransmission (ADR #318, ADR #350): the first re-send goes out after
+     * [DnsUpstreamPolicy.FIRST_RETRY_HEDGE_MS], later ones every [DnsUpstreamPolicy.RETRY_INTERVAL_MS]
+     * ([DnsUpstreamPolicy.retryDelayMs]) — an unanswered pending query advances to the next
+     * candidate, covering lost UDP and upstreams that are unreachable (send throws) or
+     * silently blocked. Once the full chain is spent ([DnsUpstreamPolicy.maxAttempts]) the
+     * device is answered SERVFAIL locally so it fails fast and re-queries instead of timing out.
      */
     private fun dnsRetryLoop() {
         while (running) {
             Thread.sleep(DNS_RETRY_TICK_MS)
             val now = SystemClock.elapsedRealtime()
             for ((key, pending) in pendingDns) {
-                if (now - pending.lastSentAtMs < DnsUpstreamPolicy.RETRY_INTERVAL_MS) continue
+                if (now - pending.lastSentAtMs < DnsUpstreamPolicy.retryDelayMs(pending.attempts)) continue
                 if (pending.attempts >= DnsUpstreamPolicy.maxAttempts(candidatesFor(pending.transportV6))) {
                     dnsExhausted(pending, key)
                     continue
@@ -902,17 +905,20 @@ class DnsSinkholeVpnService : VpnService() {
         Log.w(TAG, "dns upstream exhausted v${if (pending.transportV6) 6 else 4} attempts=${pending.attempts} servfail-written=$written")
         val wasDown = if (pending.transportV6) upstreamDown6 else upstreamDown4
         if (pending.transportV6) {
-            upstreamDown6 = true
             recoveryHold6.onExhaustion()
         } else {
-            upstreamDown4 = true
             recoveryHold4.onExhaustion()
         }
-        // Episode entry only (support report 2026-12-09): a dead upstream fails every query,
-        // and a per-query row cycled the 500-entry ledger out within hours — erasing the
-        // 30-day timeline the report promises. One row per family per outage; the family flag
-        // clears only after a clean window with no exhaustion (ADR #339).
-        if (!wasDown) {
+        // The flag rises only after consecutive exhaustions with no accepted answer between
+        // them (owner-approved 2026-12-31): one query missing its windows on a slow Wi-Fi path
+        // used to flip the whole device DEGRADED.
+        val tripped = if (pending.transportV6) exhaustionGate6.onExhaustion() else exhaustionGate4.onExhaustion()
+        if (!wasDown && tripped) {
+            if (pending.transportV6) upstreamDown6 = true else upstreamDown4 = true
+            // Episode entry only (support report 2026-12-09): a dead upstream fails every query,
+            // and a per-query row cycled the 500-entry ledger out within hours — erasing the
+            // 30-day timeline the report promises. One row per family per outage; the family flag
+            // clears only after a clean window with no exhaustion (ADR #339).
             diagnostics?.record(DiagnosticArea.VPN, "dns_upstream_exhausted", "v${if (pending.transportV6) 6 else 4}")
             evaluateHealth()
         }
@@ -943,6 +949,7 @@ class DnsSinkholeVpnService : VpnService() {
                 if (!DnsMessages.matchesResponse(payload, query.qname, query.qtype, query.qclass)) continue
                 if (!pendingDns.remove(key, pending)) continue
                 dnsAnswered.incrementAndGet()
+                if (isV6) exhaustionGate6.onAnswer() else exhaustionGate4.onAnswer()
                 if (dp.address != pending.lastSentTo) dnsLate.incrementAndGet()
                 dnsLatencyCount.incrementAndGet()
                 dnsLatencySumMs.addAndGet(SystemClock.elapsedRealtime() - pending.startedAtMs)
@@ -1453,6 +1460,8 @@ class DnsSinkholeVpnService : VpnService() {
         pendingDns.clear()
         recoveryHold4.reset()
         recoveryHold6.reset()
+        exhaustionGate4.reset()
+        exhaustionGate6.reset()
         tunFd = null; tunOut = null; dnsSocket4 = null; dnsSocket6 = null
         // After engine.stop()'s flush has run: releases the two threads.
         tickExecutor.shutdown()

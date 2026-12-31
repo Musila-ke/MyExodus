@@ -837,12 +837,27 @@ class BrowserApiClientTest {
             extra?.let { map[it.first] = it.second }
             return JsonValue.Obj(map)
         }
+        fun site(
+            host: JsonValue = JsonValue.Str("instagram.com"),
+            count: JsonValue = JsonValue.Num(1),
+            lastReceivedAtMs: JsonValue = JsonValue.Num(1798490000000L),
+            extra: Pair<String, JsonValue>? = null,
+        ): JsonValue.Obj {
+            val map = linkedMapOf(
+                "host" to host,
+                "count" to count,
+                "lastReceivedAtMs" to lastReceivedAtMs,
+            )
+            extra?.let { map[it.first] = it.second }
+            return JsonValue.Obj(map)
+        }
         fun summary(
             timeZone: String = "Africa/Nairobi",
             receivedDay: String = "2026-12-28",
             metric: String = "reported_block_page_displays",
             approximate: JsonValue = JsonValue.Bool(true),
             categories: JsonValue = browserCategoriesJson(),
+            sites: JsonValue? = JsonValue.Arr(emptyList()),
             telemetryIncomplete: JsonValue = JsonValue.Bool(false),
             extra: Pair<String, JsonValue>? = null,
         ): JsonValue.Obj {
@@ -854,6 +869,7 @@ class BrowserApiClientTest {
                 "categories" to categories,
                 "telemetryIncomplete" to telemetryIncomplete,
             )
+            sites?.let { map["sites"] = it }
             extra?.let { map[it.first] = it.second }
             return JsonValue.Obj(map)
         }
@@ -896,6 +912,64 @@ class BrowserApiClientTest {
             ),
         )
         assertNull(codeFor(summary(categories = JsonValue.Arr(emptyList()))))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(sites = null)))
+        assertEquals("INVALID_RESPONSE", codeFor(summary(sites = JsonValue.Str("instagram.com"))))
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(sites = JsonValue.Arr(listOf(site(host = JsonValue.Str("Instagram.com")))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(sites = JsonValue.Arr(listOf(site(host = JsonValue.Str("localhost")))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(sites = JsonValue.Arr(listOf(site(host = JsonValue.Str("1.2.3.4")))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(sites = JsonValue.Arr(listOf(site(host = JsonValue.Str("insta_gram.com")))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(sites = JsonValue.Arr(listOf(site(count = JsonValue.Num(-1)))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(sites = JsonValue.Arr(listOf(site(lastReceivedAtMs = JsonValue.Num(-1)))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(summary(sites = JsonValue.Arr(listOf(site(extra = "url" to JsonValue.Str("x")))))),
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            codeFor(
+                summary(
+                    sites = JsonValue.Arr(
+                        listOf(
+                            site(host = JsonValue.Str("instagram.com")),
+                            site(host = JsonValue.Str("instagram.com")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertNull(
+            codeFor(
+                summary(
+                    sites = JsonValue.Arr(
+                        listOf(
+                            site(
+                                host = JsonValue.Str("instagram.com"),
+                                count = JsonValue.Num(3),
+                                lastReceivedAtMs = JsonValue.Num(1798490000000L),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
     }
 
     private fun browserCategoriesJson(): JsonValue.Arr = JsonValue.Arr(
@@ -913,6 +987,15 @@ class BrowserApiClientTest {
         "metric" to JsonValue.Str("reported_block_page_displays"),
         "approximate" to JsonValue.Bool(true),
         "categories" to browserCategoriesJson(),
+        "sites" to JsonValue.Arr(
+            listOf(
+                obj(
+                    "host" to JsonValue.Str("instagram.com"),
+                    "count" to JsonValue.Num(1),
+                    "lastReceivedAtMs" to JsonValue.Num(1798490000000L),
+                ),
+            ),
+        ),
         "telemetryIncomplete" to JsonValue.Bool(incomplete),
     )
 
@@ -927,6 +1010,7 @@ class BrowserApiClientTest {
             BrowserCategoryCount("social", 2),
             BrowserCategoryCount("personal_rule", 1),
         ),
+        sites = listOf(BrowserSummarySite("instagram.com", 1, 1798490000000L)),
         telemetryIncomplete = incomplete,
     )
 

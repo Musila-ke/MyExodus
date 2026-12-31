@@ -2610,6 +2610,45 @@ class AppRulesStoreFactory(
             }
         }
 
+        /**
+         * v39 → v40 (owner directive 2026-12-31, #220): SITE_BLOCKED browser-alert rows carry
+         * the personal-rule host the laptop browser blocked. Additive nullable column — older
+         * rows stay NULL.
+         */
+        val MIGRATION_39_40 = object : Migration(39, 40) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "ALTER TABLE partner_browser_alert ADD COLUMN host TEXT",
+                ).use { it.step() }
+            }
+        }
+
+        /** Reverse of 39→40; table recreate because API 26 SQLite has no DROP COLUMN. */
+        val MIGRATION_40_39 = object : Migration(40, 39) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.prepare(
+                    "CREATE TABLE IF NOT EXISTS `partner_browser_alert_new` (" +
+                        "pair_id TEXT NOT NULL, event_id TEXT NOT NULL, kind TEXT NOT NULL, " +
+                        "occurred_at_ms INTEGER NOT NULL, expires_at_ms INTEGER NOT NULL, " +
+                        "PRIMARY KEY(pair_id, event_id))",
+                ).use { it.step() }
+                connection.prepare(
+                    "INSERT INTO `partner_browser_alert_new` " +
+                        "(pair_id, event_id, kind, occurred_at_ms, expires_at_ms) " +
+                        "SELECT pair_id, event_id, kind, occurred_at_ms, expires_at_ms " +
+                        "FROM partner_browser_alert",
+                ).use { it.step() }
+                connection.prepare("DROP TABLE partner_browser_alert").use { it.step() }
+                connection.prepare(
+                    "ALTER TABLE `partner_browser_alert_new` RENAME TO partner_browser_alert",
+                ).use { it.step() }
+                connection.prepare(
+                    "CREATE INDEX IF NOT EXISTS index_partner_browser_alert_occurred_at_ms " +
+                        "ON partner_browser_alert (occurred_at_ms)",
+                ).use { it.step() }
+            }
+        }
+
         /** D-33 rollback path: drops only this feature's tables; everything else survives. */
         val MIGRATION_35_34 = object : Migration(35, 34) {
             override suspend fun migrate(connection: SQLiteConnection) {
@@ -2657,6 +2696,7 @@ class AppRulesStoreFactory(
             MIGRATION_36_37, MIGRATION_37_36,
             MIGRATION_37_38, MIGRATION_38_37,
             MIGRATION_38_39, MIGRATION_39_38,
+            MIGRATION_39_40, MIGRATION_40_39,
         )
     }
 }

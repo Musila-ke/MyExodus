@@ -167,10 +167,13 @@ sealed interface PartnerAlert {
 
     /** Owner directive 2026-12-30: a desktop-browser alert (removal signal, host access lost,
      *  private window lost) recorded when its push landed — the feed/Rules half of the browser
-     *  notification, which until now was the only surface. The row opens Rules & blocks. */
+     *  notification, which until now was the only surface. The row opens Rules & blocks.
+     *  #220 adds SITE_BLOCKED with [host] — the personal-rule site the laptop browser
+     *  blocked. */
     data class BrowserAlert(
         val kind: BrowserAlertKind,
         override val atEpochMillis: Long,
+        val host: String? = null,
     ) : PartnerAlert
 }
 
@@ -181,6 +184,7 @@ enum class BrowserAlertKind(val wire: String) {
     UNINSTALL(PartnerPushParser.KIND_BROWSER_UNINSTALL),
     HOST_ACCESS_LOST(PartnerPushParser.KIND_HOST_ACCESS_LOST),
     PRIVATE_WINDOW_LOST(PartnerPushParser.KIND_PRIVATE_WINDOW_LOST),
+    SITE_BLOCKED(PartnerPushParser.KIND_SITE_BLOCKED),
     ;
 
     companion object {
@@ -190,7 +194,9 @@ enum class BrowserAlertKind(val wire: String) {
 
 /** A stored browser-alert row as a feed entry. */
 fun browserAlert(row: PartnerBrowserAlert): PartnerAlert? =
-    BrowserAlertKind.fromWire(row.kind)?.let { PartnerAlert.BrowserAlert(it, row.occurredAtMs) }
+    BrowserAlertKind.fromWire(row.kind)?.let {
+        PartnerAlert.BrowserAlert(it, row.occurredAtMs, row.host)
+    }
 
 /** The consent revokes this build can name; an unknown wire kind (a newer sender) is dropped
  *  rather than rendered as a wrong switch. [accountabilityPaused] is not a revoke: it is the

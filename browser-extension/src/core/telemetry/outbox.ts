@@ -19,6 +19,7 @@ import {
 import {
   TELEMETRY_CATEGORIES,
   isTelemetryCategory,
+  isTelemetryHost,
   type TelemetryCategory,
 } from './blockPageMessage.ts';
 
@@ -48,6 +49,9 @@ export interface TelemetryAggregateRecord {
   kind: 'aggregate';
   policyRevision: string;
   categoryId: TelemetryCategory;
+  /** Present only on a personal-rule per-site aggregate (`agg:<rev>:site:<host>`); the paired
+   *  hostless `personal_rule` aggregate still carries the category total. */
+  host?: string;
   count: number;
   firstRecordedLocalMs: number;
   lastRecordedLocalMs: number;
@@ -93,7 +97,8 @@ export interface TelemetryDiagnostics {
   unsupportedAttribution: number;
 }
 
-export function telemetryAggregateId(policyRevision: string, categoryId: TelemetryCategory): string {
+export function telemetryAggregateId(policyRevision: string, categoryId: TelemetryCategory, host?: string): string {
+  if (host !== undefined) return `agg:${policyRevision}:site:${host}`;
   return `agg:${policyRevision}:${categoryId}`;
 }
 
@@ -115,7 +120,12 @@ export function parseOutboxRecord(raw: unknown): TelemetryOutboxRecord | null {
   if (value.kind === 'aggregate') {
     if (typeof value.policyRevision !== 'string' || !POLICY_REVISION_RE.test(value.policyRevision)) return null;
     if (!isTelemetryCategory(value.categoryId)) return null;
-    if (value.id !== telemetryAggregateId(value.policyRevision, value.categoryId)) return null;
+    let host: string | undefined;
+    if (value.host !== undefined) {
+      if (value.categoryId !== 'personal_rule' || !isTelemetryHost(value.host)) return null;
+      host = value.host;
+    }
+    if (value.id !== telemetryAggregateId(value.policyRevision, value.categoryId, host)) return null;
     if (!isNonNegativeSafeInt(value.count) || value.count < 1) return null;
     if (!isNonNegativeSafeInt(value.firstRecordedLocalMs)) return null;
     if (!isNonNegativeSafeInt(value.lastRecordedLocalMs)) return null;
@@ -124,6 +134,7 @@ export function parseOutboxRecord(raw: unknown): TelemetryOutboxRecord | null {
       kind: 'aggregate',
       policyRevision: value.policyRevision,
       categoryId: value.categoryId,
+      ...(host !== undefined ? { host } : {}),
       count: value.count,
       firstRecordedLocalMs: value.firstRecordedLocalMs,
       lastRecordedLocalMs: value.lastRecordedLocalMs,
@@ -256,6 +267,8 @@ export interface RecordBlockPageViewInput {
   dedupeKey: string;
   nowLocalMs: number;
   trustedServerNowMs: number | null;
+  /** Personal-rule site host: also increments a per-host aggregate carried in the batch `sites` rows. */
+  host?: string | null;
 }
 
 function boundDedupe(map: Record<string, number>): Record<string, number> {
@@ -302,6 +315,12 @@ async function recordBlockPageViewSerialized(
   if (currentHourCount >= CLIENT_HOURLY_REPORT_CAP) return 'rate_limited';
 
   const aggregateKey = telemetryAggregateId(input.policyRevision, input.categoryId);
+  const siteHost =
+    input.categoryId === 'personal_rule' && typeof input.host === 'string' && isTelemetryHost(input.host)
+      ? input.host
+      : null;
+  const siteAggregateKey =
+    siteHost === null ? null : telemetryAggregateId(input.policyRevision, input.categoryId, siteHost);
   const records = new Map<string, TelemetryOutboxRecord>();
   const corruptIds: string[] = [];
   for (const raw of allRaw) {
@@ -311,7 +330,7 @@ async function recordBlockPageViewSerialized(
         raw !== null && typeof raw === 'object' && !Array.isArray(raw)
           ? (raw as { id?: unknown }).id
           : undefined;
-      if (typeof id === 'string' && id !== aggregateKey) corruptIds.push(id);
+      if (typeof id === 'string' && id !== aggregateKey && id !== siteAggregateKey) corruptIds.push(id);
       continue;
     }
     records.set(parsed.id, parsed);
@@ -331,6 +350,23 @@ async function recordBlockPageViewSerialized(
     lastRecordedLocalMs: input.nowLocalMs,
   };
   records.set(aggregateKey, nextAggregate);
+  let nextSiteAggregate: TelemetryAggregateRecord | null = null;
+  if (siteAggregateKey !== null && siteHost !== null) {
+    const priorSiteRecord = records.get(siteAggregateKey);
+    const priorSite =
+      priorSiteRecord !== undefined && priorSiteRecord.kind === 'aggregate' ? priorSiteRecord : null;
+    nextSiteAggregate = {
+      id: siteAggregateKey,
+      kind: 'aggregate',
+      policyRevision: input.policyRevision,
+      categoryId: input.categoryId,
+      host: siteHost,
+      count: (priorSite?.count ?? 0) + 1,
+      firstRecordedLocalMs: priorSite?.firstRecordedLocalMs ?? input.nowLocalMs,
+      lastRecordedLocalMs: input.nowLocalMs,
+    };
+    records.set(siteAggregateKey, nextSiteAggregate);
+  }
 
   let pending: TelemetryPendingBatchRecord | null = null;
   const aggregates: TelemetryAggregateRecord[] = [];
@@ -404,6 +440,9 @@ async function recordBlockPageViewSerialized(
   if (keptAggregateIds.has(aggregateKey)) {
     requests.push(requestToPromise(outboxStore.put(nextAggregate)));
   }
+  if (nextSiteAggregate !== null && keptAggregateIds.has(nextSiteAggregate.id)) {
+    requests.push(requestToPromise(outboxStore.put(nextSiteAggregate)));
+  }
   for (const id of droppedIds) {
     if (!keptAggregateIds.has(id)) requests.push(requestToPromise(outboxStore.delete(id)));
   }
@@ -424,19 +463,40 @@ export function freezeNextBatch(db: IDBDatabase, nowLocalMs: number): Promise<Te
       );
     const policyRevision = ordered[0].policyRevision;
     const categoryOrder = new Map(TELEMETRY_CATEGORIES.map((category, index) => [category, index]));
-    const sameRevision = ordered
-      .filter((aggregate) => aggregate.policyRevision === policyRevision)
+    const sameRevisionAll = ordered.filter((aggregate) => aggregate.policyRevision === policyRevision);
+    const sameRevision = sameRevisionAll
+      .filter((aggregate) => aggregate.host === undefined)
       .sort(
         (a, b) =>
           (categoryOrder.get(a.categoryId) ?? 0) - (categoryOrder.get(b.categoryId) ?? 0),
       );
+    const siteAggregates = sameRevisionAll
+      .filter((aggregate) => aggregate.host !== undefined)
+      .sort((a, b) => compareText(a.host ?? '', b.host ?? ''));
     const counts = sameRevision.map((aggregate) => ({
       categoryId: aggregate.categoryId,
       countDelta: Math.min(aggregate.count, BATCH_MAX_COUNT_DELTA),
     }));
+    const sites = siteAggregates.map((aggregate) => ({
+      host: aggregate.host as string,
+      countDelta: Math.min(aggregate.count, BATCH_MAX_COUNT_DELTA),
+    }));
+    if (counts.length === 0 && sites.length > 0) {
+      // Outbox overflow can drop the hostless personal_rule aggregate while site rows
+      // survive; carry their total as the category row so the batch stays valid.
+      const siteTotal = sites.reduce((sum, site) => sum + site.countDelta, 0);
+      counts.push({
+        categoryId: 'personal_rule' as TelemetryCategory,
+        countDelta: Math.min(siteTotal, BATCH_MAX_COUNT_DELTA),
+      });
+    }
     const batchId = createRequestId();
     const requestId = createRequestId();
-    const body = canonicalize({ batchId, policyRevision, counts });
+    const body = canonicalize(
+      sites.length === 0
+        ? { batchId, policyRevision, counts }
+        : { batchId, policyRevision, counts, sites },
+    );
     const bodyDigest = await sha256HexOf(utf8Encode(body));
     const record: TelemetryPendingBatchRecord = {
       id: TELEMETRY_PENDING_ID,
@@ -452,7 +512,7 @@ export function freezeNextBatch(db: IDBDatabase, nowLocalMs: number): Promise<Te
     const done = transactionDone(tx);
     const store = tx.objectStore(OUTBOX_STORE);
     const requests: Promise<unknown>[] = [requestToPromise(store.put(record))];
-    for (const aggregate of sameRevision) {
+    for (const aggregate of [...sameRevision, ...siteAggregates]) {
       const delta = Math.min(aggregate.count, BATCH_MAX_COUNT_DELTA);
       const remaining = aggregate.count - delta;
       if (remaining === 0) {

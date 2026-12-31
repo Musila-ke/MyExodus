@@ -68,7 +68,7 @@ export async function handleBlockPageMessage(
 
   const localNow = nowMs();
   const trustedServerNowMs = estimateServerTimeMs(await readSyncState(db), localNow);
-  if (!isCategoryActiveInPolicy(record.policy, parsed.category, trustedServerNowMs)) {
+  if (!isCategoryActiveInPolicy(record.policy, parsed.category, trustedServerNowMs, parsed.host)) {
     return { ok: false, error: 'category_inactive' };
   }
   if (parsed.type === BLOCK_PAGE_CONTEXT_MESSAGE) {
@@ -77,7 +77,7 @@ export async function handleBlockPageMessage(
 
   const consent = await readTelemetryConsent(api.permissions, PUBLIC_CONFIG.browserFamily);
   if (!consent) return { ok: false, error: 'consent_disabled' };
-  const dedupeKey = blockPageDedupeKey(sender, parsed.category, record.revision);
+  const dedupeKey = blockPageDedupeKey(sender, parsed.category, record.revision, parsed.host);
   if (dedupeKey === null) {
     await bump('unsupportedAttribution');
     return { ok: false, error: 'attribution_unavailable' };
@@ -88,6 +88,7 @@ export async function handleBlockPageMessage(
     dedupeKey,
     nowLocalMs: localNow,
     trustedServerNowMs,
+    host: parsed.host ?? null,
   });
   if (result === 'counted') return { ok: true, counted: true };
   if (result === 'duplicate') return { ok: true, counted: false, reason: 'duplicate' };

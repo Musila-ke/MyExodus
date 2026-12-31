@@ -1,25 +1,42 @@
 # Browser Extension Step 15 — Release Validation and Owner-Gated Release Ops
 
-*Status 2026-12-29 — RELEASE ARTIFACTS GREEN at **extension 1.0.1** (rebuilt after #198, ADR #379);
-production backend deployed + dataset v1 published 2026-12-28 (ADR #375); live legs and the Chrome/Brave
-GitHub Release passed 2026-12-29 (§6); store listings still owner-gated. Plan reference:
+*Status 2026-12-31 — RELEASE ARTIFACTS GREEN at **extension 1.0.2** (#214–#221 fix wave; 1.0.1 was
+the #198 rebuild, ADR #379); production backend deployed (functions redeployed 2026-12-31, incl. the
+`ingestTelemetry` browser-area drift fix) + dataset v1 published 2026-12-28 (ADR #375); live legs and
+the Chrome/Brave GitHub Release passed 2026-12-29 (§6), 1.0.2 published 2026-12-31; store listings
+still owner-gated. Plan reference:
 `app/plans/myexodus-desktop-browser-accountability-implementation-plan.md` §7 Step 15, §12.4, §12.7,
 §13.2, §13.5, §14, §17, §18; Revisions 2.1 and 2.2 (ADR #360, #374); owner decisions D2, D7, D13.*
 
-This is the validation record for the 1.0.1 release artifacts (1.0.0 history kept below). Every number
-below was produced on the exact zips named in §1 on 2026-12-28/29 (`step15/results/*.json` holds the
-raw packed-run output). Owner-gated deployment steps live in `browser-extension-release-runbook.md`.
+This is the validation record for the 1.0.2 release artifacts (1.0.1/1.0.0 history kept below). Every
+number below was produced on the exact zips named in §1 (`step15/results/*.json` holds the raw
+packed-run output). Owner-gated deployment steps live in `browser-extension-release-runbook.md`.
 
-## 1. Release artifacts (version bumped last — 1.0.1)
+## 1. Release artifacts (version bumped last — 1.0.2)
 
 `browser-extension/package.json` is the single version source (`0.1.0` → `1.0.0` at Step 15c →
-`1.0.1` after #198). `npm run build && npm run package:chromium && npm run package:firefox` produce
+`1.0.1` after #198 → `1.0.2` 2026-12-31 after the #214–#221 fix wave). `npm run build && npm run package:chromium && npm run package:firefox` produce
 deterministic zips (same inputs → byte-identical):
 
 | Artifact | Files | Bytes | SHA-256 |
 |---|---|---|---|
-| `build/myexodus-chromium-1.0.1.zip` | 25 | 636,107 | `5b2d7dfcb3ab7fe220ff2700a8d0026d636d5aaad2803bdde23ea4ec1fd0e4ab` |
-| `build/myexodus-firefox-1.0.1.zip` | 25 | 636,229 | `eb129f8f26a67960f4f41dd7902c80aca529a696a7721040a19dd02c96317826` |
+| `build/myexodus-chromium-1.0.2.zip` | 25 | 638,561 | `6312a860b2fd93f71f15605dfb28603e02ad585e55da16f204ef95ecf1a04b46` |
+| `build/myexodus-firefox-1.0.2.zip` | 25 | 638,682 | `bf79e58c64ee18a304fb7612da3f0c8e608a00bdd3960a7473c2990f58aa6737` |
+
+- **Bumped to 1.0.2 (2026-12-31) — the one bump for the #214–#221 fix wave.** Carries the 1.0.2
+  delta: routine sync every minute (was 15 minutes), a routine sync no longer recompiles the block
+  list (only when the dataset drifted, a policy record is pending, or the policy carries timed
+  rules), pairing confirm no longer waits for the first policy sync, an already-paired browser
+  shows "Pair again (replaces this pairing)" instead of silently restarting, blocked-site reports
+  for personal rules carry the site host (other sites stay aggregated), and telemetry outbox /
+  push-wake diagnostics fixes. `browser-extension-v1.0.1` is marked superseded and
+  `browser-extension-v1.0.2` carries the rebuilt zips (same 25 files each, `unzip -t` clean,
+  manifests 1.0.2, same permission shape; `build/e2e/ext` synced to 1.0.2 then removed; artifacts
+  copied to `~/Documents/MyExodus Extension/`: both zips, the helper, unpacked `chromium-1.0.2/`,
+  and the live-loaded unpacked folder contents replaced in place with 1.0.2 — Chrome picks it up
+  on Reload at `chrome://extensions`, same extension id, no re-pair). The 1.0.1 zips appear in §3
+  history only: `build/myexodus-chromium-1.0.1.zip` 636,107 B `5b2d7dfc…e4ab`,
+  `build/myexodus-firefox-1.0.1.zip` 636,229 B `eb129f8f…7826`.
 
 - **Bumped to 1.0.1 (2026-12-29) — the one bump for the #198 delta.** The 1.0.0 GitHub prerelease
   assets (`browser-extension-v1.0.0`: `a5a57e75…0714` / `702e72be…98bc`) were built before commit
@@ -42,8 +59,9 @@ deterministic zips (same inputs → byte-identical):
   `background.js` bundles, `unzip -t` clean). The packed checks do not compile policy/category rules
   (fresh install, unpaired, zero dynamic rules) so neither delta touches them; both are covered by the
   unit tests and the live Chrome 150 real-site probes (ADR #376, #377). Packed re-runs are recorded
-  in §3 (2026-12-29): 1.0.0 Firefox 41/41 PASS and Chromium 68/68 PASS; **1.0.1 Firefox 41/41 PASS
-  and Chromium 68/68 PASS** on the zips in the table above.
+  in §3: 1.0.0 Firefox 41/41 and Chromium 68/68 PASS (2026-12-29); 1.0.1 Firefox 41/41 and
+  Chromium 68/68 PASS (2026-12-29); **1.0.2 Firefox 41/41 and Chrome/Edge/Brave/Opera 68/68 PASS
+  (2026-12-31) on the zips in the table above**.
 
 - Both zips pass `unzip -t`; `web-ext lint -s build/firefox` reports 0 errors / 0 warnings / 0 notices.
 - Built manifests: MV3; permissions exactly `declarativeNetRequest`, `storage`, `alarms`,
@@ -82,6 +100,15 @@ trivy **not re-run** — the vulnerability DB download timed out on a network ou
 lockfile dependency set is unchanged since the prior 0 HIGH/CRITICAL scan (`package-lock.json` diff =
 two version fields only). `web-ext` is not installed on this machine — the Firefox manifest is covered
 by the build's `validateManifest`, the unit suite and the packed 1.0.1 load (41/41).
+
+**Re-run for 1.0.2 (2026-12-31, after the #214–#221 fix wave):** `npm test` **322/322**;
+`test:crypto-vectors` 11/11; `test:dataset` 18/18; `typecheck` exit 0; `lint` `lint ok: 73
+TypeScript files, 5 HTML pages, 2 manifests`; `functions` `npm test` **335/335**;
+`test:browser-extension` (Firestore emulator) **38/38** (3 new: sites rows, 50-host cap,
+SITE_BLOCKED alert job); `test:browser-extension-step6` **6/6**; Android JVM **3,323/0/0/0**
+(21 new tests). Full gate ledger: `security-scans-2026-12-31.md` (Opengrep 676 files 0 findings,
+Gitleaks 0 in history, Trivy app 47 baseline / functions 0 / extension 0, lint alone "No issues
+found.").
 
 **Step 15e wrap security gate (2026-12-29)** — ledger: `security-scans-2026-12-29.md`.
 Opengrep 7 rules / 671 files / 0 findings; Gitleaks history 339 commits / 26.85 MB and tracked
@@ -154,6 +181,26 @@ Chrome/Chromium ≥121, Firefox ≥149 on all OSes. Windows 11 reference runs ar
   the 1.0.0 legs is the #198 status-truthfulness UI copy/state handling and the version string,
   covered by the 312/312 unit tests and the live Chrome 150 legs (§6.5).
 
+### Re-run on the 1.0.2 zips (2026-12-31) — the release artifacts in §1 (all five browsers)
+
+All five packed legs re-ran on the 1.0.2 zips (`run-packed-validation.mjs`, `step15/results/*-packed.json`):
+
+| Leg | Browser build | Zip sha256 | Result | Window (UTC) | extId / notes |
+|---|---|---|---|---|---|
+| Firefox | 162.0.2 (`/tmp/mx-browsers/apps/Firefox.app`, buildId 20261218144139) | `bf79e58c…6737` | 41/41 | 13:20:06–13:20:46 | gecko id `myexodus-browser-extension@myexodus-53804.web.app` |
+| Chrome | 150.0.7871.125 (`/Applications/Google Chrome.app`) | `6312a860…4b46` | 68/68 | 13:22:09–13:23:28 | `lfleabemmlniehcalcnlcmkgnofcknoh`, `grantPollMs 8184`, `autoAllow: "untrusted"` |
+| Edge | 150.0.4078.99 (`/tmp/mx-browsers/apps/Microsoft Edge.app`) | `6312a860…4b46` | 68/68 | 13:23:52–13:24:59 | `dabkblbicccboagneomocfjkjnglmdeb`, `grantPollMs 3038`, `autoAllow: "untrusted"` |
+| Brave | 150.0.7871.186 (`/tmp/mx-browsers/apps/Brave Browser.app`) | `6312a860…4b46` | 68/68 | 13:25:29–13:26:33 | `edgodidmlpjpcadmegjiaaedhimnmeae`, `grantPollMs 5698`, `autoAllow: "untrusted"` |
+| Opera | 150.0.7871.230 (`/tmp/mx-browsers/apps/Opera.app`) | `6312a860…4b46` | 68/68 | 13:26:56–13:28:26 | `cjicjgbaefbkdcbngfafikfbamandijh`, `grantPollMs 22237`, `autoAllow: "untrusted"` |
+
+- **Harness Firefox onboarding poll fix (same change):** the onboarding coverage check read the
+  page after a fixed 400 ms sleep and flaked on the first 1.0.2 run (the async permission read
+  sampled mid-load); it now polls up to 12 s for "Not covered" (`run-packed-validation.mjs`
+  firefoxRun). The 41/41 above is the re-run after the fix.
+- Every Chromium-family leg records `autoAllow: "untrusted"` — the operator Allow click landed in
+  the 45 s host-permission poll each time (the poll durations above). All five legs record the
+  manifest version 1.0.2 (popup renders `MyExodus v1.0.2`).
+
 **What the 68 Chromium-family checks cover** — manifest contract (MV3, permission set, optional host
 permission shape, canary origin, no content scripts, version matches zip); extension loads unpacked;
 popup/options/onboarding/blocked/pairing page copy; service worker target; background runtime id and
@@ -215,10 +262,13 @@ browser's blocked-page error, and the block-page display is not counted there.
   id and `strict_min_version: "149.0"` present.
 - Distribution per D2: Edge Add-ons, Opera Add-ons, Mozilla AMO (free); Chrome and Brave ship the
   GitHub Releases ZIP + `distribution/install-chromium-helper.mjs`. **Chrome/Brave GitHub Release
-  published 2026-12-29** — `browser-extension-v1.0.0` prerelease in `Musila-ke/MyExodus-Releases`
-  with `myexodus-chromium-1.0.0.zip`, `myexodus-firefox-1.0.0.zip` and
-  `install-chromium-helper.mjs` (downloaded back: sha256 matches §1, byte-identical); release notes
-  say "Load unpacked", not a store install; prerelease so `releases/latest` stays `policy-000065`
+  published 2026-12-31** — `browser-extension-v1.0.2` prerelease in `Musila-ke/MyExodus-Releases`
+  (published 13:50:36 UTC, target main) with `myexodus-chromium-1.0.2.zip` (`6312a860…4b46`),
+  `myexodus-firefox-1.0.2.zip` (`bf79e58c…6737`) and `install-chromium-helper.mjs`
+  (`dc703494…6417`, byte-identical to the 1.0.0/1.0.1 asset); sha256 matches §1. It supersedes
+  `browser-extension-v1.0.1` (which carries a superseded note and stays as a prerelease;
+  `browser-extension-v1.0.0` also stays as a superseded prerelease from 2026-12-29). Release notes
+  say "Load unpacked", not a store install; prerelease so `releases/latest` stays `policy-000069`
   (verified). **Store listing/submission is owner-gated** (needs the store developer accounts; real
   store extension IDs come from the listings and must be added to `MX_BROWSER_CHROMIUM_EXTENSION_IDS`
   for CORS, then the functions redeployed).
@@ -232,11 +282,11 @@ browser's blocked-page error, and the block-page display is not counted there.
 | Telemetry/privacy/consent bounds | PASS (unit + emulator; packed checks on pages/canary) | `browser-extension-telemetry.md` |
 | Private-window coverage (Rev 2.2) | PASS on packed builds (Chrome 150 + Firefox 162; Edge/Brave/Opera 68/68) | §3 above, `tests/unit/status.test.mjs` |
 | Host-permission dialog on Chromium | PASS with operator click; AX auto-allow when host is Accessibility-trusted | §4 above |
-| Packed-build five-browser suite, signed/packed artifacts 1.0.0 | PASS on the Step 15c zips (Chrome/Edge/Brave/Opera 68/68, Firefox 41/41); rebuilt-zip re-run 2026-12-29: Firefox 41/41 PASS, Chromium 68/68 PASS (operator Allow click) | §3 above + re-run, `step15/results/` |
+| Packed-build five-browser suite, signed/packed artifacts 1.0.2 | PASS on the 1.0.2 zips (2026-12-31): Firefox 41/41; Chrome/Edge/Brave/Opera 68/68 each (operator Allow click, AX host untrusted); 1.0.1 and 1.0.0 re-runs in §3 history | §3 above + re-run, `step15/results/` |
 | Secret/debug scan of the production package | PASS | §1 above |
 | Production backend deploy (functions + env + control key) | PASS — deployed 2026-12-28 18:49 UTC (`mxBrowserApi`, `browserUninstallNotifyTrigger`, `browserUninstallNotifySweep`, hosting; env `functions/.env.myexodus-53804`), `mxBrowserApi` redeployed 18:53 UTC with `MX_BROWSER_CHROMIUM_EXTENSION_IDS=ghcgmgjnagdklahhcfnhjecoecigdfch`; CORS allow-origin verified for the listed ID, OPTIONS 204, unlisted origin rejected | runbook §2–§3 |
 | Dataset v1 production publish | PASS — published 2026-12-28 18:50 UTC: version 1, 7 chunks, 3,165,998 B, pack sha256 `42bc2fb27f0480542c3279bbc39d09a130a4b90e4d84dca4f516ff21fce43aed`, etag `"68d795c76120280c6b731be790d4c272c332c3102d72e080f043381b26c85aa0"`; manifest body byte-identical to `manifest.jcs.txt`; pack 200 `application/gzip` immutable + conditional 304 | `browser-extension-dataset-publisher.md`, runbook §5 |
-| Chrome/Brave GitHub Release + Firefox ZIP (D2) | PASSED 2026-12-29 — `browser-extension-v1.0.0` prerelease (`Musila-ke/MyExodus-Releases`): `myexodus-chromium-1.0.0.zip` `a5a57e75…0714` 635,523 B, `myexodus-firefox-1.0.0.zip` `702e72be…98bc` 635,643 B, `install-chromium-helper.mjs` 5,079 B — re-downloaded byte-identical to §1; prerelease keeps `releases/latest` at `policy-000065` | §5, runbook §6.4 |
+| Chrome/Brave GitHub Release + Firefox ZIP (D2) | PASSED 2026-12-31 — `browser-extension-v1.0.2` prerelease (`Musila-ke/MyExodus-Releases`, published 13:50:36 UTC, target main): `myexodus-chromium-1.0.2.zip` `6312a860…4b46` 638,561 B, `myexodus-firefox-1.0.2.zip` `bf79e58c…6737` 638,682 B, `install-chromium-helper.mjs` `dc703494…6417` 5,079 B — sha256 matches §1; `browser-extension-v1.0.1` carries a superseded note; prerelease keeps `releases/latest` at `policy-000069`. Earlier: `browser-extension-v1.0.0` prerelease 2026-12-29 | §5, runbook §6.4 |
 | Store listings and submission (Edge/Opera/AMO) | OWNER-GATED | §5 above; runbook §6 |
 | Windows 11 reference machine / 1,000-device load test | BLOCKED / NOT_RUN | D7 (no machine); load/perf measurements recorded for this Mac only |
 | X6532 Android↔browser end-to-end user scenario (#186) | PASS live (2026-12-28/29) — paired → sync → block → telemetry → summary-card render; unpair request deny + approve, revoked cleanup + ack, uninstall signal + replay idempotency (§6.1); pairing consumed — re-pair needed for further browser legs | §6.1 below, task #186 |
@@ -563,6 +613,14 @@ was re-run end to end from the phone toggles:
   and the `extensionVersion` reported to `browserDevices` per paired device — there is no
   per-download identity. No in-extension self-update exists: updating is re-download + reload
   unpacked (Chromium) or the store when listings exist.
+- **Extension 1.0.2 artifacts (2026-12-31):** `browser-extension-v1.0.2` (prerelease) carries the
+  #214–#221 fix-wave zips (`6312a860…4b46` / `bf79e58c…6737`) re-validated by all five packed legs
+  (§3) and the unit gates (§2). `browser-extension-v1.0.1` is marked superseded. The extension ID in
+  an existing Chrome profile does not change (manifest `key` unchanged — the unpacked reload keeps
+  its pairing; the owner replaced the folder contents and clicked Reload, no re-pair). The live
+  `~/Documents/MyExodus Extension/` copy was replaced in place with the 1.0.2 zips and unpacked
+  folder. No in-extension self-update: updating is re-download + reload unpacked (Chromium) or the
+  store when listings exist.
 - **No extension remote diagnostics rail** through Step 14 (closed-token console warnings + local
   bounded telemetry only); `diagnostics-coverage.md` notes it.
 - **#187 browser partner alerts live legs (§6.2, 2026-12-29):** the three jobs (`PRIVATE_WINDOW_LOST`,

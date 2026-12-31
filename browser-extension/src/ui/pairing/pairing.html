@@ -35,6 +35,16 @@
         </ul>
       </div>
 
+      <div class="phase" id="phase-already_paired" data-hidden="true">
+        <div class="row"><span class="row-label">Device name</span><span class="row-value" id="paired-label">—</span></div>
+        <div class="row"><span class="row-label">Device ID</span><span class="row-value mono" id="paired-device">—</span></div>
+        <div class="actions">
+          <a class="btn btn-primary" href="options.html">Open settings</a>
+          <button class="btn btn-secondary" id="pair-again" type="button">Pair again (replaces this pairing)</button>
+        </div>
+        <p class="hint" id="paired-status" role="status"></p>
+      </div>
+
       <div class="phase" id="phase-awaiting_scan" data-hidden="true">
         <canvas id="qr" class="qr-canvas" width="560" height="560" role="img" aria-label="Pairing QR code"></canvas>
         <p class="hint">On your phone, open MyExodus and scan this code directly from the screen.</p>

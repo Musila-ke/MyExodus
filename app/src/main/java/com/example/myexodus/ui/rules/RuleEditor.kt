@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.myexodus.R
 import com.example.myexodus.blocking.RulesRepository
+import com.example.myexodus.browser.policy.BrowserRuleDomains
 import com.example.myexodus.blocking.UrlPattern
 import com.example.myexodus.blocking.usage.PlatformUsageReader
 import com.example.myexodus.blocking.usage.UsageAccountingEngine
@@ -237,6 +238,17 @@ fun RuleEditorScreen(
         // website check. Without a limit, a website keeps V1 semantics (a path-scoped block is
         // a legitimate blocklist target, and the metering engine never sees the rule).
         var storedTarget = value
+        if (!isApp && !limitOn) {
+            // The host is stored lowercased/canonical (2026-12-30: a verbatim `Instagram.com`
+            // made the browser extension reject the whole policy). A host that is not a valid
+            // domain can neither be blocked nor compiled — refuse it here.
+            val normalized = BrowserRuleDomains.normalizedTarget(value)
+            if (normalized == null) {
+                error = EditorError(invalidTargetMessage)
+                return
+            }
+            storedTarget = normalized
+        }
         if (!isApp && limitOn) {
             when (val check = siteLimitTarget(value, psl, siteLimitPatternsOf(existingRules, psl, initial?.ruleId))) {
                 is SiteLimitCheck.Ok -> storedTarget = check.host
@@ -1218,9 +1230,10 @@ internal fun composeRuleFields(
 }
 
 /**
- * Website targets are stored as typed; validation only rejects what can never match — the
- * engine's parser (unparseable text, whitespace) or a host with no dot, which no browser
- * address produces.
+ * Website targets are stored canonicalized by the editor ([BrowserRuleDomains.normalizedTarget]):
+ * host lowercased/punycoded, scheme, port and path as typed. This check only rejects what can
+ * never match — the engine's parser (unparseable text, whitespace) or a host with no dot,
+ * which no browser address produces.
  */
 internal fun isValidWebsiteTarget(raw: String): Boolean {
     if (raw.isEmpty() || raw.any { it.isWhitespace() }) return false

@@ -1,15 +1,19 @@
 'use strict';
-// Approximate category telemetry ingestion (plan §4.13, §8.7, §8.12): one revision per
+// Approximate block-page telemetry ingestion (plan §4.13, §8.7, §8.12): one revision per
 // batch, batch-ID dedupe for 35 days, server-side hourly (20) and daily (2,000) caps per
 // device/category, account-timezone received-day bucket and the per-account daily aggregate
-// the partner summary reads. Filtering never depends on this route.
+// the partner summary reads. Owner directive 2026-12-31 (Decision 12 amendment): a batch may
+// also carry `sites` — per-host personal-rule block counts stored in the per-account-day
+// browserBlockSites doc. Filtering never depends on this route.
 
+const { randomUUID } = require('node:crypto');
 const { sha256Hex } = require('./crypto');
 const {
   TELEMETRY_CATEGORIES,
   isUuid,
   isUint64Decimal,
   isNonNegativeInt,
+  isSiteHost,
   hasExactKeys,
 } = require('./validators');
 const { ApiError } = require('./errors');
@@ -20,6 +24,8 @@ const {
   TELEMETRY_HOURLY_CAP,
   TELEMETRY_BATCH_CAP,
   TELEMETRY_DAILY_CAP,
+  BLOCK_SITES_MAX_HOSTS_PER_DAY,
+  BLOCK_ALERT_COOLDOWN_MS,
   idempotencyRef,
   idempotencyRecord,
   idempotencyReplay,
@@ -30,14 +36,21 @@ const {
   telemetryHourDocId,
   telemetryDeviceDayDocId,
   telemetryAccountDayDocId,
+  blockSitesDocId,
 } = require('./store');
 const { verifyDeviceRequest } = require('./auth');
+const { KIND_SITE_BLOCKED } = require('./browser-alerts');
 
 const EVENTS_KEYS = ['batchId', 'policyRevision', 'counts'];
+const EVENTS_SITE_KEYS = ['batchId', 'policyRevision', 'counts', 'sites'];
 const COUNT_KEYS = ['categoryId', 'countDelta'];
+const SITE_KEYS = ['host', 'countDelta'];
+const BLOCK_SITES_MAX_ROWS = BLOCK_SITES_MAX_HOSTS_PER_DAY;
 
+/** Validates the body and returns the optional sites rows (null when absent). */
 function validateEventsBody(body) {
-  if (!hasExactKeys(body, EVENTS_KEYS) || !isUuid(body.batchId) ||
+  const hasSites = hasExactKeys(body, EVENTS_SITE_KEYS);
+  if (!(hasSites || hasExactKeys(body, EVENTS_KEYS)) || !isUuid(body.batchId) ||
       !isUint64Decimal(body.policyRevision) || !Array.isArray(body.counts)) {
     throw new ApiError('VALIDATION_FAILED');
   }
@@ -58,6 +71,26 @@ function validateEventsBody(body) {
   if (body.counts.some((row) => row.countDelta > TELEMETRY_BATCH_CAP)) {
     throw new ApiError('TELEMETRY_BATCH_TOO_LARGE');
   }
+  if (!hasSites) return null;
+  // Site rows are personal-rule detail for the category total in the same batch.
+  if (!seen.has('personal_rule')) throw new ApiError('VALIDATION_FAILED');
+  if (!Array.isArray(body.sites) || body.sites.length < 1 || body.sites.length > BLOCK_SITES_MAX_ROWS) {
+    throw new ApiError('VALIDATION_FAILED');
+  }
+  const seenHosts = new Set();
+  for (const row of body.sites) {
+    if (!hasExactKeys(row, SITE_KEYS) || !isSiteHost(row.host) || seenHosts.has(row.host)) {
+      throw new ApiError('VALIDATION_FAILED');
+    }
+    if (!isNonNegativeInt(row.countDelta) || row.countDelta < 1) {
+      throw new ApiError('VALIDATION_FAILED');
+    }
+    seenHosts.add(row.host);
+  }
+  if (body.sites.some((row) => row.countDelta > TELEMETRY_BATCH_CAP)) {
+    throw new ApiError('TELEMETRY_BATCH_TOO_LARGE');
+  }
+  return body.sites;
 }
 
 function countsOf(snap) {
@@ -80,7 +113,7 @@ async function ingestEvents(ctx) {
     nowMs: ctx.nowMs,
   });
   const body = ctx.body;
-  validateEventsBody(body);
+  const sites = validateEventsBody(body);
   const { deviceId } = ctx.params;
   const method = ctx.method;
   const path = ctx.path;
@@ -117,12 +150,40 @@ async function ingestEvents(ctx) {
     const hourRef = ctx.db.doc(`${COL.telemetryHourly}/${telemetryHourDocId(deviceId, day, bucket.hour)}`);
     const deviceDayRef = ctx.db.doc(`${COL.telemetryDeviceDaily}/${telemetryDeviceDayDocId(deviceId, day)}`);
     const accountDayRef = ctx.db.doc(`${COL.telemetryAccountDaily}/${telemetryAccountDayDocId(device.accountUid, day)}`);
-    const [hourSnap, deviceDaySnap, accountDaySnap] = await Promise.all([
+    const sitesRef = ctx.db.doc(`${COL.blockSites}/${blockSitesDocId(device.accountUid, day)}`);
+    const cooldownRef = ctx.db.doc(`${COL.blockAlertCooldowns}/${device.accountUid}`);
+    const [hourSnap, deviceDaySnap, accountDaySnap, sitesSnap, cooldownSnap] = await Promise.all([
       tx.get(hourRef), tx.get(deviceDayRef), tx.get(accountDayRef),
+      sites === null ? Promise.resolve(null) : tx.get(sitesRef),
+      sites === null ? Promise.resolve(null) : tx.get(cooldownRef),
     ]);
     const hourCounts = countsOf(hourSnap);
     const deviceDayCounts = countsOf(deviceDaySnap);
     const accountDayCounts = countsOf(accountDaySnap);
+    let sitesNext = null;
+    let cooldownNext = null;
+    let alertHosts = [];
+    if (sites !== null) {
+      const priorSites = sitesSnap && sitesSnap.exists ? sitesSnap.get('sites') : null;
+      sitesNext = priorSites && typeof priorSites === 'object' ? { ...priorSites } : {};
+      for (const row of sites) {
+        const existing = sitesNext[row.host];
+        const existingCount = existing && typeof existing === 'object' ? Number(existing.count) || 0 : 0;
+        if (!existing && Object.keys(sitesNext).length >= BLOCK_SITES_MAX_HOSTS_PER_DAY) continue;
+        sitesNext[row.host] = { count: existingCount + row.countDelta, lastReceivedAtServerMs: nowMs };
+      }
+      // Prune expired cooldown entries; hosts not in cooldown queue a partner alert job.
+      const priorCooldown = cooldownSnap && cooldownSnap.exists ? cooldownSnap.get('hosts') : null;
+      cooldownNext = {};
+      if (priorCooldown && typeof priorCooldown === 'object') {
+        for (const [host, lastMs] of Object.entries(priorCooldown)) {
+          if (typeof lastMs === 'number' && nowMs - lastMs < BLOCK_ALERT_COOLDOWN_MS) {
+            cooldownNext[host] = lastMs;
+          }
+        }
+      }
+      alertHosts = sites.map((row) => row.host).filter((host) => cooldownNext[host] === undefined);
+    }
 
     const hourlyExceeded = body.counts.some((row) =>
       (Number(hourCounts[row.categoryId]) || 0) + row.countDelta > TELEMETRY_HOURLY_CAP);
@@ -162,6 +223,28 @@ async function ingestEvents(ctx) {
     tx.set(accountDayRef, {
       accountUid: device.accountUid, day, counts: accountDayNext, updatedAtServerMs: nowMs,
     }, { merge: true });
+    if (sitesNext !== null) {
+      tx.set(sitesRef, { accountUid: device.accountUid, day, sites: sitesNext, updatedAtServerMs: nowMs }, { merge: true });
+    }
+    for (const host of alertHosts) {
+      tx.set(ctx.db.doc(`${COL.permissionNotifications}/${randomUUID()}`), {
+        deviceId,
+        accountUid: device.accountUid,
+        kind: KIND_SITE_BLOCKED,
+        host,
+        status: 'PENDING',
+        attempts: 0,
+        createdAtServerMs: nowMs,
+        updatedAtMs: nowMs,
+      });
+      cooldownNext[host] = nowMs;
+    }
+    if (alertHosts.length > 0) {
+      // Full replace (no merge): merge would keep pruned hosts alive in the nested map.
+      tx.set(cooldownRef, {
+        accountUid: device.accountUid, hosts: cooldownNext, updatedAtServerMs: nowMs,
+      });
+    }
     tx.set(batchRef, {
       batchId: body.batchId,
       deviceId,
@@ -169,13 +252,16 @@ async function ingestEvents(ctx) {
       policyRevision: body.policyRevision,
       bodyDigest,
       counts: acceptedCounts,
+      ...(sites !== null
+        ? { sites: sites.map((row) => ({ host: row.host, countDelta: row.countDelta })) }
+        : {}),
       response: responseBody,
       receivedDay: day,
       createdAtServerMs: nowMs,
       expiresAtServerMs: nowMs + TELEMETRY_BATCH_RETENTION_MS,
     });
     tx.set(idemRef, idempotencyRecord({ method, path, bodyDigest, status: 200, body: responseBody, nowMs }));
-    return { status: 200, body: responseBody };
+    return { status: 200, body: responseBody, alertsQueued: alertHosts.length };
   });
 
   if (outcome.replay) {
@@ -195,6 +281,11 @@ async function ingestEvents(ctx) {
     device: hashForLog(deviceId),
     duplicate: outcome.body.duplicate,
   });
+  for (let i = 0; i < (outcome.alertsQueued || 0); i += 1) {
+    logEvent(ctx.deps, 'info', 'permission_alert_queued', {
+      device: hashForLog(deviceId), kind: KIND_SITE_BLOCKED,
+    });
+  }
   return { status: outcome.status, json: outcome.body };
 }
 

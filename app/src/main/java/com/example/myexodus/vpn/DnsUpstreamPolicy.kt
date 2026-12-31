@@ -7,8 +7,9 @@ import java.net.InetAddress
  * Upstream DNS selection and bounded-retry policy (ADR #318, ADR #350). A hardcoded resolver
  * list is a single point of failure: networks that block or intercept 8.8.8.8 (public-Wi-Fi
  * portals, carrier filters) broke all resolution. Queries try the hardcoded primary first,
- * then the current network's own resolvers, then independent public fallbacks, one attempt
- * per second, and fail with SERVFAIL once the whole chain is spent instead of hanging.
+ * then the current network's own resolvers, then independent public fallbacks, with a fast
+ * first retry ([FIRST_RETRY_HEDGE_MS]) and one attempt per second after that, and fail with
+ * SERVFAIL once the whole chain is spent instead of hanging.
  *
  * Blocked names are answered locally before this policy is consulted, so fallback queries
  * only ever carry names the user is allowed to resolve.
@@ -17,6 +18,17 @@ object DnsUpstreamPolicy {
 
     /** One retransmission per second per upstream candidate. */
     const val RETRY_INTERVAL_MS = 1_000L
+
+    /**
+     * Hedge for the first retry (owner-approved 2026-12-31): on a slow Wi-Fi path the primary's
+     * answer often lands after the 1 s window, so the first re-send goes out early instead of
+     * waiting the full interval; late answers are still accepted ([acceptsAnswer]).
+     */
+    const val FIRST_RETRY_HEDGE_MS = 300L
+
+    /** Delay before the next retry, given the sends so far ([attempts] counts the first send). */
+    fun retryDelayMs(attempts: Int): Long =
+        if (attempts <= 1) FIRST_RETRY_HEDGE_MS else RETRY_INTERVAL_MS
 
     /** Public fallbacks after the primary and network resolvers (ADR #350). */
     val FALLBACK_DNS_V4: List<InetAddress> =

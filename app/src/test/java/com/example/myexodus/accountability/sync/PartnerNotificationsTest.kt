@@ -943,6 +943,57 @@ class PartnerNotificationsTest {
         )
     }
 
+    /** #220 (owner directive 2026-12-31): a personal-rule site blocked on the laptop browser
+     *  names the host in the body; unlocked names the partner, the lockscreen public copy
+     *  stays the generic host sentence, and a hostless site alert posts nothing. */
+    @Test
+    fun browserAlertSiteBlocked_namesTheHost_andHostlessPostsNothing() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        PartnerNotifications.notifyBrowserAlert(
+            context, "site-blocked", PartnerPushParser.KIND_SITE_BLOCKED, PAIR_ID, PARTNER_NAME,
+            "instagram.com",
+        )
+        val named = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("browser-alert", "site-blocked")
+        }.notification
+        assertEquals(
+            context.getString(
+                R.string.partner_browser_alert_site_blocked_named, PARTNER_NAME, "instagram.com",
+            ),
+            named.extras.getString(Notification.EXTRA_TEXT),
+        )
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_site_blocked, "instagram.com"),
+            named.publicVersion!!.extras.getString(Notification.EXTRA_TEXT),
+        )
+        val tap = shadowOf(named.contentIntent).savedIntent
+        assertEquals(VIEW_RULES, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER_VIEW))
+        assertEquals(PAIR_ID, tap.getStringExtra(MainActivity.EXTRA_OPEN_PARTNER))
+
+        PartnerNotifications.notifyBrowserAlert(
+            context, "site-blocked-generic", PartnerPushParser.KIND_SITE_BLOCKED, host = "tiktok.com",
+        )
+        val generic = manager.activeNotifications.first {
+            it.tag == PartnerNotifications.partnerTag("browser-alert", "site-blocked-generic")
+        }.notification
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_title),
+            generic.extras.getString(Notification.EXTRA_TITLE),
+        )
+        assertEquals(
+            context.getString(R.string.partner_browser_alert_site_blocked, "tiktok.com"),
+            generic.extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        val before = manager.activeNotifications.size
+        PartnerNotifications.notifyBrowserAlert(
+            context, "site-blocked-hostless", PartnerPushParser.KIND_SITE_BLOCKED, PAIR_ID,
+            PARTNER_NAME,
+        )
+        assertEquals("a hostless site alert posts nothing", before, manager.activeNotifications.size)
+    }
+
     @Test
     fun syncStatusChannel_isLowImportance() {
         // Unit tests run the debug variant (BuildConfig.DEBUG = true), so the debug gate

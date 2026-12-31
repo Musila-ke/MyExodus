@@ -39,11 +39,52 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-30):** `policy-000068` (sequence 68, OFFER 96/1.1.94, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v96` is the matching APK; publisher state
-`{highestPolicySequence: 68, highestVersionCode: 96}`. `policy-000058` is burned (wrong
+**Current head (2026-12-31):** `policy-000069` (sequence 69, OFFER 97/1.1.95, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v97` is the matching APK; publisher state
+`{highestPolicySequence: 69, highestVersionCode: 97}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2026-12-31 (v97/1.1.95).** Carries the #214–#221 fix wave (ADR #383
+#214–#220, ADR #384 #221): DNS first-retry hedge + exhaustion debounce (#214), canonical website
+domains + already-paired guard + push-wake diagnostics (#215), Rules & blocks copy (#216),
+per-host block reporting for personal-rule sites (#217), extension sync 1 min (#219), partner
+push on personal-rule site blocked (#220), and the Delete control for revoked/removed browser
+devices (#221). Release notes "v97 (1.1.95): The Desktop browsers list now has a Delete button
+for revoked and removed browsers. When the browser on the laptop blocks a site you added as a
+personal rule, your partner gets a notification right away. DNS retry handling is more
+reliable, and the desktop extension now syncs about a minute after a rule change. No action
+needed." Gates before publish: full JVM suite BUILD SUCCESSFUL (3,323 tests / 0 failures / 0
+errors / 0 skipped, 21 new); `:app:lintDebug` alone "No issues found." (13m 6s); Opengrep 0
+findings (676 files, 7 rules); Gitleaks 0 leaks (history + worktree flags only the gitignored
+`functions/.env.*` ×2); Trivy app lockfile 47 (43H/4C, baseline identical), functions 0,
+browser-extension 0; `UpdatePolicyTest` 27/27 after signing (`security-scans-2026-12-31.md`).
+Built with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`: versionCode 97 /
+versionName 1.1.95, APK 56,110,330 bytes, SHA-256
+`52291f7878b214734277e41586f1ac2a1f78ef5eb64e6478f7c7d70739ba7230`. `artifact-v97` published as
+an immutable prerelease (`app-release.apk`, 56,110,330 B); `policy-000069` published as latest
+with `update-manifest.json` (1,354 B, SHA-256
+`e3add72ec0f8751afd8008ce64fa0673033a3b04ffa5a1d6e706eb8ea05576bb`, payload `policySequence`
+69, mode OFFER, cohort salt `3dfcd94c41367bfba93b3053de753399`, rollout 100,
+issuedAtEpochSeconds 1798725821) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000068 (`dataset-root.json` 2,187 B `fd6ae602…`,
+`dataset-snapshot.json` 551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`,
+`dataset-timestamp.json` 555 B `aead84ca…`; sequence-5 envelopes). Verified anonymously: the
+live `/releases/latest/download/update-manifest.json` is byte-identical to the local envelope
+and decodes to sequence 69, OFFER 97/1.1.95 at rollout 100; the anonymous `artifact-v97`
+download is 56,110,330 bytes with SHA-256 `52291f78…`; the four dataset assets download
+byte-identical. **X6532 device leg (pre-publish, on the exact artifact):** installed -r
+v97/1.1.95; Desktop browsers → the revoked e2e browser device shows the **Delete** button →
+confirm dialog → "Browser removed from your list." → device gone from the list (owner's
+paired Chrome `67a13100…` remains); the revoked device's ack (`revocation.ack`, remaining
+owned dynamic rules 0, receipt `80117e89-…`) arrived 28 s later via the 1-minute sync; browser
+telemetry `browser/devices_loaded count:2` landed in `telemetryEvents` (installId
+`elH36jDzTQSEEYDqBzaug0`, vc97, 16:56:51 EAT, received 16:57:39 EAT) proving the
+`ingestTelemetry` browser-area validator fix live; `browser/device_dismissed` recorded locally
+at delete time, upload pending at publish (next periodic pass). `scripts/rotation-guard.sh`
+clean (accelerometer_rotation=0). Functions deployed the same day: browser functions 12:24 UTC,
+full `functions` deploy 13:50:59–13:52:10 UTC (all 61 functions, incl. `ingestTelemetry`
+13:52:00 UTC). Details: ADR #383, #384, `security-scans-2026-12-31.md`.
 
 **Publication record, 2026-12-30 (v96/1.1.94).** Carries ADR #382 (owner directive:
 extension browser alerts — uninstall removal signal, host access lost, private-window lost —

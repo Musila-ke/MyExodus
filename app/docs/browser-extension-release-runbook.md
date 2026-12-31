@@ -1,15 +1,20 @@
 # Browser Extension Release Runbook — Owner-Gated Production Steps (Step 15)
 
-*Status 2026-12-28 — EXECUTED (owner-approved): §2 backend deploy (`mxBrowserApi`,
-`browserUninstallNotifyTrigger`, `browserUninstallNotifySweep`, hosting) 18:49 UTC, env
+*Status 2026-12-31 — EXECUTED (owner-approved): §2 backend deploy (`mxBrowserApi`,
+`browserUninstallNotifyTrigger`, `browserUninstallNotifySweep`, hosting) 18:49 UTC 2026-12-28, env
 `functions/.env.myexodus-53804` written, `mxBrowserApi` redeployed 18:53 UTC with
 `MX_BROWSER_CHROMIUM_EXTENSION_IDS=ghcgmgjnagdklahhcfnhjecoecigdfch`; §3 post-deploy checks
 passed (health 200, dnr-probe 204, manifest 200 byte-identical, pack 200 + conditional 304,
 CORS allow-origin for the listed ID); §5 dataset v1 published 18:50 UTC (7 chunks, 3,165,998 B,
-etag `68d795c7…`). §6 item 4 DONE 2026-12-29: **current prerelease `browser-extension-v1.0.1`** in
-`Musila-ke/MyExodus-Releases` with `myexodus-chromium-1.0.1.zip`, `myexodus-firefox-1.0.1.zip`
-and `install-chromium-helper.mjs` ("Load unpacked" notes; prerelease keeps `releases/latest` at
-`policy-000066`); `browser-extension-v1.0.0` is marked superseded (predates #198).
+etag `68d795c7…`). Functions redeployed 2026-12-31: browser functions (mxBrowserApi,
+browserPermissionNotifyTrigger/Sweep, browserUninstallNotifyTrigger/Sweep) 12:24 UTC, then a full
+`functions` deploy 13:50:59–13:52:10 UTC (all 61 functions, incl. the `ingestTelemetry`
+browser-area validator fix at 13:52:00 UTC and the #217/#220 backend changes). §6 item 4 DONE
+2026-12-31: **current prerelease `browser-extension-v1.0.2`** in `Musila-ke/MyExodus-Releases`
+with `myexodus-chromium-1.0.2.zip`, `myexodus-firefox-1.0.2.zip` and
+`install-chromium-helper.mjs` ("Load unpacked" notes; prerelease keeps `releases/latest` at
+`policy-000069`); `browser-extension-v1.0.1` and v1.0.0 are marked superseded (they predate
+#198 / the #214–#221 fix wave).
 Still OWNER-GATED: §6 store listings/submission (Edge/Opera/AMO). Release
 artifacts are green (`browser-extension-release-validation.md`, §6 table); plan refs: §7
 Step 15, §13.2, §13.5, §14, §17.*
@@ -128,25 +133,28 @@ npm run publish:dataset -- \
 
 ## 6. Store listings and submission
 
-1. **Mozilla AMO (free)**: upload `build/myexodus-firefox-1.0.0.zip`; `web-ext lint` 0/0/0; the
+1. **Mozilla AMO (free)**: upload `build/myexodus-firefox-1.0.2.zip`; `web-ext lint` 0/0/0; the
    manifest carries the stable gecko id `myexodus-browser-extension@myexodus-53804.web.app` and
    `data_collection_permissions`. Firefox origins stay allowed by pattern.
-2. **Edge Add-ons**: upload `build/myexodus-chromium-1.0.0.zip`; Partner Center assigns the
+2. **Edge Add-ons**: upload `build/myexodus-chromium-1.0.2.zip`; Partner Center assigns the
    extension ID — record it in `browser-extension-backend.md`.
 3. **Opera Add-ons**: upload the same Chromium ZIP; record the ID the same way.
-4. **Chrome / Brave (D2)**: no store listing — attach `build/myexodus-chromium-1.0.1.zip` and
+4. **Chrome / Brave (D2)**: no store listing — attach `build/myexodus-chromium-1.0.2.zip` and
    `browser-extension/distribution/install-chromium-helper.mjs` to the GitHub Release; release
    notes say "Load unpacked" (not a store install); sha256 values as in
    `browser-extension-release-validation.md` §1. Also attach the Firefox ZIP the same way.
-   **DONE 2026-12-29 — current: `browser-extension-v1.0.1`** **prerelease** in
-   `Musila-ke/MyExodus-Releases` (keeps `/releases/latest` at `policy-000066`; verified) with
-   `myexodus-chromium-1.0.1.zip` (636,107 B, sha256 `5b2d7dfc…e4ab`), `myexodus-firefox-1.0.1.zip`
-   (636,229 B, `eb129f8f…7826`) and `install-chromium-helper.mjs` (5,079 B, unchanged). Supersedes
-   `browser-extension-v1.0.0` (635,523 / 635,643 B, `a5a57e75…0714` / `702e72be…98bc`), which
-   predates the #198 status-truthfulness fix and carries a superseded note on its body. The same
-   artifacts are copied to `~/Documents/MyExodus Extension/` (both zips, the helper, unpacked
-   `chromium-1.0.1/`). Download visibility is aggregate only: GitHub asset `download_count` via
-   `https://api.github.com/repos/Musila-ke/MyExodus-Releases/releases/tags/browser-extension-v1.0.1`
+   **DONE 2026-12-31 — current: `browser-extension-v1.0.2`** **prerelease** in
+   `Musila-ke/MyExodus-Releases` (published 13:50:36 UTC, target main; keeps `/releases/latest` at
+   `policy-000069`; verified) with `myexodus-chromium-1.0.2.zip` (638,561 B, sha256
+   `6312a860…4b46`), `myexodus-firefox-1.0.2.zip` (638,682 B, `bf79e58c…6737`) and
+   `install-chromium-helper.mjs` (5,079 B, sha256 `dc703494…6417`, unchanged). Supersedes
+   `browser-extension-v1.0.1` (636,107 / 636,229 B, `5b2d7dfc…e4ab` / `eb129f8f…7826`) —
+   superseded note on its body — which in turn superseded `browser-extension-v1.0.0` (635,523 /
+   635,643 B, `a5a57e75…0714` / `702e72be…98bc`). The same artifacts are copied to
+   `~/Documents/MyExodus Extension/` (both 1.0.2 zips, the helper, unpacked `chromium-1.0.2/`;
+   the live-loaded folder was replaced in place — same extension ID, no re-pair). Download
+   visibility is aggregate only: GitHub asset `download_count` via
+   `https://api.github.com/repos/Musila-ke/MyExodus-Releases/releases/tags/browser-extension-v1.0.2`
    (anonymous) plus the `extensionVersion` each paired device reports to `browserDevices`. There is
    no in-extension self-update — updating is re-download + reload unpacked (or the store later).
    `node install-chromium-helper.mjs --dir <extracted folder>` opens `chrome://extensions/` and
@@ -170,7 +178,7 @@ npm run publish:dataset -- \
   Until then, monitoring is manual in Cloud Logs Explorer (filter `area="browserApi"`); the
   §14.2 metrics and §14.3 alert list are the target set.
 - Extension download/install visibility (aggregate only): GitHub asset `download_count` via the
-  anonymous Releases API (`https://api.github.com/repos/Musila-ke/MyExodus-Releases/releases/tags/browser-extension-v1.0.1`)
+  anonymous Releases API (`https://api.github.com/repos/Musila-ke/MyExodus-Releases/releases/tags/browser-extension-v1.0.2`)
   and the `extensionVersion` field each paired device reports to `browserDevices`. There is no
   per-download identity and no in-extension self-update.
 - Partner-facing rule (§14.3): no partner alerts for missed check-in, closed browser, sleep,
@@ -187,7 +195,7 @@ npm run publish:dataset -- \
 - [x] No `mxBrowserApi configuration missing or invalid` log, no 503 — 2026-12-28 (§3)
 - [x] CORS allow-origin returned for each registered Chromium extension ID (and Firefox pattern) — 2026-12-28 for the listed ID `ghcgmgjnagdklahhcfnhjecoecigdfch` (header)
 - [ ] Store listing IDs recorded in `browser-extension-backend.md`; env updated + redeployed
-- [x] GitHub Release assets + sha256 match `browser-extension-release-validation.md` §1 — verified 2026-12-29 on `browser-extension-v1.0.1` (prerelease; `browser-extension-v1.0.0` superseded, assets kept with a superseded note; `releases/latest` stays `policy-000066`)
+- [x] GitHub Release assets + sha256 match `browser-extension-release-validation.md` §1 — verified 2026-12-31 on `browser-extension-v1.0.2` (prerelease; `browser-extension-v1.0.1`/`v1.0.0` superseded, assets kept with a superseded note; `releases/latest` stays `policy-000069`)
 - [x] Then unblock task #186 (X6532 end-to-end scenario: browser pairing QR scan needs the owner
       holding the phone; see task #186) and #179 (device evidence) — #186 closed 2026-12-29
       (`browser-extension-release-validation.md` §6.1–§6.3); #179 closed 2026-12-29 (§6.4 trace)

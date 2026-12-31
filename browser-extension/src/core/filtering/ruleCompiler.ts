@@ -99,16 +99,20 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function validateDomain(raw: unknown, failure: 'dataset_invalid' | 'policy_invalid'): string {
-  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 253) throw new DnrCompileError(failure);
+function isValidDomain(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 253) return false;
   const labels = raw.split('.');
-  if (labels.length < 2) throw new DnrCompileError(failure);
+  if (labels.length < 2) return false;
   let allNumeric = true;
   for (const label of labels) {
-    if (!DOMAIN_LABEL_RE.test(label)) throw new DnrCompileError(failure);
+    if (!DOMAIN_LABEL_RE.test(label)) return false;
     if (!NUMERIC_LABEL_RE.test(label)) allNumeric = false;
   }
-  if (allNumeric) throw new DnrCompileError(failure);
+  return !allNumeric;
+}
+
+function validateDomain(raw: unknown, failure: 'dataset_invalid' | 'policy_invalid'): string {
+  if (!isValidDomain(raw)) throw new DnrCompileError(failure);
   return raw;
 }
 
@@ -187,13 +191,20 @@ function validateRedirectRule(rule: DnrRule, groupId: RuleGroupId, redirectBase:
     if (!redirect.extensionPath.startsWith(prefix)) throw new DnrCompileError('rule_invalid');
     suffix = redirect.extensionPath.slice(prefix.length);
   }
-  if (!(BLOCK_PAGE_CATEGORIES as readonly string[]).includes(suffix)) throw new DnrCompileError('rule_invalid');
   if (groupId === 'personal') {
-    if (suffix !== 'personal_rule' || rule.priority !== PRIORITIES.personalRedirect) {
+    if (rule.priority !== PRIORITIES.personalRedirect) {
+      throw new DnrCompileError('rule_invalid');
+    }
+    // v2 compiler: personal redirects carry `&host=<domain>` (block-page site reporting);
+    // the bare v1 suffix stays accepted so a stored v1 activation still validates.
+    if (suffix === 'personal_rule') return;
+    const hostPrefix = 'personal_rule&host=';
+    if (!suffix.startsWith(hostPrefix) || !isValidDomain(suffix.slice(hostPrefix.length))) {
       throw new DnrCompileError('rule_invalid');
     }
     return;
   }
+  if (!(BLOCK_PAGE_CATEGORIES as readonly string[]).includes(suffix)) throw new DnrCompileError('rule_invalid');
   if (!groupId.startsWith('category:')) throw new DnrCompileError('rule_invalid');
   const category = groupId.slice('category:'.length) as CategoryId;
   if (suffix !== category || rule.priority !== categoryPriorities(category).redirect) {
@@ -346,10 +357,12 @@ export async function compileDnrRules(input: CompileDnrInput): Promise<CompileDn
     seenIds.add(rule.id);
     rules.push(rule);
   };
-  const redirectTarget = (category: BlockPageCategory): DnrRedirect =>
-    redirectBase !== null
-      ? { url: `${redirectBase}/blocked.html?category=${category}` }
-      : { extensionPath: `/blocked.html?category=${category}` };
+  const redirectTarget = (category: BlockPageCategory, host?: string): DnrRedirect => {
+    const query = host === undefined ? `category=${category}` : `category=${category}&host=${host}`;
+    return redirectBase !== null
+      ? { url: `${redirectBase}/blocked.html?${query}` }
+      : { extensionPath: `/blocked.html?${query}` };
+  };
 
   for (const category of CATEGORY_ORDER) {
     if (!policy.categoryToggles[category]) continue;
@@ -378,7 +391,7 @@ export async function compileDnrRules(input: CompileDnrInput): Promise<CompileDn
     addRule({
       id: personalRedirectRuleId(index),
       priority: PRIORITIES.personalRedirect,
-      action: { type: 'redirect', redirect: redirectTarget('personal_rule') },
+      action: { type: 'redirect', redirect: redirectTarget('personal_rule', entry.domain) },
       condition: { requestDomains: [entry.domain], resourceTypes: ['main_frame'] },
     });
     addRule({

@@ -2,13 +2,19 @@
 // before first transmission, retries the exact body/batchId/requestId until accepted or
 // expired, enforces consent and maps server outcomes. Telemetry never blocks filtering.
 import { BrowserApiError } from '../api/errors.ts';
-import { sendEventsRequest, type EventsRequestBody, type EventsCountRow, type FetchLike } from '../api/client.ts';
+import {
+  sendEventsRequest,
+  type EventsRequestBody,
+  type EventsCountRow,
+  type EventsSiteRow,
+  type FetchLike,
+} from '../api/client.ts';
 import { utf8Encode } from '../crypto/encoding.ts';
 import { canonicalize } from '../crypto/jcs.ts';
 import { parseStrictJson, type JsonValue } from '../crypto/json.ts';
 import { sha256HexOf } from '../crypto/requestSigner.ts';
 import { loadActiveDeviceKeys } from '../crypto/deviceKeys.ts';
-import { isTelemetryCategory, TELEMETRY_CATEGORIES } from './blockPageMessage.ts';
+import { isTelemetryCategory, isTelemetryHost, TELEMETRY_CATEGORIES } from './blockPageMessage.ts';
 import {
   BATCH_MAX_COUNT_DELTA,
   OUTBOX_MAX_RETENTION_MS,
@@ -51,6 +57,8 @@ export interface TelemetryBatcherDeps {
 
 const MAX_BATCHES_PER_FLUSH = 16;
 
+const BATCH_MAX_SITE_ROWS = 50;
+
 function parsePendingBody(pending: TelemetryPendingBatchRecord): EventsRequestBody | null {
   let parsed: JsonValue;
   try {
@@ -62,9 +70,9 @@ function parsePendingBody(pending: TelemetryPendingBatchRecord): EventsRequestBo
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const record = parsed as { [key: string]: JsonValue };
   const keys = Object.keys(record);
-  if (keys.length !== 3 || !('batchId' in record) || !('policyRevision' in record) || !('counts' in record)) {
-    return null;
-  }
+  const hasSites = keys.length === 4 && 'sites' in record;
+  if (!hasSites && keys.length !== 3) return null;
+  if (!('batchId' in record) || !('policyRevision' in record) || !('counts' in record)) return null;
   if (record.batchId !== pending.batchId || record.policyRevision !== pending.policyRevision) return null;
   const rawCounts = record.counts;
   if (!Array.isArray(rawCounts) || rawCounts.length < 1 || rawCounts.length > TELEMETRY_CATEGORIES.length) {
@@ -90,7 +98,32 @@ function parsePendingBody(pending: TelemetryPendingBatchRecord): EventsRequestBo
     seen.add(row.categoryId);
     counts.push({ categoryId: row.categoryId, countDelta });
   }
-  return { batchId: pending.batchId, policyRevision: pending.policyRevision, counts };
+  if (!hasSites) return { batchId: pending.batchId, policyRevision: pending.policyRevision, counts };
+  if (!seen.has('personal_rule')) return null;
+  const rawSites = record.sites;
+  if (!Array.isArray(rawSites) || rawSites.length < 1 || rawSites.length > BATCH_MAX_SITE_ROWS) return null;
+  const seenHosts = new Set<string>();
+  const sites: EventsSiteRow[] = [];
+  for (const rawRow of rawSites) {
+    if (rawRow === null || typeof rawRow !== 'object' || Array.isArray(rawRow)) return null;
+    const row = rawRow as { [key: string]: JsonValue };
+    const rowKeys = Object.keys(row);
+    if (rowKeys.length !== 2 || !('host' in row) || !('countDelta' in row)) return null;
+    const host = row.host;
+    if (!isTelemetryHost(host) || seenHosts.has(host)) return null;
+    const countDelta = row.countDelta;
+    if (
+      typeof countDelta !== 'number' ||
+      !Number.isSafeInteger(countDelta) ||
+      countDelta < 1 ||
+      countDelta > BATCH_MAX_COUNT_DELTA
+    ) {
+      return null;
+    }
+    seenHosts.add(host);
+    sites.push({ host, countDelta });
+  }
+  return { batchId: pending.batchId, policyRevision: pending.policyRevision, counts, sites };
 }
 
 async function isPendingBodyIntact(pending: TelemetryPendingBatchRecord): Promise<boolean> {

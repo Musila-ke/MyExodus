@@ -53,6 +53,10 @@ import {
   MESSAGE_PAIRING_START,
   MESSAGE_PAIRING_STATE,
 } from '../../src/core/messages.ts';
+import {
+  CLEANUP_PENDING_ID,
+  writeCleanupPending,
+} from '../../src/core/revocation/cleanup.ts';
 
 const require = createRequire(import.meta.url);
 const serverCrypto = require('../../../functions/browser-extension/crypto.js');
@@ -419,6 +423,8 @@ test('protocol helpers: QR payload, signing message, label and version sanitisin
 
   assert.equal(isRuntimeMessage({ type: MESSAGE_PAIRING_STATE }), true);
   assert.equal(isRuntimeMessage({ type: MESSAGE_PAIRING_START, browserLabel: 'Chrome' }), true);
+  assert.equal(isRuntimeMessage({ type: MESSAGE_PAIRING_START, browserLabel: 'Chrome', rePair: true }), true);
+  assert.equal(isRuntimeMessage({ type: MESSAGE_PAIRING_START, browserLabel: 'Chrome', rePair: 'yes' }), false);
   assert.equal(isRuntimeMessage({ type: MESSAGE_PAIRING_START }), false);
   assert.equal(isRuntimeMessage({ type: MESSAGE_PAIRING_POLL }), true);
   assert.equal(isRuntimeMessage({ type: MESSAGE_PAIRING_CONFIRM }), true);
@@ -445,7 +451,14 @@ test('full pairing flow: create, poll approval, SAS, confirm, pin enrollment and
   assert.equal(initial.sasCode, null);
   assert.equal(initial.syncStatus, null);
 
-  const started = await flow.start('Chrome on macOS');
+  // An active pairing already exists — plain start is refused, rePair proceeds.
+  const refused = await flow.start('Chrome on macOS');
+  assert.equal(refused.phase, 'already_paired');
+  assert.equal(refused.errorCode, 'already_paired');
+  assert.equal(refused.pairedDeviceId, otherKey.deviceId);
+  assert.equal(peer.state.createCalls.length, 0);
+
+  const started = await flow.start('Chrome on macOS', { rePair: true });
   assert.equal(started.phase, 'awaiting_scan');
   assert.equal(started.sasCode, null);
   assert.equal(started.browserLabel, 'Chrome on macOS');
@@ -583,6 +596,69 @@ test('full pairing flow: create, poll approval, SAS, confirm, pin enrollment and
   const deviceStoreNames = stores.map((store) => store.name);
   assert.ok(deviceStoreNames.includes(DEVICE_KEYS_STORE));
   assert.ok(deviceStoreNames.includes(POLICY_STORE));
+});
+
+test('already-paired guard: state reports the pairing and start refuses until rePair is chosen', async () => {
+  const db = await freshDb();
+  const peer = makePairingPeer();
+  const { flow } = makeFlow(db, peer);
+
+  assert.equal((await flow.state()).phase, 'idle');
+
+  await flow.start('Chrome on macOS');
+  await approve(peer);
+  await flow.poll();
+  assert.equal((await flow.confirm()).phase, 'completed');
+  const deviceId = peer.state.session.deviceId;
+
+  // A fresh flow instance simulates the background worker restarting after the pairing.
+  const peer2 = makePairingPeer();
+  const { flow: reopened } = makeFlow(db, peer2);
+  const state = await reopened.state();
+  assert.equal(state.phase, 'already_paired');
+  assert.equal(state.pairedDeviceId, deviceId);
+  assert.equal(state.pairedBrowserLabel, 'Chrome on macOS');
+  assert.equal(reopened.snapshot().phase, 'already_paired');
+
+  const refused = await reopened.start('Chrome on macOS');
+  assert.equal(refused.phase, 'already_paired');
+  assert.equal(refused.errorCode, 'already_paired');
+  assert.equal(refused.pairedDeviceId, deviceId);
+  assert.equal(refused.pairedBrowserLabel, 'Chrome on macOS');
+  assert.equal(peer2.state.createCalls.length, 0);
+
+  const again = await reopened.start('Chrome on macOS', { rePair: true });
+  assert.equal(again.phase, 'awaiting_scan');
+  assert.equal(again.errorCode, null);
+  assert.equal(peer2.state.createCalls.length, 1);
+});
+
+test('already-paired guard: a pairing awaiting revocation cleanup does not block pairing again', async () => {
+  const db = await freshDb();
+  const peer = makePairingPeer();
+  const { flow } = makeFlow(db, peer);
+  await flow.start('Chrome on macOS');
+  await approve(peer);
+  await flow.poll();
+  assert.equal((await flow.confirm()).phase, 'completed');
+
+  await writeCleanupPending(db, {
+    id: CLEANUP_PENDING_ID,
+    receiptId: '33333333-4444-4555-8666-777777777777',
+    deviceId: peer.state.session.deviceId,
+    accountUid: ACCOUNT_UID,
+    policyEpoch: EPOCH,
+    revokedAtServerMs: SERVER_TIME,
+    reasonCode: 'android_revoked',
+    ackRequestId: '44444444-5555-4666-8777-888888888888',
+    recordedAtLocalMs: SERVER_TIME,
+  });
+
+  const peer2 = makePairingPeer();
+  const { flow: reopened } = makeFlow(db, peer2);
+  assert.equal((await reopened.state()).phase, 'idle');
+  const started = await reopened.start('Chrome on macOS');
+  assert.equal(started.phase, 'awaiting_scan');
 });
 
 test('transcript mismatch fails closed with sas_mismatch and writes nothing', async () => {

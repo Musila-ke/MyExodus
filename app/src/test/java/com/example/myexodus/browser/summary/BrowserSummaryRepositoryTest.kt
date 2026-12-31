@@ -9,6 +9,7 @@ import com.example.myexodus.browser.api.BrowserAuthToken
 import com.example.myexodus.browser.api.BrowserCategoryCount
 import com.example.myexodus.browser.api.BrowserDeviceList
 import com.example.myexodus.browser.api.BrowserSummary
+import com.example.myexodus.browser.api.BrowserSummarySite
 import com.example.myexodus.browser.api.DevicePolicyPublishRequest
 import com.example.myexodus.browser.api.DevicePolicyPublishResult
 import com.example.myexodus.browser.api.PairingApprovalRequest
@@ -59,6 +60,7 @@ class BrowserSummaryRepositoryTest {
             BrowserCategoryCount("social", 2),
             BrowserCategoryCount("personal_rule", 1),
         ),
+        sites = listOf(BrowserSummarySite("instagram.com", 1, 1798490000000L)),
         telemetryIncomplete = incomplete,
     )
 

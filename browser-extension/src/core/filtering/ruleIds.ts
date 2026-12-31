@@ -2,7 +2,9 @@
 import { DnrCompileError } from './ruleErrors.ts';
 import { CATEGORY_ORDER, type CategoryId } from './priorities.ts';
 
-export const DNR_COMPILER_VERSION = 1;
+// Version 2: personal-rule redirect URLs carry `&host=<domain>` so the block page can report
+// the blocked site (owner directive 2026-12-31). Stored v1 activations recompile on sync.
+export const DNR_COMPILER_VERSION = 2;
 export const CHUNK_SIZE_K = 500;
 
 // D8 canary host is the fixed Firebase Hosting origin; the rule is permanent and never removed.

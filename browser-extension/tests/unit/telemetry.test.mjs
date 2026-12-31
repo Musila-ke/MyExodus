@@ -33,6 +33,7 @@ const {
   isBlockPageSender,
   isCategoryActiveInPolicy,
   isTelemetryCategory,
+  isTelemetryHost,
   parseBlockPageMessage,
 } = await import('../../src/core/telemetry/blockPageMessage.ts');
 const {
@@ -148,6 +149,53 @@ test('parseBlockPageMessage validates category enum, event id and envelope shape
   assert.equal(isBlockPageMessageEnvelope([]), false);
 });
 
+test('parseBlockPageMessage carries a personal-rule host and rejects hosts elsewhere or malformed', () => {
+  assert.equal(isTelemetryHost('instagram.com'), true);
+  assert.equal(isTelemetryHost('sub.domain.example.com'), true);
+  assert.equal(isTelemetryHost('a-b.example'), true);
+  assert.equal(isTelemetryHost('localhost'), false);
+  assert.equal(isTelemetryHost('1.2.3.4'), false);
+  assert.equal(isTelemetryHost('Instagram.com'), false);
+  assert.equal(isTelemetryHost('-bad.example'), false);
+  assert.equal(isTelemetryHost('bad-.example'), false);
+  assert.equal(isTelemetryHost('bad_label.example'), false);
+  assert.equal(isTelemetryHost('a..example'), false);
+  assert.equal(isTelemetryHost('a.example.'), false);
+  assert.equal(isTelemetryHost(`${'a'.repeat(64)}.example`), false);
+  assert.equal(
+    isTelemetryHost(`${'a'.repeat(63)}.${'a'.repeat(63)}.${'a'.repeat(63)}.${'a'.repeat(63)}.example`),
+    false,
+  );
+  assert.equal(isTelemetryHost(''), false);
+  assert.equal(isTelemetryHost(null), false);
+
+  const clientEventId = nodeCrypto.randomUUID();
+  assert.deepEqual(
+    parseBlockPageMessage({ type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'personal_rule', host: 'instagram.com' }),
+    { type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'personal_rule', host: 'instagram.com' },
+  );
+  assert.deepEqual(
+    parseBlockPageMessage({ type: BLOCK_PAGE_VIEW_MESSAGE, category: 'personal_rule', clientEventId, host: 'instagram.com' }),
+    { type: BLOCK_PAGE_VIEW_MESSAGE, category: 'personal_rule', clientEventId, host: 'instagram.com' },
+  );
+  assert.equal(
+    parseBlockPageMessage({ type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'adult', host: 'instagram.com' }),
+    null,
+  );
+  assert.equal(
+    parseBlockPageMessage({ type: BLOCK_PAGE_VIEW_MESSAGE, category: 'personal_rule', clientEventId, host: 'Instagram.com' }),
+    null,
+  );
+  assert.equal(
+    parseBlockPageMessage({ type: BLOCK_PAGE_VIEW_MESSAGE, category: 'personal_rule', clientEventId, host: 'localhost' }),
+    null,
+  );
+  assert.equal(
+    parseBlockPageMessage({ type: BLOCK_PAGE_VIEW_MESSAGE, category: 'personal_rule', clientEventId, host: '' }),
+    null,
+  );
+});
+
 test('isBlockPageSender requires current extension id, top frame and exact blocked.html URL', () => {
   const base = {
     id: 'ext-1',
@@ -176,6 +224,15 @@ test('blockPageDedupeKey prefers tab id and falls back to the document id', () =
   assert.equal(blockPageDedupeKey({ id: 'ext-1', tab: { id: 1.5 }, documentId: 'doc-1' }, 'adult', '5'), 'doc:doc-1:adult:5');
   assert.equal(blockPageDedupeKey({ id: 'ext-1' }, 'adult', '5'), null);
   assert.equal(blockPageDedupeKey({ id: 'ext-1', documentId: '' }, 'adult', '5'), null);
+  // A personal-rule host scopes the dedupe key so two sites in one tab both count.
+  assert.equal(
+    blockPageDedupeKey({ id: 'ext-1', tab: { id: 7 } }, 'personal_rule', '5', 'instagram.com'),
+    'tab:7:personal_rule:5:instagram.com',
+  );
+  assert.equal(
+    blockPageDedupeKey({ id: 'ext-1', documentId: 'doc-1' }, 'personal_rule', '5', 'instagram.com'),
+    'doc:doc-1:personal_rule:5:instagram.com',
+  );
 });
 
 test('isCategoryActiveInPolicy honors toggles and trusted-time personal-rule expiry', () => {
@@ -206,6 +263,13 @@ test('isCategoryActiveInPolicy honors toggles and trusted-time personal-rule exp
   assert.equal(isCategoryActiveInPolicy(expiringOnly, 'personal_rule', Date.parse('2026-12-28T09:29:59Z')), true);
   assert.equal(isCategoryActiveInPolicy(expiringOnly, 'personal_rule', null), true);
   assert.equal(isCategoryActiveInPolicy({ ...policy, personalRestrictions: [] }, 'personal_rule', null), false);
+  // Host-scoped checks match the restriction for that domain, including its own expiry.
+  assert.equal(isCategoryActiveInPolicy(policy, 'personal_rule', null, 'forever.example'), true);
+  assert.equal(isCategoryActiveInPolicy(policy, 'personal_rule', null, 'unknown.example'), false);
+  assert.equal(isCategoryActiveInPolicy(policy, 'personal_rule', Date.parse('2026-12-28T09:45:00Z'), 'expired.example'), false);
+  assert.equal(isCategoryActiveInPolicy(policy, 'personal_rule', Date.parse('2026-12-28T09:45:00Z'), 'forever.example'), true);
+  assert.equal(isCategoryActiveInPolicy(policy, 'personal_rule', Date.parse('2026-12-28T09:29:59Z'), 'expired.example'), true);
+  assert.equal(isCategoryActiveInPolicy(policy, 'adult', null, 'instagram.com'), true);
 });
 
 // ---- outbox ----
@@ -237,6 +301,66 @@ test('recordBlockPageView aggregates by revision+category and dedupes within 60 
     lastRecordedLocalMs: 65_001,
   });
   assert.equal(snapshot.pending, null);
+});
+
+test('recordBlockPageView with a personal-rule host also increments the per-site aggregate', async () => {
+  const db = await freshDb();
+  const input = (overrides = {}) => ({
+    policyRevision: '5',
+    categoryId: 'personal_rule',
+    dedupeKey: 'tab:7:personal_rule:5:instagram.com',
+    nowLocalMs: 5_000,
+    trustedServerNowMs: null,
+    host: 'instagram.com',
+    ...overrides,
+  });
+  assert.equal(await recordBlockPageView(db, input()), 'counted');
+  assert.equal(await recordBlockPageView(db, input({ nowLocalMs: 30_000 })), 'duplicate');
+  assert.equal(
+    await recordBlockPageView(db, input({ dedupeKey: 'tab:8:personal_rule:5:tiktok.com', host: 'tiktok.com', nowLocalMs: 30_000 })),
+    'counted',
+  );
+  // A host only rides personal_rule rows; other categories ignore it.
+  assert.equal(
+    await recordBlockPageView(db, {
+      policyRevision: '5',
+      categoryId: 'adult',
+      dedupeKey: 'tab:9:adult:5',
+      nowLocalMs: 31_000,
+      trustedServerNowMs: null,
+      host: 'instagram.com',
+    }),
+    'counted',
+  );
+  const snapshot = await readTelemetryOutbox(db);
+  const byId = Object.fromEntries(snapshot.aggregates.map((a) => [a.id, a]));
+  assert.deepEqual(Object.keys(byId).sort(), [
+    'agg:5:adult',
+    'agg:5:personal_rule',
+    'agg:5:site:instagram.com',
+    'agg:5:site:tiktok.com',
+  ]);
+  assert.deepEqual(byId['agg:5:personal_rule'], {
+    id: 'agg:5:personal_rule',
+    kind: 'aggregate',
+    policyRevision: '5',
+    categoryId: 'personal_rule',
+    count: 2,
+    firstRecordedLocalMs: 5_000,
+    lastRecordedLocalMs: 30_000,
+  });
+  assert.deepEqual(byId['agg:5:site:instagram.com'], {
+    id: 'agg:5:site:instagram.com',
+    kind: 'aggregate',
+    policyRevision: '5',
+    categoryId: 'personal_rule',
+    host: 'instagram.com',
+    count: 1,
+    firstRecordedLocalMs: 5_000,
+    lastRecordedLocalMs: 5_000,
+  });
+  assert.equal(byId['agg:5:site:tiktok.com'].count, 1);
+  assert.equal(byId['agg:5:adult'].count, 1);
 });
 
 test('recordBlockPageView enforces the 20/hour client cap using the trusted anchor', async () => {
@@ -429,6 +553,68 @@ test('freezeNextBatch freezes immutable canonical bytes, caps deltas at 500 and 
   assert.equal(await freezeNextBatch(db, 9001), null);
 });
 
+test('freezeNextBatch carries personal-rule site aggregates as a sites row beside the hostless count', async () => {
+  const db = await freshDb();
+  const siteAggregate = (host, count) => ({
+    id: telemetryAggregateId('5', 'personal_rule', host),
+    kind: 'aggregate',
+    policyRevision: '5',
+    categoryId: 'personal_rule',
+    host,
+    count,
+    firstRecordedLocalMs: 2000,
+    lastRecordedLocalMs: 2000,
+  });
+  await writeStoreRecord(db, OUTBOX_STORE, aggregateRecord({ policyRevision: '5', categoryId: 'personal_rule', count: 3, first: 2000, last: 2000 }));
+  await writeStoreRecord(db, OUTBOX_STORE, siteAggregate('b.example.com', 1));
+  await writeStoreRecord(db, OUTBOX_STORE, siteAggregate('a.example.com', 2));
+  const batch = await freezeNextBatch(db, 5000);
+  assert.ok(batch);
+  const body = JSON.parse(batch.body);
+  assert.deepEqual(Object.keys(body).sort(), ['batchId', 'counts', 'policyRevision', 'sites']);
+  assert.deepEqual(body, {
+    batchId: batch.batchId,
+    policyRevision: '5',
+    counts: [{ categoryId: 'personal_rule', countDelta: 3 }],
+    sites: [
+      { host: 'a.example.com', countDelta: 2 },
+      { host: 'b.example.com', countDelta: 1 },
+    ],
+  });
+  assert.equal(canonicalize(body), batch.body);
+  assert.equal(await sha256HexOf(utf8Encode(batch.body)), batch.bodyDigest);
+  assert.deepEqual((await readTelemetryOutbox(db)).aggregates, []);
+});
+
+test('freezeNextBatch synthesizes a personal_rule count row when only site aggregates survive', async () => {
+  const db = await freshDb();
+  await writeStoreRecord(db, OUTBOX_STORE, {
+    id: telemetryAggregateId('5', 'personal_rule', 'a.example.com'),
+    kind: 'aggregate',
+    policyRevision: '5',
+    categoryId: 'personal_rule',
+    host: 'a.example.com',
+    count: 700,
+    firstRecordedLocalMs: 2000,
+    lastRecordedLocalMs: 2000,
+  });
+  const batch = await freezeNextBatch(db, 5000);
+  assert.ok(batch);
+  const body = JSON.parse(batch.body);
+  assert.deepEqual(body.counts, [{ categoryId: 'personal_rule', countDelta: 500 }]);
+  assert.deepEqual(body.sites, [{ host: 'a.example.com', countDelta: 500 }]);
+  const remaining = await readTelemetryOutbox(db);
+  assert.equal(remaining.aggregates.length, 1);
+  assert.equal(remaining.aggregates[0].count, 200);
+
+  await deletePendingBatch(db, batch.batchId);
+  const next = await freezeNextBatch(db, 6000);
+  assert.ok(next);
+  assert.deepEqual(JSON.parse(next.body).counts, [{ categoryId: 'personal_rule', countDelta: 200 }]);
+  assert.deepEqual(JSON.parse(next.body).sites, [{ host: 'a.example.com', countDelta: 200 }]);
+  assert.deepEqual((await readTelemetryOutbox(db)).aggregates, []);
+});
+
 test('dropRejectedBatch drops the pending batch and same-revision aggregates after marking degraded', async () => {
   const db = await freshDb();
   await writeStoreRecord(db, OUTBOX_STORE, aggregateRecord({ policyRevision: '7', categoryId: 'adult', count: 5, first: 2000, last: 2000 }));
@@ -478,6 +664,27 @@ test('parseOutboxRecord rejects malformed aggregates and pending records', () =>
     }),
     null,
   );
+});
+
+test('parseOutboxRecord validates personal-rule site aggregates', () => {
+  assert.equal(telemetryAggregateId('5', 'personal_rule', 'instagram.com'), 'agg:5:site:instagram.com');
+  const siteRecord = (overrides = {}) => ({
+    id: 'agg:5:site:instagram.com',
+    kind: 'aggregate',
+    policyRevision: '5',
+    categoryId: 'personal_rule',
+    host: 'instagram.com',
+    count: 1,
+    firstRecordedLocalMs: 1000,
+    lastRecordedLocalMs: 1000,
+    ...overrides,
+  });
+  assert.deepEqual(parseOutboxRecord(siteRecord()), siteRecord());
+  assert.equal(parseOutboxRecord(siteRecord({ categoryId: 'adult' })), null);
+  assert.equal(parseOutboxRecord(siteRecord({ host: 'Instagram.com', id: 'agg:5:site:Instagram.com' })), null);
+  assert.equal(parseOutboxRecord(siteRecord({ id: 'agg:5:site:other.com' })), null);
+  assert.equal(parseOutboxRecord(siteRecord({ id: 'agg:5:personal_rule' })), null);
+  assert.equal(parseOutboxRecord(siteRecord({ count: 0 })), null);
 });
 
 test('bumpTelemetryDiagnostic stays bounded and telemetry clearing wipes the outbox', async () => {
@@ -782,6 +989,44 @@ test('handleBlockPageMessage rejects expired personal rules only when a trusted 
     await handleBlockPageMessage(api, { type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'personal_rule' }, opts),
     { ok: false, error: 'category_inactive' },
   );
+});
+
+test('handleBlockPageMessage reports a personal-rule host only for restrictions in the committed policy', async () => {
+  const db = await freshDb();
+  await seedPolicy(db, {
+    personalRestrictions: [{ ruleId: 'r-1', domain: 'instagram.com', expiresAtUtc: null }],
+  });
+  const api = makeApi();
+  const opts = { openDb: async () => db, nowMs: () => 10_000, sender: validSender };
+
+  const context = await handleBlockPageMessage(
+    api,
+    { type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'personal_rule', host: 'instagram.com' },
+    opts,
+  );
+  assert.deepEqual(context, { ok: true, policyRevision: '5' });
+  const unknownHost = await handleBlockPageMessage(
+    api,
+    { type: BLOCK_PAGE_CONTEXT_MESSAGE, category: 'personal_rule', host: 'other.example' },
+    opts,
+  );
+  assert.deepEqual(unknownHost, { ok: false, error: 'category_inactive' });
+  const hostOnCategory = await handleBlockPageMessage(
+    api,
+    { type: BLOCK_PAGE_VIEW_MESSAGE, category: 'adult', clientEventId: nodeCrypto.randomUUID(), host: 'instagram.com' },
+    opts,
+  );
+  assert.deepEqual(hostOnCategory, { ok: false, error: 'invalid_message' });
+
+  const viewed = await handleBlockPageMessage(
+    api,
+    { type: BLOCK_PAGE_VIEW_MESSAGE, category: 'personal_rule', clientEventId: nodeCrypto.randomUUID(), host: 'instagram.com' },
+    opts,
+  );
+  assert.deepEqual(viewed, { ok: true, counted: true });
+  const snapshot = await readTelemetryOutbox(db);
+  assert.deepEqual(snapshot.aggregates.map((a) => a.id).sort(), ['agg:5:personal_rule', 'agg:5:site:instagram.com']);
+  assert.equal(snapshot.aggregates.find((a) => a.id === 'agg:5:site:instagram.com').host, 'instagram.com');
 });
 
 // ---- events signing peer ----
@@ -1141,6 +1386,88 @@ test('pending batches with a valid digest but non-canonical bytes are treated as
   assert.deepEqual(await batcher.flush(), { status: 'idle', batchesSent: 0 });
   assert.equal(peer.state.eventsCalls.length, 0);
   assert.equal((await readTelemetryOutbox(db)).pending, null);
+  assert.equal(
+    parseTelemetryDegradedMarker(await readMeta(db, META_KEYS.telemetryDegraded))?.reason,
+    'outbox_corrupt',
+  );
+});
+
+test('batcher sends personal-rule site rows in the frozen four-key body', async () => {
+  const { db, record } = await freshPairedDb();
+  await recordBlockPageView(db, {
+    policyRevision: '3',
+    categoryId: 'personal_rule',
+    dedupeKey: 'tab:1:personal_rule:3:instagram.com',
+    nowLocalMs: 1000,
+    trustedServerNowMs: null,
+    host: 'instagram.com',
+  });
+  const pending = await freezeNextBatch(db, 2000);
+  assert.ok(pending);
+  const peer = makeTelemetryPeer({
+    signingPublicKey: record.signingPublicKey,
+    onEvents: (eventRecord, state) => acceptBatch(eventRecord, state),
+  });
+  const batcher = createTelemetryBatcher({
+    openDb: async () => db,
+    apiBaseUrl: API_BASE,
+    consentGranted: () => true,
+    fetchImpl: peer.fetchImpl,
+    nowMs: () => 5000,
+  });
+  assert.deepEqual(await batcher.flush(), { status: 'sent', batchesSent: 1 });
+  assert.equal(peer.state.eventsCalls.length, 1);
+  const sent = peer.state.eventsCalls[0];
+  assert.deepEqual(Object.keys(sent.body).sort(), ['batchId', 'counts', 'policyRevision', 'sites']);
+  assert.deepEqual(sent.body.counts, [{ categoryId: 'personal_rule', countDelta: 1 }]);
+  assert.deepEqual(sent.body.sites, [{ host: 'instagram.com', countDelta: 1 }]);
+  assert.equal(sent.bodyText, pending.body);
+  assert.deepEqual(await readTelemetryOutbox(db), { aggregates: [], pending: null });
+});
+
+test('batcher drops a frozen body whose sites rows are invalid before sending', async () => {
+  const { db, record } = await freshPairedDb();
+  const peer = makeTelemetryPeer({
+    signingPublicKey: record.signingPublicKey,
+    onEvents: (eventRecord, state) => acceptBatch(eventRecord, state),
+  });
+  const batcher = createTelemetryBatcher({
+    openDb: async () => db,
+    apiBaseUrl: API_BASE,
+    consentGranted: () => true,
+    fetchImpl: peer.fetchImpl,
+    nowMs: () => 5000,
+  });
+  const base = () => ({
+    batchId: nodeCrypto.randomUUID(),
+    policyRevision: '4',
+    counts: [{ categoryId: 'personal_rule', countDelta: 1 }],
+    sites: [{ host: 'a.example.com', countDelta: 1 }],
+  });
+  const invalidBodies = [
+    { ...base(), counts: [{ categoryId: 'adult', countDelta: 1 }] },
+    { ...base(), sites: [{ host: 'A.example.com', countDelta: 1 }] },
+    { ...base(), sites: [{ host: 'a.example.com', countDelta: 1 }, { host: 'a.example.com', countDelta: 1 }] },
+    { ...base(), sites: [{ host: 'a.example.com', countDelta: 0 }] },
+    { ...base(), sites: [] },
+    { ...base(), sites: Array.from({ length: 51 }, (_, i) => ({ host: `h${i}.example.com`, countDelta: 1 })) },
+  ];
+  for (const body of invalidBodies) {
+    await writeStoreRecord(db, OUTBOX_STORE, {
+      id: TELEMETRY_PENDING_ID,
+      kind: 'pending',
+      batchId: body.batchId,
+      requestId: nodeCrypto.randomUUID(),
+      policyRevision: body.policyRevision,
+      body: canonicalize(body),
+      bodyDigest: await sha256HexOf(utf8Encode(canonicalize(body))),
+      createdAtLocalMs: 1000,
+    });
+    assert.deepEqual(await batcher.flush(), { status: 'idle', batchesSent: 0 });
+    assert.equal((await readTelemetryOutbox(db)).pending, null);
+  }
+  assert.equal(peer.state.eventsCalls.length, 0);
+  assert.equal(peer.state.challengeCalls, 0);
   assert.equal(
     parseTelemetryDegradedMarker(await readMeta(db, META_KEYS.telemetryDegraded))?.reason,
     'outbox_corrupt',

@@ -72,6 +72,23 @@ function isSafeString(value, maxLength) {
     !CONTROL_CHARS_RE.test(value);
 }
 
+const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const NUMERIC_LABEL_RE = /^[0-9]+$/;
+
+/** Lowercase domain accepted by the extension compiler (ruleCompiler.ts validateDomain):
+ *  the only host shape a personal-rule site report may carry. */
+function isSiteHost(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 253) return false;
+  const labels = value.split('.');
+  if (labels.length < 2) return false;
+  let allNumeric = true;
+  for (const label of labels) {
+    if (!DOMAIN_LABEL_RE.test(label)) return false;
+    if (!NUMERIC_LABEL_RE.test(label)) allNumeric = false;
+  }
+  return !allNumeric;
+}
+
 /** base64url of a fixed byte length, canonical encoding. */
 function isB64uOfBytes(value, byteLength) {
   if (typeof value !== 'string') return false;
@@ -131,6 +148,7 @@ module.exports = {
   isRfc3339Utc,
   isNonNegativeInt,
   isSafeString,
+  isSiteHost,
   isB64uOfBytes,
   isP256PointB64u,
   hasExactKeys,

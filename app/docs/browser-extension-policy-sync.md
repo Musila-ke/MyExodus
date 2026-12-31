@@ -229,6 +229,78 @@ stale/delayed-expiry behavior."
   `npm run test:dataset` 18/18, `npm run typecheck`, `npm run lint` (56 TS files, 4 HTML,
   2 manifests), `npm run build` chromium + firefox v0.1.0.
 
+## 12. Research note: schedules and daily usage limits (#218, 2026-12-31, research only)
+
+Owner question 2026-12-30/31: phone website rules support always-on, time ranges, active
+days and daily limits, but the browser policy carries only category toggles, personal
+domains and `expiresAtUtc` — a windowed or daily-limit website rule projects as always-block.
+The desktop browser plan (`myexodus-desktop-browser-accountability-implementation-plan.md`)
+does not require schedules or daily limits for V1; this is a post-V1 design question.
+No code was changed.
+
+**What the code does today.**
+- Phone: `BrowserPolicyProjection.project` (`PolicySnapshotBuilder.kt`) keeps WEBSITE rules
+  that are enabled and not past `blockExpiresAt` and projects only `(ruleId, domain,
+  expiresAtMs)`. `isAlwaysOn`, `timeRangeStart/End`, `activeDaysOfWeek` and `dailyLimitMs`
+  are ignored, so a windowed or quota rule is enforced around the clock in the browser.
+- No time-based publish trigger: `enqueueBrowserPolicyPublishNow` is called from rule
+  changes (`DatabaseModule` `onBrowserPolicyChanged`), category toggles
+  (`DomainIntelRuntime`) and pairing completion only.
+- Envelope: `PersonalRestriction` is exact-key `{ruleId, domain, expiresAtUtc}`.
+- Extension: `ruleCompiler.ts` compiles personal restrictions to DNR rules and evaluates
+  `expiresAtUtc` only at compile time against verified server time (§7). Runtime has a
+  1-minute `mx-sync` alarm (#219). Manifest permissions: `declarativeNetRequest`, `storage`,
+  `alarms`, `unlimitedStorage`, optional `<all_urls>` host permission; no `tabs`,
+  `webNavigation` or `idle`.
+
+**Platform facts (Chrome extension docs, checked 2026-12-31).**
+- `declarativeNetRequest` `RuleCondition` has no time-of-day, day-of-week or schedule
+  field (fields: `urlFilter`, `regexFilter`, `requestDomains`, `initiatorDomains`,
+  `resourceTypes`, `requestMethods`, `domainType`, `tabIds`, `responseHeaders` and their
+  excluded/`topDomains` variants). Time-gating can only come from rules being installed and
+  uninstalled.
+- `chrome.alarms`: "Chrome limits alarms to at most once every second but may delay them an
+  arbitrary amount more"; alarms keep running while the device sleeps but do not wake it;
+  missed alarms fire at most once on wake and reschedule from the wake time. A boundary
+  flip is therefore best-effort (minutes late under sleep), never exact.
+
+**Schedules (time range + active days + always-on) — feasible on the phone alone.**
+- Option A (recommended): the phone stays the single time authority (same `RuleTiming`
+  logic the Android blocker uses, including the rule's `timezone` and overnight windows —
+  `firstBlockOpportunityMillis` already computes the next open instant). The projection
+  includes a website rule only while its schedule is active now, and the phone schedules a
+  one-off `BrowserPolicyPublishWorker` (WorkManager `OneTimeWorkRequest` with initial delay
+  to the next boundary) so a revision is published when the window opens and closes. The
+  extension needs no new code: it picks the revision up on the next 1-minute `mx-sync`
+  tick. Boundary lag: ≤ ~1 min while awake, longer while the phone or browser sleeps.
+  Fail-closed: a rule stays in the policy until the phone publishes the closing revision
+  (matching Android behavior, and an offline phone cannot unblock early).
+- Option B (extension evaluates the schedule): add schedule fields to
+  `PersonalRestriction` and flip DNR rules on an alarm tick in the extension. Rejected as
+  a first cut: two time authorities (phone clock vs browser clock), envelope/validator/
+  compiler changes, and the extension still needs the same alarm-tick flip — Option A
+  achieves the same visible behavior with less new surface.
+- Caveat: window boundaries are wall-clock (timezone/DST) events; a phone that is off or
+  dozing past a boundary leaves the previous revision in force until it wakes and publishes.
+
+**Daily usage limits — a separate feature, not deliverable by the phone alone.**
+The phone cannot see browser usage, so a quota needs extension-side accounting:
+- a usage meter needs host access to the visited site (the existing optional `<all_urls>`
+  grant the host-access status already surfaces) plus an activity source — `webNavigation`
+  or `tabs` events are new permissions with a new permission prompt — and `chrome.idle` to
+  stop counting while the user is away;
+- per-rule daily accumulated ms persisted in extension storage, reset on the rule's local
+  midnight;
+- enforcement needs the extension to block locally when the quota is spent (it cannot wait
+  for a phone round-trip per block), report quota state to the phone, and the phone keeps
+  owning the limit value — new wire fields and telemetry rows;
+- trust limit: a browser-local meter is user-clearable (same boundary as extension
+  uninstall — the phone's protection status already reports that signal).
+
+**Verdict.** Schedules: implementable with Option A (projection + boundary publish, no
+extension changes, no new permissions) when the owner wants it. Daily limits: separate
+design item with new permissions, wire fields and extension state — not scoped now.
+
 ## Open / honest limits
 
 - **Browser-side pairing flow was NOT built at this step (#180, closed by ADR #370,

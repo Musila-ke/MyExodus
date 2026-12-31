@@ -126,7 +126,7 @@ test('priority table is the single exact source (plan §4.3)', () => {
 });
 
 test('rule IDs are deterministic across exact slot boundaries', () => {
-  assert.equal(DNR_COMPILER_VERSION, 1);
+  assert.equal(DNR_COMPILER_VERSION, 2);
   assert.equal(CHUNK_SIZE_K, 500);
   assert.equal(CATEGORY_SLOT_SIZE, 100000);
   assert.deepEqual({ ...CATEGORY_SLOT }, { adult: 0, gambling: 1, social: 2 });
@@ -414,7 +414,7 @@ test('disabled categories and empty lists compile to only the permanent canary r
     basePolicy({ categoryToggles: { adult: false, gambling: false, social: false } }),
     baseDomains(),
   );
-  assert.equal(report.compilerVersion, 1);
+  assert.equal(report.compilerVersion, 2);
   assert.equal(report.k, 500);
   assert.equal(report.family, 'chromium');
   assert.equal(report.ruleCount, 1);
@@ -604,7 +604,10 @@ test('compile output is deterministic under input permutation', async () => {
   assert.deepEqual(personalRedirects[0], {
     id: 1000000,
     priority: 500,
-    action: { type: 'redirect', redirect: { extensionPath: '/blocked.html?category=personal_rule' } },
+    action: {
+      type: 'redirect',
+      redirect: { extensionPath: '/blocked.html?category=personal_rule&host=one.example.com' },
+    },
     condition: { requestDomains: ['one.example.com'], resourceTypes: ['main_frame'] },
   });
   assert.deepEqual(personalFallbacks.map((rule) => rule.id), [1001000, 1001001]);
@@ -659,7 +662,9 @@ test('personal rules sort by domain then ruleId and keep duplicates as separate 
     assert.equal(rule.priority, 500);
     assert.deepEqual(rule.action, {
       type: 'redirect',
-      redirect: { extensionPath: '/blocked.html?category=personal_rule' },
+      redirect: {
+        extensionPath: `/blocked.html?category=personal_rule&host=${rule.condition.requestDomains[0]}`,
+      },
     });
     assert.deepEqual(rule.condition.resourceTypes, ['main_frame']);
   }
@@ -1042,9 +1047,24 @@ test('compiler digest matches the Step 0 compiler for the same rules', async () 
   const withoutSafeSearch = report.rules.filter(
     (rule) => groupIdForRuleId(rule.id) !== 'safesearch',
   );
-  assert.equal(withoutSafeSearch.length, step0.rules.length);
-  assert.equal(canonicalDigest(withoutSafeSearch), step0.digest);
-  assert.equal(canonicalRulesText(withoutSafeSearch), canonicalRulesText(step0.rules));
+  // v2 compiler: personal redirects add `&host=<domain>`; the frozen Step 0 prototype
+  // predates that change, so re-target its personal redirect rules before comparing.
+  const step0Rules = step0.rules.map((rule) => {
+    if (groupIdForRuleId(rule.id) !== 'personal' || rule.action.type !== 'redirect') return rule;
+    const redirect = rule.action.redirect;
+    const base = redirect.url ?? redirect.extensionPath;
+    const targeted = `${base}&host=${rule.condition.requestDomains[0]}`;
+    return {
+      ...rule,
+      action: {
+        type: 'redirect',
+        redirect: redirect.url !== undefined ? { url: targeted } : { extensionPath: targeted },
+      },
+    };
+  });
+  assert.equal(withoutSafeSearch.length, step0Rules.length);
+  assert.equal(canonicalDigest(withoutSafeSearch), canonicalDigest(step0Rules));
+  assert.equal(canonicalRulesText(withoutSafeSearch), canonicalRulesText(step0Rules));
 });
 
 test('snapshots round-trip through compile, JSON and parse', async () => {
@@ -1061,7 +1081,7 @@ test('snapshots round-trip through compile, JSON and parse', async () => {
     groupCounts: report.groupCounts,
   });
   assert.equal(snapshot.schemaVersion, 1);
-  assert.equal(snapshot.compilerVersion, 1);
+  assert.equal(snapshot.compilerVersion, 2);
   assert.equal(snapshot.digestHex, report.digestHex);
   assert.equal(snapshot.ruleCount, report.ruleCount);
   assert.deepEqual(snapshot.groupCounts, report.groupCounts);
@@ -1143,6 +1163,15 @@ test('snapshotFromObserved filters to owned rule IDs and rejects malformed owned
   assert.deepEqual(snapshotRuleIds(snapshot), [1000000]);
   assert.equal(snapshot.groupCounts.personal, 1);
   assert.equal(snapshot.digestHex, await canonicalRuleDigestHex([ownedRule]));
+
+  const v2Rule = {
+    ...ownedRule,
+    action: {
+      type: 'redirect',
+      redirect: { extensionPath: '/blocked.html?category=personal_rule&host=p.example.com' },
+    },
+  };
+  assert.equal((await snapshotFromObserved('chromium', [v2Rule])).ruleCount, 1);
 
   await assert.rejects(
     snapshotFromObserved('chromium', [ownedRule, ownedRule]),

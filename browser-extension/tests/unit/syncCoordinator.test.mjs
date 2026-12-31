@@ -193,10 +193,12 @@ function browserShape(rule) {
 
 function fakeDnr() {
   const store = new Map();
+  const counts = { updates: 0, reads: 0 };
   const api = {
     maxDynamicRules: null,
     maxUnsafeDynamicRules: null,
     async updateDynamicRules(opts) {
+      counts.updates += 1;
       for (const id of opts.removeRuleIds ?? []) store.delete(id);
       for (const rule of opts.addRules ?? []) {
         if (store.has(rule.id)) throw new Error(`duplicate dynamic rule id ${rule.id}`);
@@ -204,10 +206,11 @@ function fakeDnr() {
       }
     },
     async getDynamicRules() {
+      counts.reads += 1;
       return [...store.values()].sort((a, b) => a.id - b.id).map(browserShape);
     },
   };
-  return { api, store };
+  return { api, store, counts };
 }
 
 function dnrDomains(store) {
@@ -568,7 +571,7 @@ test('first sync verifies the envelope, activates policy+dataset and acknowledge
   assert.equal(peer.state.challengeCalls, 2);
 });
 
-test('idle null-envelope sync carries the active anchors and reconciles unchanged', async () => {
+test('idle null-envelope sync carries the active anchors and skips the recompile', async () => {
   const db = await freshDb();
   const rev1 = basePolicy('1');
   const { deviceRecord, signer } = await seedPairing(db, rev1);
@@ -577,6 +580,8 @@ test('idle null-envelope sync carries the active anchors and reconciles unchange
   peer.setSigningKey(deviceRecord.signingPublicKey);
   const ctx = makeCoordinator(db, peer, { packFetchImpl: packFetchRouter(packRoutes()) });
   await ctx.coordinator.sync();
+  const updatesBefore = ctx.dnr.counts.updates;
+  const readsBefore = ctx.dnr.counts.reads;
 
   peer.state.policyEnvelope = null;
   peer.state.datasetManifest = null;
@@ -586,8 +591,10 @@ test('idle null-envelope sync carries the active anchors and reconciles unchange
   assert.equal(outcome.status, 'synced');
   assert.equal(outcome.policy, 'none');
   assert.equal(outcome.dataset, 'none');
-  assert.equal(outcome.reconcile, 'unchanged');
+  assert.equal(outcome.reconcile, 'none');
   assert.equal(outcome.reconcileCode, null);
+  assert.equal(ctx.dnr.counts.updates, updatesBefore);
+  assert.equal(ctx.dnr.counts.reads, readsBefore);
 
   const secondBody = peer.state.syncCalls[1].body;
   const active = parseActiveRuleState(await readMeta(db, META_KEYS.activeRuleState));
@@ -857,7 +864,7 @@ test('a tampered newer envelope is rejected: stale freshness, integrity marker, 
   assert.equal(outcome.policy, 'rejected');
   assert.equal(outcome.policyCode, 'signature_invalid');
   assert.equal(outcome.dataset, 'none');
-  assert.equal(outcome.reconcile, 'unchanged');
+  assert.equal(outcome.reconcile, 'none');
 
   assert.deepEqual(await readMeta(db, META_KEYS.policyIntegrity), {
     code: 'policy_integrity_failed',
@@ -897,7 +904,7 @@ test('a lower revision envelope is rejected without an integrity marker', async 
   assert.equal((await readStoredStatus(db)).policyFreshness, 'stale');
 });
 
-test('DNR drift is repaired on the next sync whether flagged by readback, cheap check or not at all', async () => {
+test('DNR drift is repaired on the next sync once flagged by readback or cheap check', async () => {
   const db = await freshDb();
   const rev1 = basePolicy('1');
   const { deviceRecord, signer } = await seedPairing(db, rev1);
@@ -936,8 +943,14 @@ test('DNR drift is repaired on the next sync whether flagged by readback, cheap 
 
   dropOneRule();
   assert.equal((await readSyncState(db)).driftDetected, false);
-  const repairedByReconcile = await ctx.coordinator.sync();
-  assert.equal(repairedByReconcile.reconcile, 'activated');
+  const routine = await ctx.coordinator.sync();
+  assert.equal(routine.reconcile, 'none');
+  assert.equal(ctx.dnr.store.size, expectedRules - 1);
+  const flagged = await ctx.coordinator.cheapCheck();
+  assert.equal(flagged.status, 'mismatch');
+  assert.equal((await readSyncState(db)).driftDetected, true);
+  const repairedByCheapAgain = await ctx.coordinator.sync();
+  assert.equal(repairedByCheapAgain.reconcile, 'activated');
   assert.equal(ctx.dnr.store.size, expectedRules);
   assert.equal((await readSyncState(db)).driftDetected, false);
 });
@@ -966,7 +979,7 @@ test('a failed ack keeps the frozen body in the journal and retries the identica
   ctx.clock.now = LOCAL_NOW + 60_000;
   const second = await ctx.coordinator.sync();
   assert.equal(second.status, 'synced');
-  assert.equal(second.reconcile, 'unchanged');
+  assert.equal(second.reconcile, 'none');
   assert.equal(peer.state.ackCalls.length, 3);
   assert.equal(peer.state.ackCalls[2].requestId, peer.state.ackCalls[0].requestId);
   assert.deepEqual(peer.state.ackCalls[2].body, peer.state.ackCalls[0].body);

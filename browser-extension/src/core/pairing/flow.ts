@@ -14,6 +14,7 @@ import {
   DEVICE_KEYS_STORE,
   generateBrowserKeyMaterial,
   listDeviceKeyRecords,
+  loadActiveDeviceKeys,
   type DeviceKeyRecord,
 } from '../crypto/deviceKeys.ts';
 import { utf8Encode } from '../crypto/encoding.ts';
@@ -21,7 +22,7 @@ import { canonicalize } from '../crypto/jcs.ts';
 import type { JsonValue } from '../crypto/json.ts';
 import { sha256HexOf, signDeviceMessage } from '../crypto/requestSigner.ts';
 import { computeSasResult, SAS_PROTOCOL, sasTranscriptToJson, type SasTranscript } from '../crypto/sas.ts';
-import { META_KEYS, readStoredStatus, transactionDone } from '../persistence/repositories.ts';
+import { META_KEYS, readMeta, readStoredStatus, transactionDone } from '../persistence/repositories.ts';
 import {
   POLICY_CURRENT_ID,
   POLICY_ENROLLMENT_ID,
@@ -32,7 +33,7 @@ import {
   type VerifiedPolicyRecord,
 } from '../policy/store.ts';
 import { verifyPolicyEnvelope, type PolicyEnrollment, type PolicyVerifyResult } from '../policy/verify.ts';
-import { CLEANUP_PENDING_STORE } from '../revocation/cleanup.ts';
+import { CLEANUP_PENDING_STORE, isRevocationPending } from '../revocation/cleanup.ts';
 import { OUTBOX_STORE, clearTelemetryInTransaction } from '../telemetry/outbox.ts';
 import type { SyncStatus } from '../sync/coordinator.ts';
 import {
@@ -45,6 +46,7 @@ import {
 
 export const PAIRING_PHASES = [
   'idle',
+  'already_paired',
   'awaiting_scan',
   'approved',
   'completed',
@@ -65,6 +67,8 @@ export interface PairingSnapshot {
   sasCode: string | null;
   errorCode: string | null;
   syncStatus: SyncStatus | null;
+  pairedDeviceId: string | null;
+  pairedBrowserLabel: string | null;
 }
 
 export interface PairingFlowDeps {
@@ -80,7 +84,8 @@ export interface PairingFlowDeps {
 
 export interface PairingFlow {
   snapshot(): PairingSnapshot;
-  start(browserLabel: string): Promise<PairingSnapshot>;
+  state(): Promise<PairingSnapshot>;
+  start(browserLabel: string, options?: { rePair?: boolean }): Promise<PairingSnapshot>;
   poll(): Promise<PairingSnapshot>;
   confirm(): Promise<PairingSnapshot>;
   cancel(): Promise<PairingSnapshot>;
@@ -128,6 +133,8 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
   let errorCode: string | null = null;
   let syncStatus: SyncStatus | null = null;
   let clockAnchor: { serverTimeMs: number; localAtMs: number } | null = null;
+  let pairedDeviceId: string | null = null;
+  let pairedBrowserLabel: string | null = null;
   // Bumped by start/cancel/finish so an in-flight create response cannot revive a cancelled flow.
   let actionEpoch = 0;
 
@@ -150,7 +157,45 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
       sasCode: active !== null && phase === 'approved' ? active.sasCode : null,
       errorCode,
       syncStatus,
+      pairedDeviceId: phase === 'already_paired' ? pairedDeviceId : null,
+      pairedBrowserLabel: phase === 'already_paired' ? pairedBrowserLabel : null,
     };
+  }
+
+  // The local pairing that makes MESSAGE_PAIRING_START refuse (owner report 2026-12-30: a
+  // second pairing could be started while one was already active). A usable active device
+  // key is the browser-side meaning of "paired"; recovery_required and revocation-pending
+  // states are not, because pairing again is how they are repaired.
+  async function readActivePairing(): Promise<{ deviceId: string; browserLabel: string | null } | null> {
+    let db: IDBDatabase;
+    try {
+      db = await deps.openDb();
+    } catch {
+      return null;
+    }
+    try {
+      if (await isRevocationPending(db)) return null;
+      const keys = await loadActiveDeviceKeys(db);
+      if (keys.state !== 'usable') return null;
+      const storedLabel = await readMeta<unknown>(db, META_KEYS.pairedBrowserLabel);
+      const label = typeof storedLabel === 'string' && isSafeBrowserLabel(storedLabel) ? storedLabel : null;
+      return { deviceId: keys.record.deviceId, browserLabel: label };
+    } catch {
+      return null;
+    }
+  }
+
+  async function state(): Promise<PairingSnapshot> {
+    if (phase !== 'idle') return snapshot();
+    const epoch = actionEpoch;
+    const paired = await readActivePairing();
+    if (epoch !== actionEpoch || phase !== 'idle') return snapshot();
+    if (paired === null) return snapshot();
+    phase = 'already_paired';
+    pairedDeviceId = paired.deviceId;
+    pairedBrowserLabel = paired.browserLabel;
+    errorCode = null;
+    return snapshot();
   }
 
   function finish(nextPhase: PairingPhase, code: string | null): PairingSnapshot {
@@ -198,7 +243,7 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
     }
   }
 
-  async function start(labelRaw: string): Promise<PairingSnapshot> {
+  async function start(labelRaw: string, options?: { rePair?: boolean }): Promise<PairingSnapshot> {
     const epoch = ++actionEpoch;
     pending = null;
     clockAnchor = null;
@@ -212,9 +257,24 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
       errorCode = 'browser_label_invalid';
       return snapshot();
     }
+    if (options?.rePair !== true) {
+      const active = await readActivePairing();
+      if (epoch !== actionEpoch) return snapshot();
+      if (active !== null) {
+        phase = 'already_paired';
+        browserLabel = null;
+        fingerprintHex = null;
+        pairedDeviceId = active.deviceId;
+        pairedBrowserLabel = active.browserLabel;
+        errorCode = 'already_paired';
+        return snapshot();
+      }
+    }
     phase = 'idle';
     browserLabel = label;
     fingerprintHex = null;
+    pairedDeviceId = null;
+    pairedBrowserLabel = null;
 
     let material;
     let fingerprint: string;
@@ -407,6 +467,7 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
     deviceKeyRecord: DeviceKeyRecord,
     verifiedRecord: VerifiedPolicyRecord,
     existingKeys: DeviceKeyRecord[],
+    browserLabel: string,
   ): Promise<void> {
     let stored = null;
     try {
@@ -430,6 +491,7 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
     putVerifiedPolicyInTransaction(tx, verifiedRecord);
     const metaStore = tx.objectStore('meta');
     metaStore.put({ key: META_KEYS.policyIntegrity, value: null });
+    metaStore.put({ key: META_KEYS.pairedBrowserLabel, value: browserLabel });
     metaStore.delete(META_KEYS.unpairRequest);
     metaStore.delete(META_KEYS.uninstallSignal);
     if (stored !== null) metaStore.put({ key: META_KEYS.status, value: { ...stored, deviceAuthorization: 'paired' } });
@@ -593,7 +655,7 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
     }
     if (pending !== active) return snapshot();
     try {
-      await pinRecords(db, enrollment, deviceKeyRecord, verifiedRecord, existingKeys);
+      await pinRecords(db, enrollment, deviceKeyRecord, verifiedRecord, existingKeys, active.browserLabel);
     } catch {
       if (pending !== active) return snapshot();
       errorCode = 'storage_unavailable';
@@ -625,5 +687,5 @@ export function createPairingFlow(deps: PairingFlowDeps): PairingFlow {
     return finish('cancelled', null);
   }
 
-  return { snapshot, start, poll, confirm, cancel };
+  return { snapshot, state, start, poll, confirm, cancel };
 }

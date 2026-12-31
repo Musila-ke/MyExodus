@@ -49,6 +49,7 @@ const ERROR_TEXT: Record<string, string> = {
   initial_policy_mismatch: 'The initial policy does not match what your phone approved. Nothing was saved. Start again.',
   revision_lower_rejected: 'The initial policy revision is older than this browser expects. Nothing was saved. Start again.',
   revision_integrity_failure: 'The policy revision could not be verified. Nothing was saved. Start again.',
+  already_paired: 'This browser is already paired. Use "Pair again (replaces this pairing)" only if you mean to replace it.',
   UNEXPECTED: 'Pairing stopped unexpectedly. Nothing was saved. Try again.',
 };
 const FALLBACK_ERROR_TEXT = 'Pairing stopped with an unrecognised error. Nothing was saved. Start again.';
@@ -65,6 +66,7 @@ const SYNC_TEXT: Record<SyncStatus, string> = {
 
 const PHASE_TITLE: Record<PairingPhase, string> = {
   idle: 'Pair this browser',
+  already_paired: 'This browser is already paired',
   awaiting_scan: 'Scan with your phone',
   approved: 'Compare and confirm',
   completed: 'This browser is paired',
@@ -75,6 +77,7 @@ const PHASE_TITLE: Record<PairingPhase, string> = {
 
 const PHASE_DETAIL: Record<PairingPhase, string> = {
   idle: 'Pairing starts in the exact browser profile you want protected. This page shows a QR code for your MyExodus Android app to scan directly from this computer screen.',
+  already_paired: 'This browser profile is linked to your MyExodus account. Pairing again replaces this pairing in this browser; your phone keeps the old device entry listed until you remove it there.',
   awaiting_scan: 'On your phone, open MyExodus and scan the QR code. Keep this page open until your phone approves this browser.',
   approved: 'Your phone approved this browser. Check that the eight-digit code below matches the one on your phone, then confirm here.',
   completed: 'This browser profile is linked to your account.',
@@ -85,6 +88,7 @@ const PHASE_DETAIL: Record<PairingPhase, string> = {
 
 const BLOCK_BY_PHASE: Record<PairingPhase, string> = {
   idle: 'phase-idle',
+  already_paired: 'phase-already_paired',
   awaiting_scan: 'phase-awaiting_scan',
   approved: 'phase-approved',
   completed: 'phase-completed',
@@ -92,7 +96,14 @@ const BLOCK_BY_PHASE: Record<PairingPhase, string> = {
   expired: 'phase-terminal',
   failed: 'phase-terminal',
 };
-const PHASE_BLOCKS = ['phase-idle', 'phase-awaiting_scan', 'phase-approved', 'phase-completed', 'phase-terminal'];
+const PHASE_BLOCKS = [
+  'phase-idle',
+  'phase-already_paired',
+  'phase-awaiting_scan',
+  'phase-approved',
+  'phase-completed',
+  'phase-terminal',
+];
 
 let currentPhase: PairingPhase = 'idle';
 let currentSnapshot: PairingSnapshot | null = null;
@@ -181,6 +192,7 @@ function render(snapshot: PairingSnapshot): void {
   setText('pairing-detail', PHASE_DETAIL[phase]);
   for (const block of PHASE_BLOCKS) setHidden(block, block !== BLOCK_BY_PHASE[phase]);
   if (phase !== 'idle') setText('idle-status', '');
+  if (phase !== 'already_paired') setText('paired-status', '');
   if (phase !== 'awaiting_scan') setText('scan-status', '');
   if (phase !== 'approved') setText('confirm-status', '');
 
@@ -189,6 +201,16 @@ function render(snapshot: PairingSnapshot): void {
     const startButton = element<HTMLButtonElement>('start');
     if (startButton) startButton.disabled = startInFlight;
     setHidden('phase-idle', false);
+  }
+  if (phase === 'already_paired') {
+    setText('paired-label', snapshot.pairedBrowserLabel ?? 'Not recorded');
+    setText(
+      'paired-device',
+      snapshot.pairedDeviceId === null ? '—' : `${snapshot.pairedDeviceId.slice(0, 8)}…`,
+    );
+    setText('paired-status', errorText(snapshot.errorCode));
+    const againButton = element<HTMLButtonElement>('pair-again');
+    if (againButton) againButton.disabled = startInFlight;
   }
   if (phase === 'awaiting_scan') {
     if (snapshot.qrPayload !== null) renderQr(snapshot.qrPayload);
@@ -298,20 +320,33 @@ function defaultBrowserLabel(): string {
   return os.length > 0 ? `${browser} on ${os}` : browser;
 }
 
-async function startPairing(): Promise<void> {
+async function startPairing(rePair: boolean): Promise<void> {
   if (startInFlight) return;
   const input = element<HTMLInputElement>('browser-label');
-  const label = input ? input.value.trim() : '';
+  const typedLabel = input ? input.value.trim() : '';
+  const label = rePair
+    ? (currentSnapshot?.pairedBrowserLabel ?? (typedLabel.length > 0 ? typedLabel : defaultBrowserLabel()))
+    : typedLabel;
   startInFlight = true;
   const startButton = element<HTMLButtonElement>('start');
   if (startButton) startButton.disabled = true;
-  setText('idle-status', 'Starting the pairing session…');
+  const againButton = element<HTMLButtonElement>('pair-again');
+  if (againButton) againButton.disabled = true;
+  setText(currentPhase === 'already_paired' ? 'paired-status' : 'idle-status', 'Starting the pairing session…');
   try {
-    await send({ type: MESSAGE_PAIRING_START, browserLabel: label });
+    await send(
+      rePair
+        ? { type: MESSAGE_PAIRING_START, browserLabel: label, rePair: true }
+        : { type: MESSAGE_PAIRING_START, browserLabel: label },
+    );
   } finally {
     startInFlight = false;
     if (currentPhase === 'idle') {
       const button = element<HTMLButtonElement>('start');
+      if (button) button.disabled = false;
+    }
+    if (currentPhase === 'already_paired') {
+      const button = element<HTMLButtonElement>('pair-again');
       if (button) button.disabled = false;
     }
   }
@@ -341,14 +376,17 @@ function restartPairing(): void {
   if (input && input.value.trim().length === 0) {
     input.value = currentSnapshot?.browserLabel ?? defaultBrowserLabel();
   }
-  void startPairing();
+  void startPairing(false);
 }
 
 element('start')?.addEventListener('click', () => {
-  void startPairing();
+  void startPairing(false);
+});
+element('pair-again')?.addEventListener('click', () => {
+  void startPairing(true);
 });
 element('browser-label')?.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') void startPairing();
+  if (event.key === 'Enter') void startPairing(false);
 });
 element('confirm')?.addEventListener('click', () => {
   void confirmPairing();

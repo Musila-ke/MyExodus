@@ -65,6 +65,7 @@ internal fun BrowserProtectionPane(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var revokeTarget by remember { mutableStateOf<BrowserDeviceItem?>(null) }
+    var deleteTarget by remember { mutableStateOf<BrowserDeviceItem?>(null) }
     LaunchedEffect(Unit) { viewModel.refresh() }
 
     Column(modifier.fillMaxSize()) {
@@ -85,6 +86,7 @@ internal fun BrowserProtectionPane(
                         onRefresh = viewModel::refresh,
                         onOpenAccount = onOpenAccount,
                         onRevoke = { revokeTarget = it },
+                        onDelete = { deleteTarget = it },
                         onDecideUnpair = { device, approve ->
                             viewModel.decideUnpair(device.deviceId, device.pendingUnpairRequestId.orEmpty(), approve)
                         },
@@ -156,6 +158,38 @@ internal fun BrowserProtectionPane(
             },
             dismissButton = {
                 TextButton(onClick = { revokeTarget = null }) {
+                    Text(stringResource(R.string.browser_cancel))
+                }
+            },
+        )
+    }
+
+    deleteTarget?.let { device ->
+        val removed = device.deviceStatus == "paired"
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.browser_delete_confirm_title, device.browserLabel)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (removed) R.string.browser_delete_confirm_body_removed
+                        else R.string.browser_delete_confirm_body_revoked
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dismiss(device)
+                        deleteTarget = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(stringResource(R.string.browser_delete_confirm_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },
@@ -457,6 +491,7 @@ private fun MessageCard(message: BrowserMessage, onDismiss: () -> Unit) {
         is BrowserMessage.Notice -> stringResource(
             when (message.token) {
                 "device_revoked" -> R.string.browser_message_device_revoked
+                "device_deleted" -> R.string.browser_message_device_deleted
                 "unpair_approved" -> R.string.browser_message_unpair_approved
                 "unpair_denied" -> R.string.browser_message_unpair_denied
                 else -> R.string.browser_error_generic
@@ -506,6 +541,7 @@ private fun DevicesSection(
     onRefresh: () -> Unit,
     onOpenAccount: () -> Unit,
     onRevoke: (BrowserDeviceItem) -> Unit,
+    onDelete: (BrowserDeviceItem) -> Unit,
     onDecideUnpair: (BrowserDeviceItem, Boolean) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -558,6 +594,7 @@ private fun DevicesSection(
                     busy = state.busyDeviceId == device.deviceId,
                     actionsEnabled = state.busyDeviceId == null,
                     onRevoke = { onRevoke(device) },
+                    onDelete = { onDelete(device) },
                     onDecideUnpair = { approve -> onDecideUnpair(device, approve) },
                 )
             }
@@ -603,6 +640,7 @@ private fun DeviceCard(
     busy: Boolean,
     actionsEnabled: Boolean,
     onRevoke: () -> Unit,
+    onDelete: () -> Unit,
     onDecideUnpair: (Boolean) -> Unit,
 ) {
     var expanded by remember(device.deviceId) { mutableStateOf(false) }
@@ -696,7 +734,7 @@ private fun DeviceCard(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                if (paired) {
+                if (paired && !removed) {
                     TextButton(
                         onClick = onRevoke,
                         enabled = actionsEnabled,
@@ -705,6 +743,15 @@ private fun DeviceCard(
                         ),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text(stringResource(R.string.browser_device_revoke)) }
+                } else {
+                    TextButton(
+                        onClick = onDelete,
+                        enabled = actionsEnabled,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.browser_device_delete)) }
                 }
                 if (busy) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)

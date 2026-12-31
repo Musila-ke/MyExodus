@@ -43,10 +43,17 @@ class BrowserDevicesRepositoryTest {
     private val diagnostics = DiagnosticsRecorder(context, CrashReporting(context))
     private val api = FakeBrowserApi()
     private val enrolledDevices = EnrolledBrowserDeviceStore(context)
+    private val dismissedDevices = DismissedBrowserDeviceStore(context)
     private val token = BrowserAuthToken(ACCOUNT_UID, "id-token")
 
     private fun repository(auth: BrowserAuth = BrowserAuth { token }): BrowserDevicesRepository =
-        BrowserDevicesRepository(api = api, auth = auth, enrolledDevices = enrolledDevices, diagnostics = diagnostics)
+        BrowserDevicesRepository(
+            api = api,
+            auth = auth,
+            enrolledDevices = enrolledDevices,
+            dismissedDevices = dismissedDevices,
+            diagnostics = diagnostics,
+        )
 
     private fun browserRows(): List<DiagnosticEntry> =
         diagnostics.entries().filter { it.area == DiagnosticArea.BROWSER.wire }
@@ -175,9 +182,86 @@ class BrowserDevicesRepositoryTest {
         val repo = repository(auth = BrowserAuth { null })
         assertEquals(DeviceActionOutcome.Failed("NOT_SIGNED_IN"), repo.revoke(DEVICE_A))
         assertEquals(DeviceActionOutcome.Failed("NOT_SIGNED_IN"), repo.decideUnpair(DEVICE_A, UNPAIR_ID, true))
+        assertEquals(
+            DeviceActionOutcome.Failed("NOT_SIGNED_IN"),
+            repo.dismiss(device(DEVICE_A).copy(deviceStatus = "revoked")),
+        )
         assertTrue(api.revokeCalls.isEmpty())
         assertTrue(api.decideCalls.isEmpty())
         assertTrue(browserRows().isEmpty())
+    }
+
+    @Test
+    fun dismissHidesARevokedDeviceFromLaterListsWithoutCallingTheServer() = runTest {
+        val revoked = device(DEVICE_A).copy(deviceStatus = "revoked")
+        api.onList = { BrowserDeviceList(listOf(revoked, device(DEVICE_B)), null) }
+        val repo = repository()
+        assertEquals(DeviceActionOutcome.Done, repo.dismiss(revoked))
+        assertTrue(api.revokeCalls.isEmpty())
+        val row = browserRows().single()
+        assertEquals("device_dismissed", row.code)
+        assertEquals("revoked", row.detail)
+        val loaded = repo.list() as DevicesOutcome.Loaded
+        assertEquals(listOf(DEVICE_B), loaded.devices.map { it.deviceId })
+        assertEquals("devices_loaded", browserRows().last().code)
+        assertEquals("count:1", browserRows().last().detail)
+    }
+
+    @Test
+    fun dismissOfARemovedDeviceRevokesOnTheServerBeforeHidingIt() = runTest {
+        val removed = device(DEVICE_A).copy(uninstallSignalReceivedAtServerMs = NOW - 1_000)
+        api.onList = { BrowserDeviceList(listOf(removed), null) }
+        val repo = repository()
+        assertEquals(DeviceActionOutcome.Done, repo.dismiss(removed))
+        val (deviceId, body) = api.revokeCalls.single()
+        assertEquals(DEVICE_A, deviceId)
+        assertEquals("android_revoked", body.reasonCode)
+        assertEquals(listOf("device_revoked", "device_dismissed"), browserRows().map { it.code })
+        assertEquals("removed", browserRows()[1].detail)
+        assertTrue((repo.list() as DevicesOutcome.Loaded).devices.isEmpty())
+    }
+
+    @Test
+    fun dismissOfARemovedDeviceKeepsItListedWhenTheRevokeFails() = runTest {
+        val removed = device(DEVICE_A).copy(uninstallSignalReceivedAtServerMs = NOW - 1_000)
+        api.onList = { BrowserDeviceList(listOf(removed), null) }
+        api.onRevoke = { _, _ -> throw BrowserApiException("DEVICE_STATE_CONFLICT", 409, false) }
+        val repo = repository()
+        assertEquals(DeviceActionOutcome.Failed("DEVICE_STATE_CONFLICT"), repo.dismiss(removed))
+        assertEquals(listOf("device_revoke_failed"), browserRows().map { it.code })
+        assertEquals(listOf(DEVICE_A), (repo.list() as DevicesOutcome.Loaded).devices.map { it.deviceId })
+    }
+
+    @Test
+    fun dismissRefusesAnActivelyPairedDeviceAndLeavesItListed() = runTest {
+        val active = device(DEVICE_A)
+        api.onList = { BrowserDeviceList(listOf(active), null) }
+        val repo = repository()
+        assertEquals(DeviceActionOutcome.Failed("DEVICE_STATE_CONFLICT"), repo.dismiss(active))
+        assertTrue(api.revokeCalls.isEmpty())
+        assertEquals(listOf(DEVICE_A), (repo.list() as DevicesOutcome.Loaded).devices.map { it.deviceId })
+        assertEquals(listOf("devices_loaded"), browserRows().map { it.code })
+    }
+
+    @Test
+    fun dismissedDevicesAreHiddenOnlyForTheAccountThatDismissedThem() = runTest {
+        val revoked = device(DEVICE_A).copy(deviceStatus = "revoked")
+        api.onList = { BrowserDeviceList(listOf(revoked), null) }
+        val repo = repository()
+        assertEquals(DeviceActionOutcome.Done, repo.dismiss(revoked))
+        assertTrue((repo.list() as DevicesOutcome.Loaded).devices.isEmpty())
+        val otherToken = BrowserAuthToken("uid-other-account", "id-token")
+        val other = repository(auth = BrowserAuth { otherToken }).list() as DevicesOutcome.Loaded
+        assertEquals(listOf(DEVICE_A), other.devices.map { it.deviceId })
+    }
+
+    @Test
+    fun aDismissedDeviceReappearsIfTheServerReportsItPairedAgain() = runTest {
+        val revoked = device(DEVICE_A).copy(deviceStatus = "revoked")
+        val repo = repository()
+        assertEquals(DeviceActionOutcome.Done, repo.dismiss(revoked))
+        api.onList = { BrowserDeviceList(listOf(device(DEVICE_A)), null) }
+        assertEquals(listOf(DEVICE_A), (repo.list() as DevicesOutcome.Loaded).devices.map { it.deviceId })
     }
 
     @Test

@@ -109,6 +109,13 @@ class PartnerMessagingService : FirebaseMessagingService() {
                 } else {
                     Log.i(TAG, "generic wake — full sync pass")
                 }
+                // ADR #349: arrival time of the wake, so a late notification can be traced to
+                // the push path or to the sync pass that follows it.
+                diagnostics?.record(
+                    DiagnosticArea.PARTNER,
+                    "push_wake_received",
+                    if (wake.messageId != null) "with_id" else "generic",
+                )
                 enqueueSync(wake.messageId)
             }
             // §8.7: the evaluator saw no accepted signed contact and woke this app. The
@@ -184,7 +191,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
             // #187 (ADR #378): a desktop-browser removal signal or permission loss on the
             // owner's own browser — rendered locally with closed kind vocabulary, recorded
             // for the feed/Rules rows (owner directive 2026-12-30); the tap opens the pair's
-            // Rules & blocks page.
+            // Rules & blocks page. #220 adds SITE_BLOCKED (personal-rule site blocked).
             is PartnerPushWake.BrowserAlert -> {
                 Log.i(TAG, "browser alert wake — ${wake.kind}")
                 diagnostics?.record(DiagnosticArea.PARTNER, "browser_alert_push", wake.kind)
@@ -195,6 +202,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
                     wake.kind,
                     wake.pairId,
                     partnerNameFor(wake.pairId),
+                    wake.host,
                 )
             }
             PartnerPushWake.Ignored -> {
@@ -252,6 +260,7 @@ class PartnerMessagingService : FirebaseMessagingService() {
                                 pairId = pairId,
                                 eventId = wake.notificationId,
                                 kind = wake.kind,
+                                host = wake.host,
                                 occurredAtMs = now,
                                 expiresAtMs = now + PartnerEventJournal.RETENTION_MILLIS,
                             ),
