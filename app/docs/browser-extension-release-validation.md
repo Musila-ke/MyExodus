@@ -39,7 +39,10 @@ deterministic zips (same inputs → byte-identical):
   `MyExodus Browser Extension v1.0.2/` = both 1.0.2 zips + helper + `README.txt` (hash-verified
   against the release assets); stale 1.0.1 files moved to `/tmp/mx-ext-stale-backup-2026-12-31/`;
   the live-loaded `myexodus-chromium-1.0.1/` folder keeps its exact path (path-derived extension
-  ID; renaming would drop the pairing). The 1.0.1 zips appear in §3
+  ID; renaming would drop the pairing — Chrome loads the unpacked extension from this folder at
+  runtime, it is not a copy). Root cleanup the same day moved the unpacked spare
+  `chromium-1.0.2/` and the loose root zips + helper to the same backup; the root now holds only
+  the upload folder and the live-loaded folder. The 1.0.1 zips appear in §3
   history only: `build/myexodus-chromium-1.0.1.zip` 636,107 B `5b2d7dfc…e4ab`,
   `build/myexodus-firefox-1.0.1.zip` 636,229 B `eb129f8f…7826`.
 

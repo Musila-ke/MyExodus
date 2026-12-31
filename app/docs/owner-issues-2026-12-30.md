@@ -167,4 +167,8 @@ anonymously; gates ledger `security-scans-2026-12-31.md`.
   Edge / Opera / Brave + Firefox), `install-chromium-helper.mjs`, and `README.txt`; hashes
   match the `browser-extension-v1.0.2` release assets; live-loaded
   `myexodus-chromium-1.0.1/` folder kept at its exact path (content 1.0.2, path-derived
-  extension ID).
+  extension ID). **Root cleanup (owner, same evening):** only Chrome Default loads from the
+  folder (`myexodus-chromium-1.0.1/` — Chrome reads the unpacked extension there at runtime,
+  not a copy); the unpacked spare `chromium-1.0.2/` and loose root zips + helper moved to the
+  same backup — root holds only `MyExodus Browser Extension v1.0.2/` (upload set) and the
+  live-loaded folder.

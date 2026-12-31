@@ -160,7 +160,11 @@ npm run publish:dataset -- \
    channel pointer, SHA-256 list). Stale 1.0.1 files were moved to
    `/tmp/mx-ext-stale-backup-2026-12-31/`. The live-loaded `myexodus-chromium-1.0.1/` folder
    (content 1.0.2; owner Chrome extension ID `jnknjkgdibopfhomjcmijmmnegnmciop`) must keep its
-   exact path — unpacked extension IDs derive from the path, a rename drops the pairing. Download
+   exact path — unpacked extension IDs derive from the path, a rename drops the pairing.
+   Root cleanup (same day, after confirming only Chrome Default loads from the folder): the
+   unpacked spare `chromium-1.0.2/` and the loose root copies of both zips + helper were moved
+   to the same backup, so `~/Documents/MyExodus Extension/` holds only the Drive upload folder
+   and the live-loaded folder. Download
    visibility is aggregate only: GitHub asset `download_count` via
    `https://api.github.com/repos/Musila-ke/MyExodus-Releases/releases/tags/browser-extension-v1.0.2`
    (anonymous) plus the `extensionVersion` each paired device reports to `browserDevices`. There is

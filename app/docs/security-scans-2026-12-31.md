@@ -163,4 +163,12 @@ unchanged boundary (still reads the partner's `browserTelemetryAccountDaily` doc
   `install-chromium-helper.mjs`, hashes matching the GitHub release assets byte-for-byte.
 - The live-loaded `myexodus-chromium-1.0.1/` folder (content 1.0.2, owner Chrome extension
   ID `jnknjkgdibopfhomjcmijmmnegnmciop`) stays at its exact path: unpacked extension IDs
-  derive from the path, so a rename would drop the pairing.
+  derive from the path, so a rename would drop the pairing. Chrome loads the unpacked
+  extension from this folder at runtime — it is not a copy, deleting it breaks the extension.
+- Root cleanup (same day): Chromium-family prefs scanned (Chrome Default, Profile 1–3; Brave
+  Default, Profile 1–3; Edge Default, Profile 1–3; Opera Default, Profile 1–3) — only Chrome
+  Default references `~/Documents/MyExodus Extension/`, and only `myexodus-chromium-1.0.1/`;
+  no Firefox profile has a MyExodus add-on. The unpacked spare `chromium-1.0.2/` and the loose
+  root copies of both 1.0.2 zips + helper (duplicates of the upload folder, hashes identical)
+  were moved to `/tmp/mx-ext-stale-backup-2026-12-31/`. Root now holds exactly two items:
+  `MyExodus Browser Extension v1.0.2/` (upload set) and `myexodus-chromium-1.0.1/` (live-loaded).
