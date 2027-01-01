@@ -1437,18 +1437,21 @@
     <string name="partner_channel_activity_name">MyExodus partner activity</string>
     <string name="partner_channel_requests_name">MyExodus partner requests</string>
     <string name="partner_channel_sync_status_name">MyExodus sync status</string>
-    <!-- Plan Step 8: the availability notice channel ("A paired device has not checked
-         in recently"). Created at startup so the channel exists before the first notice. -->
-    <string name="partner_channel_availability_name">MyExodus partner check-ins</string>
+    <!-- Plan Step 8: the availability notice channel. Created at startup so the channel exists
+         before the first notice. Owner report 2027-01-01: this is the phone's automatic
+         report to the server, so the copy never says "check-in" (readable as a check-in
+         request); the personal nudge keeps the Accountability Check-in wording. -->
+    <string name="partner_channel_availability_name">MyExodus partner phone status</string>
     <!-- Owner ruling 2026-11-12: the notice is rendered locally from a data-only push, so the
          unlocked copy names the partner and the tap opens their check-ins page; the lockscreen
          public version keeps the generic copy (FR-13). The generic bodies match the former
-         server copy. §18 DoD: silence is not proof. -->
-    <string name="partner_availability_title">Partner check-in</string>
-    <string name="partner_availability_body_silent">A paired device has not checked in recently. This is not proof the app was removed or blocking was turned off.</string>
-    <string name="partner_availability_body_silent_named">%1$s’s phone has not checked in recently. This is not proof the app was removed or blocking was turned off.</string>
-    <string name="partner_availability_body_recovered">A paired device has checked in again.</string>
-    <string name="partner_availability_body_recovered_named">%1$s’s phone has checked in again.</string>
+         server copy. §18 DoD: silence is not proof. Owner report 2027-01-01: bodies say the
+         phone reported to the server (not "checked in"). -->
+    <string name="partner_availability_title">Partner phone status</string>
+    <string name="partner_availability_body_silent">A paired device has not reported to the server recently. This is not proof the app was removed or blocking was turned off.</string>
+    <string name="partner_availability_body_silent_named">%1$s’s phone has not reported to the server recently. This is not proof the app was removed or blocking was turned off.</string>
+    <string name="partner_availability_body_recovered">A paired device is reporting to the server again.</string>
+    <string name="partner_availability_body_recovered_named">%1$s’s phone is reporting to the server again.</string>
     <string name="partner_availability_body_degraded">A paired device reports that a required protection is turned off. Open the app to review it.</string>
     <string name="partner_availability_body_degraded_named">%1$s’s phone reports that a required protection is turned off. Open the app to review it.</string>
     <string name="partner_availability_body_restored">A paired device reports that its required protection is back on.</string>
