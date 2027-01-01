@@ -62,8 +62,9 @@ import kotlinx.coroutines.sync.withLock
  * - Partner-visible activity (partner-activity plan Appendix A.3) is journalled inside these
  *   same transactions via [PartnerActivityJournal]: STREAK_UPDATED on a day crossing only,
  *   MILESTONE_REACHED per newly stamped day (carrying the day reached), RELAPSE_RECORDED
- *   after the rollover (carrying the ended streak's ordinal day-count). Consent flags and
- *   the absence of fan-out here are the emitter's contract, not this class's.
+ *   after the rollover (carrying the ended streak's displayed day-count — completed whole
+ *   days, floored at 1, ADR #176). Consent flags and the absence of fan-out here are the
+ *   emitter's contract, not this class's.
  */
 
 /** One row of the habit switcher. */
@@ -983,14 +984,14 @@ class HabitRepository(
         db.milestoneEventDao().insertAll(milestoneRows(newStreakId))
 
         // Appendix A.3: post-rollover snapshot (fresh streak, empty milestone list, bumped
-        // count) plus wire v2's [endedDays] — the ordinal day-count of the streak that just
-        // ended, the same number the sender's own relapse card showed (ADR #128). The
-        // occurrence is the relapse time — backdated when logged retrospectively — while the
-        // journal's retention clock stays real write time.
+        // count) plus wire v2's [endedDays] — the streak's displayed day-count when it ended:
+        // completed whole days floored at 1 (ADR #176), the same scale the sender's own card
+        // showed. The occurrence is the relapse time — backdated when logged retrospectively —
+        // while the journal's retention clock stays real write time.
         PartnerActivityJournal.emitForHabit(
             db, habitId, EventPayload.TYPE_RELAPSE_RECORDED,
             occurredAtMs = relapsedAt, createdAtMs = readings.tWallMillis,
-            endedDays = dayOf(streak.currentStreakElapsedMs) + 1,
+            endedDays = maxOf(1, dayOf(streak.currentStreakElapsedMs)),
         )
 
         return RelapseResult.RolledOver(requireNotNull(loadState(db, habitId)))

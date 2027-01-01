@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Pause
@@ -57,17 +58,20 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -114,6 +118,7 @@ import com.example.myexodus.accountability.serialization.AccessibilityGapCause
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.accountability.serialization.RuleChange
+import com.example.myexodus.accountability.serialization.RuleIdentity
 import com.example.myexodus.accountability.serialization.RuleTargetType
 import com.example.myexodus.accountability.state.ApprovalRequest
 import com.example.myexodus.accountability.state.UnpairPhase
@@ -128,8 +133,10 @@ import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.ui.AppMark
 import com.example.myexodus.ui.BackRow
 import com.example.myexodus.ui.PillTone
+import com.example.myexodus.ui.RuleScheduleFact
 import com.example.myexodus.ui.StatusPill
 import com.example.myexodus.ui.changesFrom
+import com.example.myexodus.ui.facts
 import com.example.myexodus.ui.summaryText
 import com.example.myexodus.ui.settings.IndexRow
 import com.example.myexodus.ui.settings.RowDivider
@@ -2643,8 +2650,13 @@ private fun PartnerAlert.rowClick(onOpenRules: () -> Unit): (() -> Unit)? =
 
 /**
  * Every rule/batch lifecycle row this device received (owner mandate 2026-10-31): the feed
- * previews the latest five, this page is the organized list behind it. Each row names the
- * rule or batch, the verb, and the batch context, using the wire-v2 identity.
+ * previews the latest five, this page is the organized list behind it.
+ *
+ * Owner directive 2027-01-01: the page opens with "Current rules" — one row per rule still
+ * assigned, folded from the same change rows ([currentRuleSummaries]) — so how a rule blocks,
+ * when it is active and when it ends is one tap away instead of a scroll back to its created
+ * row. Tapping a rule opens [RuleDetailsSheet]; the day-grouped history stays below as the
+ * trail of what changed.
  */
 @Composable
 private fun RulesView(state: PartnerDashboardUi.Paired, onOpenRules: () -> Unit) {
@@ -2655,6 +2667,8 @@ private fun RulesView(state: PartnerDashboardUi.Paired, onOpenRules: () -> Unit)
         )
         return
     }
+    var detailsRule by remember { mutableStateOf<PartnerRuleUi?>(null) }
+    detailsRule?.let { rule -> RuleDetailsSheet(rule) { detailsRule = null } }
     // Owner directive 2026-11-09: one undivided card mixed today's changes with month-old
     // ones. Day sections give the list the same "when did this happen" spine the activity
     // feed has, without inventing a second row shape.
@@ -2664,6 +2678,27 @@ private fun RulesView(state: PartnerDashboardUi.Paired, onOpenRules: () -> Unit)
         .sortedByDescending { it.atEpochMillis }
         .groupBy { Instant.ofEpochMilli(it.atEpochMillis).atZone(zone).toLocalDate() }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (state.currentRules.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        stringResource(R.string.partner_current_rules_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.partner_current_rules_intro),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                PartnerSurface {
+                    state.currentRules.forEachIndexed { index, rule ->
+                        if (index > 0) RowDivider()
+                        CurrentRuleRow(rule, onClick = { detailsRule = rule })
+                    }
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 pluralStringResource(
@@ -2694,6 +2729,182 @@ private fun RulesView(state: PartnerDashboardUi.Paired, onOpenRules: () -> Unit)
                 }
             }
         }
+    }
+}
+
+/**
+ * One current rule: mark, name, and a one-line state summary (pause state, batch size, the
+ * same schedule summary the change rows use). The trailing chevron marks the row as the tap
+ * target for [RuleDetailsSheet].
+ */
+@Composable
+private fun CurrentRuleRow(rule: PartnerRuleUi, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppMark(
+            packageName = null,
+            fallback = ruleIdentityIcon(rule.identity),
+            size = 28.dp,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                ruleDisplayName(rule),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                ruleConfigLine(rule),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ruleDisplayName(rule: PartnerRuleUi): String =
+    rule.identity?.label ?: stringResource(R.string.partner_alert_rule)
+
+@Composable
+private fun ruleConfigLine(rule: PartnerRuleUi): String {
+    val res = LocalResources.current
+    val parts = buildList {
+        if (rule.paused) add(stringResource(R.string.partner_alert_paused))
+        val identity = rule.identity
+        if (identity?.targetType == RuleTargetType.BATCH) {
+            val count = (identity.itemCount ?: 0L).toInt()
+            add(pluralStringResource(R.plurals.partner_rule_item_count, count, count))
+        }
+        add(rule.schedule?.summaryText(res) ?: stringResource(R.string.partner_rule_schedule_unknown))
+    }
+    return parts.joinToString(" · ")
+}
+
+private fun ruleIdentityIcon(identity: RuleIdentity?): ImageVector = when (identity?.targetType) {
+    RuleTargetType.BATCH -> Icons.Outlined.Layers
+    RuleTargetType.WEBSITE -> Icons.Outlined.Language
+    else -> Icons.Outlined.Tune
+}
+
+/** The rule's kind line under its name: "App rule", "Website rule", "Batch · 12 apps", or
+ *  the kind with the batch a member rule belongs to. Null on thin legacy rows (no identity). */
+@Composable
+private fun ruleIdentityLine(identity: RuleIdentity?): String? {
+    if (identity == null) return null
+    if (identity.targetType == RuleTargetType.BATCH) {
+        val count = (identity.itemCount ?: 0L).toInt()
+        return pluralStringResource(R.plurals.partner_rule_type_batch, count, count)
+    }
+    val type = stringResource(
+        if (identity.targetType == RuleTargetType.WEBSITE) {
+            R.string.partner_rule_type_website
+        } else {
+            R.string.partner_rule_type_app
+        },
+    )
+    return identity.batchLabel?.let {
+        stringResource(R.string.partner_rule_type_in_batch, type, it)
+    } ?: type
+}
+
+/**
+ * The tapped rule's full configuration (owner directive 2027-01-01): how it blocks, the days
+ * it is active, its daily cap and when it ends, each as its own labelled line — the same
+ * axes the change rows use, stated once for the rule's current state instead of repeating
+ * across its history rows. A rule with no shared schedule says so plainly.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RuleDetailsSheet(rule: PartnerRuleUi, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val res = LocalResources.current
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppMark(
+                    packageName = null,
+                    fallback = ruleIdentityIcon(rule.identity),
+                    size = 36.dp,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(ruleDisplayName(rule), style = MaterialTheme.typography.headlineSmall)
+                    ruleIdentityLine(rule.identity)?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                StatusPill(
+                    text = stringResource(
+                        if (rule.paused) R.string.partner_alert_paused
+                        else R.string.partner_rule_status_active,
+                    ),
+                    tone = if (rule.paused) PillTone.QUIET else PillTone.POSITIVE,
+                )
+            }
+            HorizontalDivider()
+            val schedule = rule.schedule
+            if (schedule == null) {
+                Text(
+                    stringResource(R.string.partner_rule_details_no_schedule),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                schedule.facts(res).forEach { RuleFactRow(it) }
+            }
+            HorizontalDivider()
+            RuleFactRow(
+                RuleScheduleFact(
+                    stringResource(R.string.partner_rule_details_last_change),
+                    stringResource(ruleChangeLabel(rule.lastChange)) + " · " +
+                        relativeTimeText(LocalPartnerNowMillis.current, rule.lastChangeAtEpochMillis),
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RuleFactRow(fact: RuleScheduleFact) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(
+            fact.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(96.dp),
+        )
+        Text(
+            fact.value,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

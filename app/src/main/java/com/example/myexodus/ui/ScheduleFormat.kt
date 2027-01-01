@@ -94,6 +94,17 @@ private fun windowLabel(startMinute: Long, endMinute: Long, res: Resources): Str
  *  value before and after the edit. */
 data class RuleScheduleChange(val label: String, val before: String, val after: String)
 
+/** One schedule axis as the partner's rule details sheet states it (owner directive
+ *  2027-01-01): block mechanism, day scope, daily cap, end — each its own labelled line. */
+data class RuleScheduleFact(val label: String, val value: String)
+
+fun RuleSchedule.facts(res: Resources): List<RuleScheduleFact> = listOf(
+    RuleScheduleFact(res.getString(R.string.partner_rule_axis_block), blockingText(res)),
+    RuleScheduleFact(res.getString(R.string.partner_rule_axis_days), daysLabel(days, res) ?: days),
+    RuleScheduleFact(res.getString(R.string.partner_rule_axis_limit), limitText(res)),
+    RuleScheduleFact(res.getString(R.string.partner_rule_axis_ends), endsText(res)),
+)
+
 private fun RuleSchedule.blockingText(res: Resources): String {
     val start = windowStartMinute
     val end = windowEndMinute

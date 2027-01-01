@@ -118,7 +118,8 @@ sealed interface PartnerAlert {
     ) : PartnerAlert
 
     /** Wire v2 (ADR #134): a shared relapse — the streak's own name ([habitLabel], null on
-     *  pre-v2 bodies) and the ordinal day-count of the streak it ended ([endedDays], same). */
+     *  pre-v2 bodies) and the displayed day-count of the streak it ended ([endedDays] —
+     *  completed whole days, floored at 1, ADR #176). */
     data class Relapse(
         val habitLabel: String?,
         val endedDays: Int?,
@@ -266,6 +267,72 @@ fun ruleChangeAlert(row: PartnerRuleChange): PartnerAlert? =
             row.rulePreviousScheduleOrNull(),
         )
     }
+
+/**
+ * One rule as the Rules & blocks page's "Current rules" block states it (owner directive
+ * 2027-01-01): the rule's latest known state, folded from its change rows so the partner sees
+ * how it blocks, when it is active and when it ends without scrolling back to the created
+ * row. [paused] is the latest verb (turned off); rules deleted, unassigned or expired are
+ * gone from the list and live only in the history. [schedule] is the newest row that carried
+ * one (created/assigned/updated carry it, the pause/resume verbs do not); null when no row
+ * ever shared a schedule (legacy sender, or a batch whose apps use different settings). Its
+ * end date is cleared when the latest verb is ENABLED past that end: the sender drops a
+ * lapsed end date on resume (#18 ruling), so the shared end is stale.
+ */
+data class PartnerRuleUi(
+    val ruleId: String,
+    val identity: RuleIdentity?,
+    val paused: Boolean,
+    val schedule: RuleSchedule?,
+    val lastChange: RuleChange,
+    val lastChangeAtEpochMillis: Long,
+)
+
+/**
+ * Folds the 30-day rule-change feed into one current entry per rule still assigned. Unknown
+ * verbs are dropped exactly as [ruleChangeAlert] drops them; the newest effective time wins
+ * (sender ms when stored, else the wire minute), arrival order breaking ties. Sorted by label
+ * (thin identity-less rows last) so the block reads as a lookup.
+ */
+fun currentRuleSummaries(rows: List<PartnerRuleChange>): List<PartnerRuleUi> =
+    rows.mapNotNull { row -> RuleChange.fromWire(row.ruleChange)?.let { row to it } }
+        .groupBy { it.first.ruleId }
+        .mapNotNull { (ruleId, entries) ->
+            val ordered = entries.sortedWith(
+                compareByDescending<Pair<PartnerRuleChange, RuleChange>> {
+                    it.first.occurredAtMs ?: it.first.occurredAtMinute * 60_000L
+                }.thenByDescending { it.first.receivedAtMs },
+            )
+            val (latestRow, latestChange) = ordered.first()
+            if (latestChange in REMOVED_RULE_CHANGES) return@mapNotNull null
+            val latestAt = latestRow.occurredAtMs ?: latestRow.occurredAtMinute * 60_000L
+            // #18 resume ruling: the sender clears a lapsed end date when it resumes an expired
+            // rule, and the ENABLED verb carries no schedule — an enable past the inherited end
+            // means the end is gone (else the rule would have expired instead).
+            val schedule = ordered.firstNotNullOfOrNull { it.first.ruleScheduleOrNull() }?.let {
+                if (latestChange == RuleChange.ENABLED && it.expiresAtMs > 0 && latestAt > it.expiresAtMs) {
+                    it.copy(expiresAtMs = 0L)
+                } else {
+                    it
+                }
+            }
+            PartnerRuleUi(
+                ruleId = ruleId,
+                identity = ordered.firstNotNullOfOrNull { it.first.ruleIdentityOrNull() },
+                paused = latestChange == RuleChange.DISABLED,
+                schedule = schedule,
+                lastChange = latestChange,
+                lastChangeAtEpochMillis = latestAt,
+            )
+        }
+        .sortedWith(
+            compareBy<PartnerRuleUi> { it.identity == null }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.identity?.label.orEmpty() }
+                .thenBy { it.ruleId },
+        )
+
+private val REMOVED_RULE_CHANGES =
+    setOf(RuleChange.DELETED, RuleChange.UNASSIGNED, RuleChange.EXPIRED)
 
 /** A stored staged attempt row as a feed entry — the same parse the legacy chain rows go
  *  through, so both transports render identically. Only attempt texts project. */

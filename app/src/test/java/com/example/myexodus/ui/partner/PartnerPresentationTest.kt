@@ -4,7 +4,9 @@ import com.example.myexodus.accountability.serialization.ActivityStateAfter
 import com.example.myexodus.accountability.serialization.EventPayload
 import com.example.myexodus.accountability.serialization.MonitoringCapability
 import com.example.myexodus.accountability.serialization.RuleChange
+import com.example.myexodus.accountability.serialization.RuleIdentity
 import com.example.myexodus.accountability.serialization.RuleSchedule
+import com.example.myexodus.accountability.serialization.RuleTargetType
 import com.example.myexodus.accountability.state.ApprovalRequest
 import com.example.myexodus.accountability.state.ChainHead
 import com.example.myexodus.data.db.entity.PartnerActivityAlert
@@ -496,5 +498,149 @@ class PartnerPresentationTest {
         assertEquals(PillTone.QUIET, requestStatusTone(ApprovalRequest.STATUS_EXPIRED))
         assertEquals(PillTone.QUIET, requestStatusTone(ApprovalRequest.STATUS_CONSUMED))
         assertEquals(PillTone.QUIET, requestStatusTone("SOMETHING_NEW"))
+    }
+
+    // --- "Current rules" fold (owner directive 2027-01-01) ---
+
+    private fun ruleChangeRow(
+        ruleId: String,
+        eventId: String,
+        change: String,
+        minute: Long = 100,
+        occurredAtMs: Long? = null,
+        receivedAtMs: Long = now,
+        schedule: RuleSchedule? = null,
+        label: String? = null,
+        targetType: String? = null,
+        itemCount: Long? = null,
+    ) = PartnerRuleChange(
+        pairId = "pair",
+        eventId = eventId,
+        ruleId = ruleId,
+        ruleChange = change,
+        ruleLabel = label,
+        ruleTargetType = targetType,
+        ruleItemCount = itemCount,
+        ruleSchedule = schedule?.encode(),
+        occurredAtMinute = minute,
+        occurredAtMs = occurredAtMs,
+        receivedAtMs = receivedAtMs,
+        expiresAtMs = now,
+    )
+
+    @Test
+    fun currentRuleSummaries_foldsEachRuleToItsLatestState() {
+        val schedule = RuleSchedule(
+            alwaysOn = false, days = "1111100", windowStartMinute = 540, windowEndMinute = 1020,
+            dailyLimitMs = 0, expiresAtMs = 0,
+        )
+        val rows = listOf(
+            ruleChangeRow("a", "e1", "CREATED", minute = 10, schedule = schedule,
+                label = "Instagram", targetType = "APP"),
+            ruleChangeRow("a", "e2", "DISABLED", minute = 20),
+            ruleChangeRow("b", "e3", "ASSIGNED", minute = 15,
+                label = "YouTube", targetType = "WEBSITE"),
+        )
+        val summaries = currentRuleSummaries(rows)
+        assertEquals(listOf("a", "b"), summaries.map { it.ruleId })
+        val a = summaries[0]
+        assertEquals(true, a.paused)
+        assertEquals(RuleChange.DISABLED, a.lastChange)
+        assertEquals(20 * 60_000L, a.lastChangeAtEpochMillis)
+        assertEquals(schedule, a.schedule)
+        assertEquals(RuleIdentity("Instagram", RuleTargetType.APP), a.identity)
+        val b = summaries[1]
+        assertEquals(false, b.paused)
+        assertNull(b.schedule)
+    }
+
+    @Test
+    fun currentRuleSummaries_newestSharedScheduleWins() {
+        val before = RuleSchedule(true, "1111111", null, null, 0, 0)
+        val after = RuleSchedule(false, "1111100", 540, 1020, 0, 0)
+        val rows = listOf(
+            ruleChangeRow("a", "e1", "CREATED", minute = 10, schedule = before),
+            ruleChangeRow("a", "e2", "UPDATED", minute = 20, schedule = after),
+            ruleChangeRow("a", "e3", "ENABLED", minute = 30),
+        )
+        val summary = currentRuleSummaries(rows).single()
+        assertEquals(after, summary.schedule)
+        assertEquals(RuleChange.ENABLED, summary.lastChange)
+        assertEquals(false, summary.paused)
+        assertEquals(30 * 60_000L, summary.lastChangeAtEpochMillis)
+    }
+
+    @Test
+    fun currentRuleSummaries_dropsRulesRemovedByTheirLatestVerb() {
+        val rows = listOf(
+            ruleChangeRow("deleted", "e1", "DELETED"),
+            ruleChangeRow("unassigned", "e2", "UNASSIGNED"),
+            ruleChangeRow("expired", "e3", "EXPIRED"),
+            ruleChangeRow("gone", "e4", "CREATED", minute = 10),
+            ruleChangeRow("gone", "e5", "DELETED", minute = 20),
+            ruleChangeRow("back", "e6", "DELETED", minute = 10),
+            ruleChangeRow("back", "e7", "CREATED", minute = 20),
+        )
+        assertEquals(listOf("back"), currentRuleSummaries(rows).map { it.ruleId })
+    }
+
+    @Test
+    fun currentRuleSummaries_ignoresUnknownVerbs() {
+        val rows = listOf(
+            ruleChangeRow("a", "e1", "CREATED", minute = 10, label = "Instagram", targetType = "APP"),
+            ruleChangeRow("a", "e2", "PAUSED", minute = 20),
+            ruleChangeRow("b", "e3", "PAUSED", minute = 20),
+        )
+        val summaries = currentRuleSummaries(rows)
+        assertEquals(listOf("a"), summaries.map { it.ruleId })
+        assertEquals(RuleChange.CREATED, summaries.single().lastChange)
+    }
+
+    @Test
+    fun currentRuleSummaries_storedMsBeatsMinute_andArrivalBreaksTies() {
+        val msWins = listOf(
+            ruleChangeRow("a", "e1", "CREATED", minute = 100,
+                label = "Instagram", targetType = "APP"),
+            ruleChangeRow("a", "e2", "DISABLED", minute = 100,
+                occurredAtMs = 100 * 60_000L + 5_000L),
+        )
+        assertEquals(RuleChange.DISABLED, currentRuleSummaries(msWins).single().lastChange)
+
+        val arrivalWins = listOf(
+            ruleChangeRow("a", "e1", "DISABLED", minute = 100, receivedAtMs = 1_000,
+                label = "Instagram", targetType = "APP"),
+            ruleChangeRow("a", "e2", "ENABLED", minute = 100, receivedAtMs = 2_000),
+        )
+        assertEquals(RuleChange.ENABLED, currentRuleSummaries(arrivalWins).single().lastChange)
+    }
+
+    @Test
+    fun currentRuleSummaries_sortsByLabelCaseInsensitively_withThinRowsLast() {
+        val rows = listOf(
+            ruleChangeRow("yt", "e1", "CREATED", label = "YouTube", targetType = "APP"),
+            ruleChangeRow("ig", "e2", "CREATED", label = "instagram", targetType = "APP"),
+            ruleChangeRow("thin", "e3", "CREATED"),
+        )
+        val summaries = currentRuleSummaries(rows)
+        assertEquals(listOf("ig", "yt", "thin"), summaries.map { it.ruleId })
+        assertNull(summaries.last().identity)
+    }
+
+    @Test
+    fun currentRuleSummaries_enablePastTheSharedEnd_dropsTheLapsedEnd() {
+        val lapsed = RuleSchedule(false, "1111111", 1320, 600, 0, 50 * 60_000L)
+        val resumed = listOf(
+            ruleChangeRow("a", "e1", "UPDATED", minute = 10, schedule = lapsed,
+                label = "Instagram", targetType = "APP"),
+            ruleChangeRow("a", "e2", "ENABLED", minute = 60),
+        )
+        assertEquals(0L, currentRuleSummaries(resumed).single().schedule?.expiresAtMs)
+
+        val inTime = listOf(
+            ruleChangeRow("a", "e1", "UPDATED", minute = 10, schedule = lapsed,
+                label = "Instagram", targetType = "APP"),
+            ruleChangeRow("a", "e2", "ENABLED", minute = 30),
+        )
+        assertEquals(50 * 60_000L, currentRuleSummaries(inTime).single().schedule?.expiresAtMs)
     }
 }

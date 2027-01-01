@@ -40,9 +40,10 @@ import java.util.UUID
 object PartnerActivityJournal {
 
     /** Habit-anchored kinds (streak / milestone / relapse); [habitId] must exist. [endedDays]
-     *  (relapse rows) is the ordinal day-count of the streak that just ended — the same number
-     *  the sender's own relapse card showed; [milestoneDay] (milestone rows) is the day
-     *  reached. The habit's own name rides along automatically (wire v2, ADR #134).
+     *  (relapse rows) is the displayed day-count of the streak that just ended — completed
+     *  whole days, floored at 1 (ADR #176), the same scale the sender's own card shows;
+     *  [milestoneDay] (milestone rows) is the day reached. The habit's own name rides along
+     *  automatically (wire v2, ADR #134).
      *  [targetPairId] addresses the row to one pair (the enable-time snapshot); null fans out. */
     suspend fun emitForHabit(
         db: AppRulesStore,

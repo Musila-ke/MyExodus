@@ -45,8 +45,9 @@ data class PartnerActivityOutbox(
     /** The habit's display name at emit time (v15, ADR #134) — the partner must see *which*
      *  streak an event concerns. Null on pre-v15 rows and profile-anchored kinds. */
     @ColumnInfo(name = "habit_label") val habitLabel: String? = null,
-    /** Relapse rows: displayed day-count of the streak that ended (the same ordinal the
-     *  sender's own relapse copy shows). Null for every other kind. */
+    /** Relapse rows: displayed day-count of the streak that ended — completed whole days,
+     *  floored at 1 (ADR #176), the same number the sender's own streak card showed. Null for
+     *  every other kind. */
     @ColumnInfo(name = "ended_days") val endedDays: Int? = null,
     /** Milestone rows: the day reached. Null for every other kind. */
     @ColumnInfo(name = "milestone_day") val milestoneDay: Int? = null,

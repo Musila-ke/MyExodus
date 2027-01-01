@@ -24,7 +24,8 @@ data class PartnerActivityAlert(
     @ColumnInfo(name = "kind") val kind: String,
     /** The streak's name on the sender's side; null on pre-v2 bodies. */
     @ColumnInfo(name = "habit_label") val habitLabel: String?,
-    /** Relapse rows: the ordinal day-count of the streak it ended. */
+    /** Relapse rows: the displayed day-count of the streak it ended (completed whole days,
+     *  floored at 1 — ADR #176). */
     @ColumnInfo(name = "ended_days") val endedDays: Int?,
     /** Milestone rows: the day reached. */
     @ColumnInfo(name = "milestone_day") val milestoneDay: Int?,

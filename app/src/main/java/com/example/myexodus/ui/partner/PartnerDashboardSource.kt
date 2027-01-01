@@ -252,6 +252,7 @@ class PartnerDashboardSource(
             // same week the feed previews.
             ruleHistory = (ruleAlerts + receivedAlerts.filterIsInstance<PartnerAlert.AppActivity>())
                 .sortedByDescending { it.atEpochMillis },
+            currentRules = currentRuleSummaries(ruleRows),
             sentMessageText = runCatching { latestSentMessage(enrollment.pairId) }.getOrNull(),
             approvals = approvalRows,
             activity = partnerActivity,
@@ -392,6 +393,9 @@ sealed interface PartnerDashboardUi {
         /** Received rule/batch lifecycle rows and block/override attempts, newest first —
          *  the Rules subpage's list. The feed itself only previews the week ([alerts]). */
         val ruleHistory: List<PartnerAlert> = emptyList(),
+        /** Owner directive 2027-01-01: one entry per rule still assigned to this pair, folded
+         *  from the same change rows — the Rules & blocks page's "Current rules" block. */
+        val currentRules: List<PartnerRuleUi> = emptyList(),
         /** Owner ask 2026-10-01: the last message this user wrote to this partner (journal
          *  read-back); null = nothing sent yet. */
         val sentMessageText: String? = null,

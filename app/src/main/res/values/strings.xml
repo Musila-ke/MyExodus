@@ -1184,6 +1184,22 @@
         <item quantity="one">%1$d update</item>
         <item quantity="other">%1$d updates</item>
     </plurals>
+    <!-- Owner directive 2027-01-01: a "Current rules" block folds each rule's change rows into
+         its latest known state (how it blocks, when it is active, when it ends); tapping a rule
+         opens the details sheet, so the config no longer hides on the created row. -->
+    <string name="partner_current_rules_title">Current rules</string>
+    <string name="partner_current_rules_intro">As their phone last reported. Tap a rule for details.</string>
+    <string name="partner_rule_schedule_unknown">Schedule not shared</string>
+    <string name="partner_rule_details_no_schedule">The schedule for this rule wasn’t shared.</string>
+    <string name="partner_rule_type_app">App rule</string>
+    <string name="partner_rule_type_website">Website rule</string>
+    <plurals name="partner_rule_type_batch">
+        <item quantity="one">Batch · %1$d app</item>
+        <item quantity="other">Batch · %1$d apps</item>
+    </plurals>
+    <string name="partner_rule_type_in_batch">%1$s in the %2$s batch</string>
+    <string name="partner_rule_status_active">Active</string>
+    <string name="partner_rule_details_last_change">Last change</string>
     <string name="partner_plans_title">Plans</string>
     <string name="partner_plans_intro">A plan is a short checklist. A partner can write one for you, and you can write your own.</string>
     <string name="partner_plans_from_header">From your partner</string>

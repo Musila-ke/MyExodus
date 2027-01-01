@@ -858,6 +858,11 @@ class HabitRepositoryTest {
         assertEquals("the new streak reports Day 1, never 0 (ADR #128)", 1, row.daysFree)
         assertEquals(1, row.relapseCount)
         assertEquals("a fresh streak has achieved nothing", "", row.milestonesReached)
+        assertEquals(
+            "ADR #176: the ended streak's displayed count (5 completed days), not ordinal +1",
+            5,
+            row.endedDays,
+        )
     }
 
     @Test

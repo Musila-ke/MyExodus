@@ -233,8 +233,9 @@ data class ActivityStateAfter(
      *  sees *which* streak, not just a number. Null on v1 bodies and profile-anchored kinds;
      *  travels only when the streak is shared (the consent gate suppresses the whole event). */
     val habitLabel: String? = null,
-    /** v2, relapse rows only: the ordinal day-count of the streak that just ended (the same
-     *  number the sender's own relapse card shows). */
+    /** v2, relapse rows only: the displayed day-count of the streak that just ended —
+     *  completed whole days, floored at 1 (ADR #176), the same number the sender's own card
+     *  shows. */
     val endedDays: Int? = null,
     /** v2, milestone rows only: the day reached (e.g. 30). */
     val milestoneDay: Int? = null,
@@ -344,8 +345,8 @@ private fun decodeStateAfterOrNull(obj: CBORObject): ActivityStateAfter? = try {
             milestonesReached = milestones.getValues().map { it.AsInt32() },
             coachingProgress = obj[K_COACHING_PROGRESS].AsInt32(),
             eventOccurredAtMs = obj[K_EVENT_OCCURRED_AT].AsInt64(),
-            // Wire v2 optionals (ADR #134): the name/ordinal annotates the state — a bad
-            // value declines itself to null without rejecting the counts it rides on.
+            // Wire v2 optionals (ADR #134): the name/ended-day count annotates the state — a
+            // bad value declines itself to null without rejecting the counts it rides on.
             habitLabel = textOrNull(obj.get(K_HABIT_LABEL))
                 ?.takeIf { it.isNotBlank() && it.length <= EventPayload.MAX_HABIT_LABEL_LENGTH },
             endedDays = obj.get(K_ENDED_DAYS)?.takeIf { !it.isNull }?.let(::intOrNull)
