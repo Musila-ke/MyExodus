@@ -129,6 +129,20 @@ baseline).
 - No "protection stopped" notification in the tray at any point (only 1001 protection
   status + the availability notice).
 
+## Clean-install leg (API 37 AVD, 2027-01-01, post-publish follow-up)
+
+The X6532 holds the owner's live install (`install -r` only — never uninstalled), so the
+clean-install path ran on the disposable `MyExodus_API37` AVD (`emulator-5554`) with the
+exact v100 artifact (`/tmp/v100-release/app-release.apk`, sha256 `82b56a00…9b5b`, the same
+bytes as `artifact-v100`): previous copy (v97/1.1.95) uninstalled → fresh `adb install` →
+`firstInstallTime == lastUpdateTime` 2027-01-01 15:38:52 EAT, versionCode 100 /
+versionName 1.1.98 → first launch → `MainActivity` topResumedActivity, no crash in the
+crash buffer. `dumpsys notification --noredact`: exactly one availability channel —
+`NotificationChannel{mId='availability_alerts_v3', mName=MyExodus partner phone status,
+mImportance=4, mVibrationEnabled=true, mDeleted=false}`; **zero**
+`availability_alerts_v1`/`_v2` references (a fresh state never had them; the startup
+deletions are no-ops). Clean-install channel state proven alongside the X6532 upgrade leg.
+
 ## Post-publish check (owner request): false "protection is down" notification audit
 
 Owner asked (2027-01-01 ~15:20 EAT) whether a false "protection is down" notice reached the

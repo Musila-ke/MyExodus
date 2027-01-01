@@ -87,7 +87,10 @@ lockscreen public version; on-device copy: post-update dialog 1.1.98, Partner hu
 website-blocking line, "Their phone" page "Phone status | Reporting"; protection state
 FGS `authority=FULL` ticks, heartbeat ACTIVE accepted, `tun0` up, Home chip "Protecting"
 (owner-confirmed; uiautomator dump showed the known transient "Limited" only right after
-the install relaunch). Ledger: `security-scans-2027-01-01-v100.md`.
+the install relaunch). Clean-install leg on the disposable API 37 AVD (exact artifact,
+fresh uninstall→install): first launch creates only `availability_alerts_v3` ("MyExodus
+partner phone status", importance 4, vibration on), zero v1/v2 channels. Ledger:
+`security-scans-2027-01-01-v100.md`.
 
 **Publication record, 2027-01-01 (v99/1.1.97).** Carries ADR #386 (owner connectivity
 report: any app's TCP traffic could stall when one connection's upstream write blocked the
