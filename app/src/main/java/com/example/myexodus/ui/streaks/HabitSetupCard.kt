@@ -52,14 +52,15 @@ internal fun HabitSetupCard(
         durationYears: Int,
         severity: WithdrawalSeverity,
         recoveryStartAt: Long,
-        partnerPairId: String?,
+        partnerPairIds: Set<String>,
     ) -> Unit,
     onCancel: (() -> Unit)? = null,
     /** Drives the title only: the Home FAB opens this form with onCancel set even when no
      *  habit exists yet, so "Add another habit" must not be keyed on the Cancel button. */
     firstHabit: Boolean = true,
     /** Owner ruling 2026-11-09: picking a partner here IS the share — it lands in What you
-     *  share automatically, and Disconnect there revokes it. Empty roster hides the choice. */
+     *  share automatically, and Disconnect there revokes it. Empty roster hides the choice.
+     *  Multi-select (owner 2027-01-01): every picked partner is shared the same way. */
     partners: List<ReachOutTarget> = emptyList(),
 ) {
     var label by rememberSaveable { mutableStateOf("") }
@@ -67,7 +68,8 @@ internal fun HabitSetupCard(
     var severity by rememberSaveable { mutableStateOf<WithdrawalSeverity?>(null) }
     var startAt by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
-    var partnerPairId by rememberSaveable { mutableStateOf<String?>(null) }
+    // List, not Set: rememberSaveable's Bundle saver accepts ArrayList, not Set.
+    var partnerPairIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
 
     if (pickingDate) {
         StartDatePickerDialog(
@@ -147,15 +149,17 @@ internal fun HabitSetupCard(
 
             if (partners.isNotEmpty()) {
                 SetupSection(stringResource(R.string.streaks_setup_share_with)) {
-                    FilterChip(
-                        selected = partnerPairId == null,
-                        onClick = { partnerPairId = null },
-                        label = { Text(stringResource(R.string.streaks_setup_share_none)) },
-                    )
                     partners.forEach { partner ->
+                        val selected = partner.pairId in partnerPairIds
                         FilterChip(
-                            selected = partnerPairId == partner.pairId,
-                            onClick = { partnerPairId = partner.pairId },
+                            selected = selected,
+                            onClick = {
+                                partnerPairIds = if (selected) {
+                                    partnerPairIds - partner.pairId
+                                } else {
+                                    partnerPairIds + partner.pairId
+                                }
+                            },
                             label = { Text(partner.name) },
                         )
                     }
@@ -208,7 +212,7 @@ internal fun HabitSetupCard(
                         DURATION_OPTIONS[durationIndex!!].second,
                         severity!!,
                         startAt,
-                        partnerPairId,
+                        partnerPairIds.toSet(),
                     )
                 },
                 enabled = !submitting && label.isNotBlank() && durationIndex != null && severity != null,

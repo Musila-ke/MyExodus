@@ -1840,11 +1840,11 @@
     <string name="streaks_setup_severity_mild">Mild: occasionally</string>
     <string name="streaks_setup_severity_moderate">Moderate: most days</string>
     <string name="streaks_setup_severity_severe">Severe: constantly, hard to control</string>
-    <!-- Owner ruling 2026-11-09: choosing a partner at creation shares the streak with them
-         automatically; What you share reflects it with no second step and can disconnect it. -->
+    <!-- Owner ruling 2026-11-09 (multi-select 2027-01-01): choosing partners at creation shares
+         the streak with each of them automatically; What you share reflects it with no second
+         step and can disconnect it. Unselected = shared with nobody. -->
     <string name="streaks_setup_share_with">Share with</string>
-    <string name="streaks_setup_share_none">No one</string>
-    <string name="streaks_setup_share_note">A partner you pick sees this streak automatically. Disconnect it anytime in What you share.</string>
+    <string name="streaks_setup_share_note">Partners you pick see this streak automatically. Disconnect them anytime in What you share.</string>
     <string name="streaks_setup_counting_from">Free since</string>
     <string name="streaks_setup_change">Change</string>
     <string name="streaks_setup_date_note">Your count starts now, on this phone. Only tracked time adds days. The date is remembered as when you stopped; it doesn\'t add days by itself.</string>

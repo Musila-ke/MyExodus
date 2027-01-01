@@ -115,7 +115,7 @@ fun StreaksScreen(
         durationYears: Int,
         severity: WithdrawalSeverity,
         recoveryStartAt: Long,
-        partnerPairId: String?,
+        partnerPairIds: Set<String>,
     ) -> Unit,
     onOpenHabitPicker: () -> Unit,
     onCancelAddHabit: () -> Unit,

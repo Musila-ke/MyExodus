@@ -270,16 +270,16 @@ class StreaksViewModel @Inject constructor(
         _setupError.value = null
     }
 
-    /** [partnerPairId] (owner ruling 2026-11-09): picking a partner in the setup form shares
-     *  the new streak with them automatically — all three switches on, so it lands in What you
-     *  share with no second step. A failed share write never undoes the created habit; the
-     *  partner can be added again from What you share. */
+    /** [partnerPairIds] (owner ruling 2026-11-09; multi-select 2027-01-01): each partner
+     *  picked in the setup form shares the new streak with them automatically — all three
+     *  switches on, so it lands in What you share with no second step. A failed share write
+     *  never undoes the created habit; the partner can be added again from What you share. */
     fun onboard(
         targetLabel: String,
         durationYears: Int,
         severity: WithdrawalSeverity,
         recoveryStartAt: Long,
-        partnerPairId: String? = null,
+        partnerPairIds: Set<String> = emptySet(),
     ) {
         if (_onboardingInFlight.value) return
         _onboardingInFlight.value = true
@@ -295,13 +295,17 @@ class StreaksViewModel @Inject constructor(
                     recoveryStartAt = recoveryStartAt,
                 )) {
                     is HabitRepository.OnboardingResult.Ready -> {
-                        if (partnerPairId != null) {
+                        if (partnerPairIds.isNotEmpty()) {
                             try {
-                                val shared = repository.setPairStreakSharing(
-                                    partnerPairId, result.state.habitId,
-                                    shareStreak = true, shareRelapses = true, shareMilestones = true,
-                                )
-                                if (shared) _sharingDeliveryRequested.tryEmit(Unit)
+                                var anyShared = false
+                                for (pairId in partnerPairIds) {
+                                    if (repository.setPairStreakSharing(
+                                            pairId, result.state.habitId,
+                                            shareStreak = true, shareRelapses = true, shareMilestones = true,
+                                        )
+                                    ) anyShared = true
+                                }
+                                if (anyShared) _sharingDeliveryRequested.tryEmit(Unit)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {

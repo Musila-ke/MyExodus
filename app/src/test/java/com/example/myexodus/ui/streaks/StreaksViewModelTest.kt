@@ -118,6 +118,30 @@ class StreaksViewModelTest {
         )
     }
 
+    /** Owner-approved 2027-01-01: the creation form is multi-select — every picked partner
+     *  gets the new streak shared (all three switches on) from the one onboard call. */
+    @Test
+    fun onboardWithSeveralPartners_sharesTheNewStreakWithAll() = runBlocking {
+        viewModel.onboard(
+            "Instagram", 2, WithdrawalSeverity.MODERATE, T0,
+            partnerPairIds = setOf("pair-1", "pair-2"),
+        )
+        val habits = withTimeout(15_000) {
+            while (viewModel.onboardingInFlight.value || !viewModel.resolved.value) delay(20)
+            repository.habits()
+        }
+        assertEquals("one habit is created", 1, habits.size)
+        val perPair = repository.sharingMatrix()?.habits
+            ?.firstOrNull { it.progressId == habits.single().habitId }
+            ?.perPair
+        for (pairId in listOf("pair-1", "pair-2")) {
+            val flags = perPair?.get(pairId)
+            assertTrue("$pairId shares the streak", flags?.shareStreak == true)
+            assertTrue("$pairId shares relapses", flags?.shareRelapses == true)
+            assertTrue("$pairId shares milestones", flags?.shareMilestones == true)
+        }
+    }
+
     /** Owner ask 2026-11-09 ("I didn't even know it took effect"): a share change confirms
      *  itself inline and asks for the delivery pass at the moment of the act. */
     @Test
