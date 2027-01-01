@@ -95,9 +95,11 @@ object PartnerNotifications {
     /** Plan Step 8 (§8.12): the availability notice channel. HIGH because the notice is
      *  user-visible and time-sensitive. Since the owner ruling 2026-11-12 the push is
      *  data-only and the app posts here itself, so this id no longer mirrors a server
-     *  constant — the server sends no channel at all. `_v2`: vibration enabled at creation
-     *  (owner report 2026-12-18, same fix as the activity channel); v1 deleted at startup. */
-    const val CHANNEL_AVAILABILITY_ALERTS = "availability_alerts_v2"
+     *  constant — the server sends no channel at all. `_v3`: `_v2` created with the old
+     *  "Partner check-in" label and channels are create-only (the label can't be edited in
+     *  place), so the 2027-01-01 wording fix ships a new id; v1 and v2 deleted at startup. */
+    const val CHANNEL_AVAILABILITY_ALERTS = "availability_alerts_v3"
+    internal const val CHANNEL_AVAILABILITY_ALERTS_V2 = "availability_alerts_v2"
     internal const val CHANNEL_AVAILABILITY_ALERTS_V1 = "availability_alerts_v1"
     const val NOTIF_AVAILABILITY_NOTICE = 2007
 
@@ -214,6 +216,7 @@ object PartnerNotifications {
             )
         }
         manager.deleteNotificationChannel(CHANNEL_AVAILABILITY_ALERTS_V1)
+        manager.deleteNotificationChannel(CHANNEL_AVAILABILITY_ALERTS_V2)
     }
 
     /** Owner ruling 2026-10-28: check-in is automatic. The old server nudge told the user to

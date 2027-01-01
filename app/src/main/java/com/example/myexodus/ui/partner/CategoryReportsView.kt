@@ -346,10 +346,10 @@ private fun shareEventLabel(event: PartnerSharingEvent): String? {
  *  sentence is fixed by the plan — silence must never read as deliberate disabling.
  *  Owner ask 2026-12-22: the hub reuses this card (not only behind the Reports subpage).
  *
- *  Owner incident 2026-12-13: a check-in the partner was notified about ("phone checked in
- *  again") sat beside "no recent device check-in". The entry now carries the liveness
- *  check-in time, so the unknown branch says what is known — the phone is alive and/or when
- *  protection last reported — without ever inventing a protection state from liveness. */
+ *  Owner incident 2026-12-13: a phone-status notice the partner received ("phone reported
+ *  to the server again") sat beside "no recent device check-in". The entry now carries the
+ *  liveness report time, so the unknown branch says what is known — the phone is alive and/or
+ *  when protection last reported — without ever inventing a protection state from liveness. */
 @Composable
 internal fun ProtectionCard(status: PartnerProtectionStatus) {
     val body = when (status.state) {

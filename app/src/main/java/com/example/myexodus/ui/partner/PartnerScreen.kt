@@ -168,7 +168,7 @@ enum class UnpairOutcome { UNPAIRED, CANCELLED, FAILED }
 internal const val VIEW_REQUESTS = "requests"
 internal const val VIEW_ACTIVITY = "activity"
 /** Owner directive 2026-11-01: the partner's device signals (monitoring + connection
- *  check-ins) get their own named destination instead of two equal-weight hub cards.
+ *  status) get their own named destination instead of two equal-weight hub cards.
  *  Internal since 2026-11-10: the permission-lost notification lands here. */
 internal const val VIEW_CHECKINS = "checkins"
 /** Owner ask 2026-10-21: partner sharing moved out of Settings and onto this tab — the
@@ -1427,9 +1427,9 @@ fun PartnerScreen(
  */
 /**
  * Owner directive 2026-11-01: the partner's device signals share one destination — the
- * monitoring report their phone publishes and whether it is checking in. Each card keeps its
- * own honesty rules; with neither reading available the page says nothing has arrived yet
- * rather than rendering as blank space.
+ * monitoring report their phone publishes and whether it is reporting to the server. Each
+ * card keeps its own honesty rules; with neither reading available the page says nothing has
+ * arrived yet rather than rendering as blank space.
  */
 @Composable
 private fun CheckinsView(
@@ -1438,7 +1438,7 @@ private fun CheckinsView(
     statusLoading: Boolean,
 ) {
     // Owner directive 2026-11-09: the page leads with what it answers. The old page dropped
-    // two status cards on blank space, and nothing said how "protection" and "checking in"
+    // two status cards on blank space, and nothing said how "protection" and "phone status"
     // relate — or that silence proves neither.
     Text(
         stringResource(R.string.partner_checkins_intro),
@@ -1559,7 +1559,7 @@ private fun PartnerMonitoringCard(monitoring: PartnerMonitoringUi) {
     }
 }
 
-/** The hub row and the check-ins card read one mapping, so the two cannot disagree. */
+/** The hub row and the phone status card read one mapping, so the two cannot disagree. */
 @StringRes
 private fun connectionStateTextRes(status: PartnerStatus): Int =
     if (!status.consent) {
@@ -1573,7 +1573,7 @@ private fun connectionStateTextRes(status: PartnerStatus): Int =
         }
     }
 
-/** Owner directive 2026-11-10: a missed check-in window is worth attention, not a quiet dot —
+/** Owner directive 2026-11-10: a missed reporting window is worth attention, not a quiet dot —
  *  the timing warning stays in the card body (doze, WorkManager deferral), but the state
  *  itself no longer reads as "all fine". */
 private fun connectionStateTone(status: PartnerStatus): StatusTone = when {
@@ -1586,8 +1586,8 @@ private fun connectionStateTone(status: PartnerStatus): StatusTone = when {
 
 /**
  * Plan Step 8 / §4/§8.13: the partner's server-derived connection signal. Coarse buckets only —
- * the screen never shows a check-in timestamp. `consent == false` is its own state ("not
- * shared"), not "not checking in": nothing is shared, so nothing can be concluded. LATE carries
+ * the screen never shows a server-report timestamp. `consent == false` is its own state ("not
+ * shared"), not "not reporting": nothing is shared, so nothing can be concluded. LATE carries
  * attention weight (owner directive 2026-11-10); the body still says it can be normal.
  */
 @Composable
@@ -1650,7 +1650,7 @@ private fun PartnerConnectionCard(status: PartnerStatus) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // §18 DoD: whenever the partner is looking at anything but a fresh check-in,
+        // §18 DoD: whenever the partner is looking at anything but a fresh report,
         // say what silence is not. Heartbeat absence is never evidence of removal,
         // tamper, or violation.
         if (status.consent && status.connection != PartnerConnection.CHECKING_IN) {
@@ -2424,7 +2424,7 @@ private fun SyncCard(
             )
         }
         // §18 DoD: a silence the server already reported must not be dressed as routine
-        // delivery. Same wording and weight as the check-ins card's connection block.
+        // delivery. Same wording and weight as the phone status card's connection block.
         val connection = connectionStatus?.takeIf { it.consent }?.connection
         val partnerSilent =
             connection == PartnerConnection.NOT_CHECKING_IN || connection == PartnerConnection.LATE
@@ -3084,7 +3084,7 @@ private fun PairingView(
         signingDeferred = signingDeferred,
         onCheckNow = onCheckNow,
         showIdentity = true,
-        // Owner report 2026-11-14: the hub read "Not checking in" while this page still
+        // Owner report 2026-11-14: the hub read "Not reporting" while this page still
         // promised "Updates arrive as soon as both phones are online" — one pair, two
         // verdicts. The same server-derived status the hub already shows rides here too.
         connectionStatus = status,

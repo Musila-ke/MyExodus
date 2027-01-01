@@ -45,8 +45,8 @@ android {
         targetSdk = 36
         // Release 0 is the first build that carries a meaningful version: the server's
         // clientCompatibility minimum is compared against this versionCode (plan §8.10).
-        versionCode = 99
-        versionName = "1.1.97"
+        versionCode = 100
+        versionName = "1.1.98"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

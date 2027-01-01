@@ -990,19 +990,22 @@
     <string name="partner_tile_sharing">What you share</string>
     <string name="partner_tile_sharing_body">Choose what they can see</string>
     <!-- Owner directive 2026-11-01: the partner's device signals (monitoring report and the
-         connection check-in) share one destination instead of two equal-weight hub cards.
+         connection status) share one destination instead of two equal-weight hub cards.
          Owner directive 2026-11-09: the tile answers "is their phone okay" — "Check-ins"
-         was misleading because the heartbeats happen automatically. -->
+         was misleading because the heartbeats happen automatically.
+         Owner report 2027-01-01: the liveness signal is the phone's automatic report to the
+         server, so its copy says "reported to the server", never "check-in" (readable as a
+         requested check-in); the personal Accountability Check-in keeps its wording. -->
     <string name="partner_tile_checkins">Their phone</string>
     <string name="partner_checkins_empty_title">Nothing reported yet</string>
-    <string name="partner_checkins_empty_body">Their phone hasn’t sent a monitoring report or a check-in yet. This page fills in once it does.</string>
+    <string name="partner_checkins_empty_body">Their phone hasn’t sent a monitoring report or reported to the server yet. This page fills in once it does.</string>
     <!-- Owner report 2026-11-09: the two-signal paragraph read as noise and left "device
          availability" unexplained. One line for orientation; each card body carries its own
          detail, and the not-shared body explains the setting and where to find it. -->
     <!-- Owner report 2026-12-27 (#158): the card below is the phone's own monitoring snapshot
          (app-blocking checks and website blocking); the hub's and reports page's separate
          "Website blocking" card is the server heartbeat. One intro sentence says which is which. -->
-    <string name="partner_checkins_intro">Protection checks are what their app last reported: app blocking and website blocking. Check-ins show whether the app is still reaching the server.</string>
+    <string name="partner_checkins_intro">Protection checks are what their app last reported: app blocking and website blocking. Phone status shows whether the app is still reaching the server.</string>
     <!-- Plan §8.14: the partner's server-authoritative category digests. Copy contract:
          device-reported blocked websites per category and day (owner directive 2026-12-15;
          schema-v2 digests; legacy request-basis days keep their own wording). The wake
@@ -1125,17 +1128,18 @@
          2026-12-21, ADR #343 — silence still reads as unknown, never as deliberate disabling).
          Owner report 2026-12-27 (#158): the heartbeat's subject is the website-blocking tunnel
          only (ProtectionHeartbeatWire.stateOf: DomainIntelStatus + VpnEngineState), so the
-         card names it "Website blocking", and the unknown branch ties the liveness check-in to
-         the report age — "Checked in 2m ago. Status unknown." read as a contradiction. -->
+         card names it "Website blocking", and the unknown branch ties the phone's server
+         report to the report age — "Checked in 2m ago. Status unknown." read as a
+         contradiction. Owner report 2027-01-01: liveness says "reported to the server". -->
     <string name="partner_protection_title">Website blocking</string>
     <string name="partner_protection_active">The phone’s last report says website blocking is on.</string>
     <string name="partner_protection_degraded">The phone’s last report says website blocking is limited, so some blocks may not run.</string>
     <string name="partner_protection_stopped">The phone’s last report says website blocking is off.</string>
     <string name="partner_protection_disabled">Website blocking was turned off remotely on the device.</string>
-    <string name="partner_protection_unknown">No recent check-in from the phone, so whether website blocking is on is unknown.</string>
-    <string name="partner_protection_checkin_and_report">The phone checked in %1$s, but its last website-blocking report was %2$s and is too old to say whether it is on.</string>
-    <string name="partner_protection_checkin_only">The phone checked in %1$s, but it has not sent a website-blocking report yet.</string>
-    <string name="partner_protection_report_only">The phone has not checked in recently. Its last website-blocking report was %1$s.</string>
+    <string name="partner_protection_unknown">The phone has not reported to the server recently, so whether website blocking is on is unknown.</string>
+    <string name="partner_protection_checkin_and_report">The phone reported to the server %1$s, but its last website-blocking report was %2$s and is too old to say whether it is on.</string>
+    <string name="partner_protection_checkin_only">The phone reported to the server %1$s, but it has not sent a website-blocking report yet.</string>
+    <string name="partner_protection_report_only">The phone has not reported to the server recently. Its last website-blocking report was %1$s.</string>
     <string name="partner_tile_pairing">Pairing</string>
     <string name="partner_group_progress">Their progress</string>
     <string name="partner_group_setup">Rules and plans</string>
@@ -1311,11 +1315,14 @@
     <string name="partner_monitoring_report_stale">Last report %1$s. Too old to rely on.</string>
     <string name="partner_monitoring_delayed">Some of their updates may be delayed.</string>
     <!-- Plan Step 8 (§4/§8.13): server-derived connection. Coarse buckets only; never a
-         timestamp. "Not shared" is a distinct state, not a claim of lateness. -->
-    <string name="partner_connection_title">Phone check-ins</string>
-    <string name="partner_connection_state_checking_in">Checking in</string>
+         timestamp. "Not shared" is a distinct state, not a claim of lateness.
+         Owner report 2027-01-01: this is the phone's automatic report to the server, so the
+         copy says "report to the server", never "check-in" (readable as a requested
+         check-in); the personal Accountability Check-in keeps its wording. -->
+    <string name="partner_connection_title">Phone status</string>
+    <string name="partner_connection_state_checking_in">Reporting</string>
     <string name="partner_connection_state_late">Late</string>
-    <string name="partner_connection_state_not_checking_in">Not checking in</string>
+    <string name="partner_connection_state_not_checking_in">Not reporting</string>
     <string name="partner_connection_state_no_data">No data yet</string>
     <string name="partner_connection_state_not_shared">Not shared</string>
     <!-- Owner report 2026-11-22 #5: a read still in flight says so; it never passes for a
@@ -1329,19 +1336,19 @@
     <string name="partner_offline_title">You’re offline</string>
     <string name="partner_offline_body">Their updates can’t reach this phone until you reconnect. Pages show what is saved here.</string>
     <string name="partner_offline_dismiss">Dismiss</string>
-    <string name="partner_connection_body_checking_in">Their phone checked in with the server recently.</string>
-    <string name="partner_connection_body_late">No check-in for 45–90 minutes. This can be normal. Android may defer background work.</string>
-    <string name="partner_connection_body_not_checking_in">No check-in for over 90 minutes.</string>
-    <string name="partner_connection_body_no_data">No check-in has reached the server yet.</string>
+    <string name="partner_connection_body_checking_in">Their phone reported to the server recently.</string>
+    <string name="partner_connection_body_late">No report to the server for 45–90 minutes. This can be normal. Android may defer background work.</string>
+    <string name="partner_connection_body_not_checking_in">No report to the server for over 90 minutes.</string>
+    <string name="partner_connection_body_no_data">No report from their phone has reached the server yet.</string>
     <!-- Owner report 2026-11-09 ("what do you mean not shared?"): say what the setting is
          and where the partner turns it on, instead of naming a term and stopping. -->
-    <string name="partner_connection_body_not_shared">Your partner hasn’t turned on device availability, so their phone isn’t reporting check-ins to you. With it on, their app tells the server it is still running. Ask them to open their Partner tab, then What you share, then Device availability.</string>
+    <string name="partner_connection_body_not_shared">Your partner hasn’t turned on device availability, so their phone isn’t sharing status reports with you. With it on, their app tells the server it is still running. Ask them to open their Partner tab, then What you share, then Device availability.</string>
     <!-- §18 Definition of Done: the partner-facing copy must say silence is not proof. Shown
-         whenever the connection is anything but Checking in. -->
-    <string name="partner_connection_silence_note">Not checking in isn’t proof the app was removed, blocking was turned off, or anything was tampered with.</string>
-    <string name="partner_connection_bucket_within_hour">Last check-in: within the hour</string>
-    <string name="partner_connection_bucket_hours">Last check-in: 1–6 hours ago</string>
-    <string name="partner_connection_bucket_over_six">Last check-in: over 6 hours ago</string>
+         whenever the connection is anything but Reporting. -->
+    <string name="partner_connection_silence_note">Not reporting isn’t proof the app was removed, blocking was turned off, or anything was tampered with.</string>
+    <string name="partner_connection_bucket_within_hour">Last report: within the hour</string>
+    <string name="partner_connection_bucket_hours">Last report: 1–6 hours ago</string>
+    <string name="partner_connection_bucket_over_six">Last report: over 6 hours ago</string>
     <!-- §4.7 App Standby: a diagnostic, never a permission request and never a claim that a
          setting is required or guarantees anything. -->
     <string name="partner_standby_notice">Android is limiting background work for MyExodus, so partner updates may arrive late. You can review this app’s battery settings if it keeps happening.</string>
@@ -1440,10 +1447,12 @@
     <!-- Plan Step 8: the availability notice channel. Created at startup so the channel exists
          before the first notice. Owner report 2027-01-01: this is the phone's automatic
          report to the server, so the copy never says "check-in" (readable as a check-in
-         request); the personal nudge keeps the Accountability Check-in wording. -->
+         request); the personal nudge keeps the Accountability Check-in wording. The channel
+         id is bumped to availability_alerts_v3 so existing installs get this new system-
+         settings label (channels are create-only: the label can't be edited in place). -->
     <string name="partner_channel_availability_name">MyExodus partner phone status</string>
     <!-- Owner ruling 2026-11-12: the notice is rendered locally from a data-only push, so the
-         unlocked copy names the partner and the tap opens their check-ins page; the lockscreen
+         unlocked copy names the partner and the tap opens their phone page; the lockscreen
          public version keeps the generic copy (FR-13). The generic bodies match the former
          server copy. §18 DoD: silence is not proof. Owner report 2027-01-01: bodies say the
          phone reported to the server (not "checked in"). -->
@@ -1495,7 +1504,7 @@
     <string name="settings_sharing_recovery_title">Coaching plan</string>
     <string name="settings_sharing_recovery_body">Your partner hears when you add, edit, or remove a step in My plan.</string>
     <string name="settings_sharing_availability_title">Device availability</string>
-    <string name="settings_sharing_availability_body">Your partner sees whether blocking is switched on and working on this device, and whether it checked in recently. Never your apps or usage.</string>
+    <string name="settings_sharing_availability_body">Your partner sees whether blocking is switched on and working on this device, and whether it reported to the server recently. Never your apps or usage.</string>
     <string name="settings_sharing_availability_pending">Waiting for the server to confirm this change. It finishes automatically when you’re back online. The switch above is already in effect on this device.</string>
     <string name="settings_sharing_empty">No streaks yet. Set one up under Streaks, then choose here what your partner can see.</string>
     <string name="settings_sharing_failed">Couldn’t save that change. MyExodus can’t reach its local database right now. Your data is safe. Try again in a moment.</string>

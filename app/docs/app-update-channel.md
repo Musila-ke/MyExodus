@@ -39,11 +39,55 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2027-01-01):** `policy-000071` (sequence 71, OFFER 99/1.1.97, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v99` is the matching APK; publisher state
-`{highestPolicySequence: 71, highestVersionCode: 99}`. `policy-000058` is burned (wrong
+**Current head (2027-01-01):** `policy-000072` (sequence 72, OFFER 100/1.1.98, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v100` is the matching APK; publisher state
+`{highestPolicySequence: 72, highestVersionCode: 100}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2027-01-01 (v100/1.1.98).** Carries ADR #387 (owner report: the
+automatic phone-status notice read like a requested check-in): availability notice copy —
+title "Partner phone status", bodies "…has not reported to the server recently…" /
+"…is reporting to the server again.", channel label "MyExodus partner phone status" — and
+the same "report to the server" wording on the "Their phone" page ("Phone status" /
+"Reporting" / "Not reporting"); wire unchanged (data-only push). The channel id is bumped
+`availability_alerts_v2` → `availability_alerts_v3` with `_v1` and `_v2` deleted at startup
+so existing installs get the new system-settings label (create-only channel). Release notes
+"v100 (1.1.98): Clearer wording for your partner's phone status. The automatic status
+notices and the "Their phone" page now say the phone reported to the server instead of
+"checked in", so they are no longer confused with an accountability check-in request. No
+action needed." Gates before publish: full JVM suite BUILD SUCCESSFUL (3,327 tests / 0
+failures / 0 errors / 0 skipped, 344 classes, 4m 41s); `:app:lintDebug` alone "No issues
+found." (13m 24s); Opengrep 0 findings (677 files, 7 rules); Gitleaks 0 leaks (362 commits;
+dir flags only the gitignored `functions/.env.*` ×2); Trivy app lockfile 47 (43H/4C,
+baseline identical), functions 0, browser-extension 0; Cloudflare security-audit
+diff-review 0 findings / 0 blocking (exit 0) (`security-scans-2027-01-01-v100.md`). Built
+with `-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`: versionCode 100 /
+versionName 1.1.98, APK 56,110,054 bytes, SHA-256
+`82b56a0062380513357217838c43939cc74a29a1fa7173f7c8f67eb49a6e1b5b`. `artifact-v100`
+published as an immutable prerelease (`app-release.apk`, 56,110,054 B); `policy-000072`
+published as latest with `update-manifest.json` (1,270 B, SHA-256
+`f7df89a8ab1bd7ba9c254cf225a7db245d87705ce3a9a81bb8e1fe4314c2d8c0`, payload `policySequence`
+72, mode OFFER, cohort salt `f1eb1305d5bf3fea471735fd6d39b7d5`, rollout 100,
+issuedAtEpochSeconds 1798806266) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000071 (`dataset-root.json` 2,187 B `fd6ae602…`,
+`dataset-snapshot.json` 551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`,
+`dataset-timestamp.json` 555 B `aead84ca…`; sequence-5 envelopes). Verified anonymously: the
+live `/releases/latest/download/update-manifest.json` redirects to policy-000072 and is
+byte-identical to the local envelope (decode: sequence 72, OFFER 100/1.1.98, rollout 100);
+the anonymous `artifact-v100` download is 56,110,054 bytes with SHA-256
+`82b56a00…9b5b`; the four dataset assets download byte-identical. **X6532 device leg
+(pre-publish, on the exact artifact):** pre-state v99/1.1.97 with the live channel
+`availability_alerts_v2`; `install -r` v100 → after first launch **v2 deleted** and
+**v3 live** ("MyExodus partner phone status", importance 4, vibration on), v1 deleted —
+existing-install label migration proven; crafted production-shape FCM
+`PARTNER_AVAILABILITY` RECOVERY push renders on `availability_alerts_v3` title "Partner
+phone status" + "Ceo Arsene’s phone is reporting to the server again." with the generic
+lockscreen public version; on-device copy: post-update dialog 1.1.98, Partner hub
+website-blocking line, "Their phone" page "Phone status | Reporting"; protection state
+FGS `authority=FULL` ticks, heartbeat ACTIVE accepted, `tun0` up, Home chip "Protecting"
+(owner-confirmed; uiautomator dump showed the known transient "Limited" only right after
+the install relaunch). Ledger: `security-scans-2027-01-01-v100.md`.
 
 **Publication record, 2027-01-01 (v99/1.1.97).** Carries ADR #386 (owner connectivity
 report: any app's TCP traffic could stall when one connection's upstream write blocked the
