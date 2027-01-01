@@ -1135,7 +1135,13 @@ class DnsSinkholeVpnService : VpnService() {
             thread(name = "vpn-connect-$key") { connectUpstream(f) }
             return
         }
-        if (flow == null) return // never saw the SYN; the device retransmits it
+        if (flow == null) {
+            // Never saw the SYN, or this flow's relay was swept/reset: RFC 793 §3.2 says answer
+            // with RST so the device fails fast and the app reconnects, instead of retransmitting
+            // into a flow the relay has forgotten.
+            if (!tcp.rst) sendUnknownRst(ip, tcp)
+            return
+        }
 
         if (tcp.rst) { if (BuildConfig.DEBUG) Log.i(TAG, "tcp dev rst key=$key ack=${tcp.ack} win=${tcp.window}"); teardown(flow); return }
         // Every ACK-bearing segment carries the device's current receive window; the send side
@@ -1150,46 +1156,86 @@ class DnsSinkholeVpnService : VpnService() {
                     sendAck(flow) // device retransmit: re-ACK only, never re-forward
                 Integer.compareUnsigned(tcp.seq, flow.ackToDevice) > 0 ->
                     Unit // gap: drop; the device retransmits from the lost byte
-                else -> try {
+                else -> {
                     // The Engine may hold these bytes (TLS SNI inspection) or hand back a copy to
                     // forward instead; either way the device is acked as if forwarded, so a
                     // retransmit is re-acked (never re-inspected) rather than replayed.
-                    // Each forwarded segment is ACKed immediately. Nothing else acks the device on
+                    // Each accepted segment is ACKed immediately. Nothing else acks the device on
                     // this path when the upstream stays silent (a plain upload): the piggyback in
                     // relayLoop only exists while data flows back, and the retransmit re-ACK only
                     // fires after the device's RTO. Without this the device's window advances one
                     // RTO at a time — uploads crawled at ~1.5 KB/s (PF-1, 2026-09-21).
+                    // Bytes are only QUEUED here — the flow's writer thread moves them upstream.
+                    // A blocking write on this (the single TUN pump) thread let one stalled
+                    // upstream freeze every flow, every ACK and every DNS query in the tunnel.
                     when (val r = flow.tap.onClientData(packet, tcp.payloadOffset, tcp.payloadLength)) {
-                        ClientDataResult.Hold -> {
-                            flow.ackToDevice = tcp.seq + tcp.payloadLength
-                            flow.lastActivity = System.currentTimeMillis()
-                            sendAck(flow)
-                        }
+                        ClientDataResult.Hold -> acceptPayload(flow, tcp)
                         is ClientDataResult.Forward -> {
-                            flow.socket!!.outputStream.write(r.data.bytes, 0, r.data.length)
-                            r.data.release() // INV-13: the Baseline releases once the bytes are out
-                            flow.ackToDevice = tcp.seq + tcp.payloadLength
-                            flow.lastActivity = System.currentTimeMillis()
-                            sendAck(flow)
+                            // INV-13: released once written or queued — a refused chunk is
+                            // released too; its retransmit comes back through the tap.
+                            val queued = flow.writer!!.offer(r.data.bytes, 0, r.data.length)
+                            r.data.release()
+                            if (queued) acceptPayload(flow, tcp)
                         }
                         ClientDataResult.PassThrough -> {
-                            flow.socket!!.outputStream.write(packet, tcp.payloadOffset, tcp.payloadLength)
-                            flow.ackToDevice = tcp.seq + tcp.payloadLength
-                            flow.lastActivity = System.currentTimeMillis()
-                            sendAck(flow)
+                            // Queue full = upstream stalled: refuse WITHOUT acking, so the
+                            // device retransmits this chunk later (TCP backpressure).
+                            if (flow.writer!!.offer(packet, tcp.payloadOffset, tcp.payloadLength)) {
+                                acceptPayload(flow, tcp)
+                            }
                         }
                         ClientDataResult.Reset -> Unit // the Engine already RST the device
                     }
-                } catch (e: IOException) { teardown(flow) }
+                }
             }
         }
-        if (tcp.fin && flow.connected.get() && !flow.finSeen && Integer.compareUnsigned(tcp.seq, flow.ackToDevice) <= 0) {
+        if (tcp.fin && flow.connected.get() && !flow.finSeen &&
+            Integer.compareUnsigned(tcp.seq + tcp.payloadLength, flow.ackToDevice) == 0
+        ) {
+            // FIN is acceptable only at the accepted end of the stream: `seq + payloadLength
+            // == ackToDevice` also covers a payload chunk refused above (queue full) — its
+            // retransmit carries the FIN again.
+            if (!flow.writer!!.offerFin()) { teardown(flow); return }
             flow.finSeen = true
             flow.ackToDevice = tcp.seq + tcp.payloadLength + 1 // FIN consumes a sequence number
             flow.lastActivity = System.currentTimeMillis()
-            try { flow.socket!!.shutdownOutput() } catch (e: IOException) { teardown(flow); return }
             sendAck(flow)
         }
+    }
+
+    /** The device's chunk was accepted (held or queued upstream): advance its ACK. */
+    private fun acceptPayload(flow: TcpFlow, tcp: VpnPacket.TcpHeader) {
+        flow.ackToDevice = tcp.seq + tcp.payloadLength
+        flow.lastActivity = System.currentTimeMillis()
+        sendAck(flow)
+    }
+
+    /**
+     * RFC 793 §3.2 reset for a segment whose flow the relay does not track: with an ACK field
+     * the RST takes its sequence number from that field; otherwise seq 0 and ack =
+     * SEG.SEQ + SEG.LEN.
+     */
+    private fun sendUnknownRst(ip: VpnPacket.IpHeader, tcp: VpnPacket.TcpHeader) {
+        val rst = if (tcp.ackFlag) {
+            VpnPacket.buildTcpSegment(
+                src = ip.dst, dst = ip.src,
+                srcPort = tcp.dstPort, dstPort = tcp.srcPort,
+                seq = tcp.ack, ack = 0,
+                rst = true,
+            )
+        } else {
+            val segLen = tcp.payloadLength +
+                (if (tcp.syn) 1 else 0) + (if (tcp.fin) 1 else 0)
+            VpnPacket.buildTcpSegment(
+                src = ip.dst, dst = ip.src,
+                srcPort = tcp.dstPort, dstPort = tcp.srcPort,
+                seq = 0, ack = tcp.seq + segLen,
+                rst = true, ackFlag = true,
+            )
+        }
+        val written = writeTun(rst)
+        engine.onRstNudge(written)
+        if (written) diagnostics?.record(DiagnosticArea.VPN, "flow_unknown_rst")
     }
 
     private fun connectUpstream(flow: TcpFlow) {
@@ -1221,7 +1267,10 @@ class DnsSinkholeVpnService : VpnService() {
             return
         }
         flow.socket = socket
+        val writer = UpstreamWriter(flow, socket)
+        flow.writer = writer
         flow.connected.set(true)
+        thread(name = "vpn-write-${flow.key}") { writer.run() }
         sendSynAck(flow)
         thread(name = "vpn-relay-${flow.key}") { relayLoop(flow) }
     }
@@ -1309,7 +1358,13 @@ class DnsSinkholeVpnService : VpnService() {
                 ),
             )
         } catch (e: IOException) {
-            // socket closed by teardown
+            // Upstream read died while the flow was live (a graceful close is the n<=0 path
+            // above). The device still believes the socket is ESTABLISHED: RST it so the app
+            // reconnects now instead of retransmitting into a flow the relay has forgotten.
+            // A teardown the relay initiated itself has closed=true (or running=false) already.
+            if (running && !flow.closed.get()) {
+                resetFlow(flow, "flow_relay_reset", e.javaClass.simpleName)
+            }
         } finally {
             teardown(flow)
         }
@@ -1353,8 +1408,21 @@ class DnsSinkholeVpnService : VpnService() {
         flow.lastActivity = System.currentTimeMillis()
     }
 
+    /**
+     * RST the device then drop the flow. Without the RST the device keeps an ESTABLISHED
+     * socket retransmitting into a flow the relay no longer tracks — a silent stall that only
+     * ends when the app's own TCP timeout fires.
+     */
+    private fun resetFlow(flow: TcpFlow, code: String, detail: String? = null) {
+        if (flow.closed.get()) return
+        sendRst(flow)
+        teardown(flow)
+        diagnostics?.record(DiagnosticArea.VPN, code, detail)
+    }
+
     private fun teardown(flow: TcpFlow) {
         if (flow.closed.getAndSet(true)) return
+        flow.writer?.close() // wakes the per-flow writer so it exits
         flow.tap.onClosed() // exactly once: releases a held inspection buffer, leaves FlowRegistry
         flow.socket.closeQuietly()
         flows.remove(flow.key, flow) // identity-checked: a reset must not evict a same-key retry
@@ -1378,7 +1446,12 @@ class DnsSinkholeVpnService : VpnService() {
             Thread.sleep(120_000)
             val now = System.currentTimeMillis()
             for (flow in flows.values) {
-                if (now - flow.lastActivity > FLOW_IDLE_SWEEP_MS) teardown(flow)
+                if (now - flow.lastActivity > FLOW_IDLE_SWEEP_MS) {
+                    // A connected flow is still ESTABLISHED on the device: RST it (and record
+                    // the sweep) so the app reconnects instead of writing into the void.
+                    if (flow.connected.get()) resetFlow(flow, "flow_swept")
+                    else teardown(flow)
+                }
             }
             udpFlows.entries.removeIf { (key, flow) ->
                 if (now - flow.lastActivity > FLOW_IDLE_SWEEP_MS) {
@@ -1448,6 +1521,7 @@ class DnsSinkholeVpnService : VpnService() {
         dnsSocket4.closeQuietly()
         dnsSocket6.closeQuietly()
         for (flow in flows.values) {
+            flow.writer?.close() // stop the per-flow writer before its socket goes
             flow.tap.onClosed() // returns any held inspection buffer to the pool
             flow.socket.closeQuietly()
         }
@@ -1534,6 +1608,51 @@ class DnsSinkholeVpnService : VpnService() {
         }
     }
 
+    /**
+     * Per-flow upstream writer: the TUN pump only enqueues (bounded, never blocks) and this
+     * thread drains the queue into the upstream socket in order, including the device's FIN
+     * half-close after the queued bytes. A stalled upstream therefore stalls only its own
+     * flow — the queue fills, the device's chunks go unacknowledged and are retransmitted —
+     * instead of the single pump thread that serves every flow and all DNS parsing.
+     */
+    private inner class UpstreamWriter(private val flow: TcpFlow, private val socket: Socket) {
+        private val queue = OutboundQueue()
+
+        /** Non-blocking; false = not accepted (queue full or closed) — the caller skips the ACK. */
+        fun offer(data: ByteArray, off: Int, len: Int): Boolean = queue.offer(data, off, len)
+
+        /** Ordered after accepted payload: [run] half-closes the socket once drained. */
+        fun offerFin(): Boolean = queue.offerFin()
+
+        /** Teardown: the writer exits without touching the socket again. */
+        fun close() = queue.close()
+
+        fun run() {
+            try {
+                while (true) {
+                    when (val item = queue.take()) {
+                        is OutboundQueue.Item.Chunk -> socket.outputStream.write(item.bytes)
+                        OutboundQueue.Item.Fin -> {
+                            // The device half-closed; the relay thread keeps reading the
+                            // response side.
+                            socket.shutdownOutput()
+                            return
+                        }
+                        OutboundQueue.Item.Closed -> return
+                    }
+                }
+            } catch (e: IOException) {
+                // Upstream write died while the flow was live: RST the device (it still
+                // believes the socket is ESTABLISHED) instead of going silent.
+                if (running && !flow.closed.get()) {
+                    resetFlow(flow, "flow_write_reset", e.javaClass.simpleName)
+                }
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+    }
+
     private inner class TcpFlow(
         val key: String,
         val deviceIp: ByteArray,
@@ -1554,6 +1673,8 @@ class DnsSinkholeVpnService : VpnService() {
         val seqToDevice: Int get() = sendWindow.nextSeq
 
         @Volatile var socket: Socket? = null
+        /** Per-flow upstream writer; set before [connected] flips true. */
+        @Volatile var writer: UpstreamWriter? = null
         @Volatile var finSeen: Boolean = false
         @Volatile var lastActivity: Long = System.currentTimeMillis()
 

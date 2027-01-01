@@ -39,11 +39,57 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2026-12-31):** `policy-000070` (sequence 70, OFFER 98/1.1.96, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v98` is the matching APK; publisher state
-`{highestPolicySequence: 70, highestVersionCode: 98}`. `policy-000058` is burned (wrong
+**Current head (2027-01-01):** `policy-000071` (sequence 71, OFFER 99/1.1.97, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v99` is the matching APK; publisher state
+`{highestPolicySequence: 71, highestVersionCode: 99}`. `policy-000058` is burned (wrong
 asset name, see the v87 record). Dated publication records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2027-01-01 (v99/1.1.97).** Carries ADR #386 (owner connectivity
+report: any app's TCP traffic could stall when one connection's upstream write blocked the
+single TUN pump thread): per-flow `OutboundQueue` + `vpn-write-$key` UpstreamWriter thread
+take the upstream write off the pump (a full queue refuses the chunk without ACKing — TCP
+backpressure on that flow only), flows the relay sweeps/resets now send RST (`flow_swept`,
+`flow_relay_reset`+class, `flow_write_reset`+class) so the device fails fast instead of
+hanging ESTABLISHED, orphaned-flow segments get an RFC 793 §3.2 RST (`flow_unknown_rst`),
+and the device's FIN is accepted only at the stream head. Release notes "v99 (1.1.97): Fixed
+a VPN issue where one slow or stuck connection could freeze the whole tunnel and slow your
+internet: a stalled connection now only pauses itself, and connections the VPN resets fail
+fast so apps reconnect right away. No action needed." Gates before publish: full JVM suite
+BUILD SUCCESSFUL (3,327 tests / 0 failures / 0 errors / 0 skipped, 344 classes, 11m 18s;
++4 `OutboundQueueTest`); `:app:lintDebug` alone "No issues found." (13m 35s); Opengrep 0
+findings (677 files, 7 rules); Gitleaks 0 leaks (56.37 MB, 360 commits; dir flags only the
+gitignored `functions/.env.*` ×2); Trivy app lockfile 47 (43H/4C, baseline identical),
+functions 0, browser-extension 0 (`security-scans-2027-01-01.md`). Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`: versionCode 99 / versionName
+1.1.97, APK 56,109,894 bytes, SHA-256
+`fefcb0a0a82498dad1ccf23398e11c71391c12266c76786e620d471c4c647409`. `artifact-v99` published
+as an immutable prerelease (`app-release.apk`, 56,109,894 B); `policy-000071` published as
+latest with `update-manifest.json` (1,234 B, SHA-256
+`54f1b76dee2a726302d0fb9b0f27f6d8ef1ddb5eb91c767eaf381daf2b40c01b`, payload `policySequence`
+71, mode OFFER, cohort salt `b0f24cdf3be017b2e9ac96af5fe3ddda`, rollout 100,
+issuedAtEpochSeconds 1798802431) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000070 (`dataset-root.json` 2,187 B `fd6ae602…`,
+`dataset-snapshot.json` 551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`,
+`dataset-timestamp.json` 555 B `aead84ca…`; sequence-5 envelopes). Verified anonymously: the
+live `/releases/latest/download/update-manifest.json` redirects to policy-000071 and is
+byte-identical to the local envelope (decode: sequence 71, OFFER 99/1.1.97, rollout 100); the
+anonymous `artifact-v99` download is 56,109,894 bytes with SHA-256 `fefcb0a0…7409`; the
+four dataset assets download byte-identical. **X6532 device leg (pre-publish, on the exact
+artifact):** installed -r v99/1.1.97 → update dialog for 1.1.97; with the VPN ON and a Mac
+repro listener flooding a never-read socket through the tunnel, DNS still resolved
+(`example.com` → 172.66.147.243) and a fresh connection to a second Mac port completed while
+the flood was stalled (pre-fix both timed out — D1); a 450 s-idle flow was reset by the
+idle sweep (device socket closed, `FLOOD_EXIT=1` at 14:16:47; pre-fix it stayed ESTABLISHED
+forever and the late segment was dropped — D2); telemetry on Firestore showed `vpn
+flow_swept` ×2 (14:16:47) and `vpn flow_unknown_rst` ×11; `vpn active` at 14:10:47 and
+14:19:04. Post-leg protection restore: the `install -r` + telemetry-flush force-stop dropped
+the a11y binding and pinned `APP_STOPPED` (notification 1002 "Protection is paused"); a11y
+re-bound (`accessibility_enabled=1`, `enabled_accessibility_services` set, Bound services
+shows MyExodus blocker), Re-enable tapped (14:26:29 `protection APP_STOPPED -> OK
+authority=FULL cause=path_a`), 1002 cancelled, Home chip screencap-verified "Protecting".
+`scripts/rotation-guard.sh` clean (accelerometer_rotation=0). Details: ADR #386,
+`security-scans-2027-01-01.md`.
 
 **Publication record, 2026-12-31 (v98/1.1.96).** Carries ADR #385 (owner complaint on the
 Category reports page): the separate "Reported block-page displays received on this date"
