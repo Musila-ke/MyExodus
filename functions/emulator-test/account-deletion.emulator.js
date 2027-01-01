@@ -5,6 +5,9 @@
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert');
+const crypto = require('node:crypto');
+
+const sha256Hex = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
@@ -145,6 +148,17 @@ async function clearAll() {
     'dms_install_state', 'dms_notification_outbox', 'guestTransitions',
     'guestTransitionLeases', 'pairing_tokens', 'rate-limits', 'eventRateLimits',
     'pairings', 'nudgePushQueue', 'serverFeatureGates',
+    'partnerDeviceSigningRegistrations', 'partnerDeviceChallenges', 'partnerRecipientKeys',
+    'partnerNotificationOutbox', 'partnerFanoutTasks', 'partnerCategoryDigests',
+    'partnerSharingEvents', 'categoryDeviceEvents', 'categoryDailyAggregates',
+    'categoryConsentAudit', 'categoryNotifyOutbox', 'categorySharingConsent',
+    'protectionStatus', 'telemetryEvents', 'partnerEvents', 'partnerMailboxes',
+    'partnerNotificationWindows', 'browserAccounts', 'browserDevices',
+    'browserDevicePolicies', 'browserTelemetryBatches', 'browserTelemetryHourly',
+    'browserTelemetryDeviceDaily', 'browserTelemetryAccountDaily', 'browserBlockSites',
+    'browserBlockAlertCooldowns', 'browserUninstallCapabilities',
+    'browserUninstallNotifications', 'browserPermissionNotifications',
+    'browserPairingSessions', 'browserIdempotency', 'accountability_events', 'pairs',
   ]) {
     await db.recursiveDelete(db.collection(collection));
   }
@@ -228,12 +242,96 @@ async function seedWorld() {
     `rate-limits/pairing_${USER}`,
     `rate-limits/invitation_${USER}`,
     `rate-limits/guest_transition_${USER}`,
+    `rate-limits/categoryUpload_${USER}`,
+    `rate-limits/telemetryUpload_${USER}`,
+    `rate-limits/partnerChallenge_${USER}`,
+    `rate-limits/partnerRegistration_${USER}`,
+    `rate-limits/browserPairingApprove_${USER}`,
+    `rate-limits/partnerIngest_${USER}_inst1`,
+    `rate-limits/browserChallengeDevice_bd1`,
     `eventRateLimits/user_${USER}`,
     `eventRateLimits/pair_${PAIR_A}`,
     `rate-limits/pairing_${PARTNER}`,
+    `rate-limits/telemetryUpload_${PARTNER}`,
   ]) {
     await db.doc(doc).set({ window: 1 });
   }
+
+  // Post-§6.8.6 feature stores (owner audit 2027-01-01): uid-keyed rows for USER plus
+  // partner/unrelated rows that must survive.
+  await db.doc(`partnerDeviceSigningRegistrations/${USER}:inst1`).set({ ownerUid: USER, installationId: 'inst1' });
+  await db.doc(`partnerDeviceSigningRegistrations/${PARTNER}:inst2`).set({ ownerUid: PARTNER, installationId: 'inst2' });
+  await db.doc('partnerDeviceChallenges/ch1').set({ ownerUid: USER, installationId: 'inst1' });
+  await db.doc('partnerDeviceChallenges/ch2').set({ ownerUid: PARTNER, installationId: 'inst2' });
+  await db.doc('partnerRecipientKeys/rk1').set({ ownerUid: USER, installationId: 'inst1' });
+  await db.doc('partnerRecipientKeys/rk2').set({ ownerUid: PARTNER, installationId: 'inst2' });
+  await db.doc('partnerNotificationOutbox/po1').set({ recipientUid: USER, eventId: 'ev1', status: 'PENDING' });
+  await db.doc('partnerNotificationOutbox/po2').set({ recipientUid: PARTNER, eventId: 'ev1', status: 'PENDING' });
+  await db.doc('partnerFanoutTasks/ft1').set({ ownerUid: USER, status: 'PENDING' });
+  await db.doc('partnerFanoutTasks/ft2').set({ ownerUid: PARTNER, status: 'PENDING' });
+  await db.doc('partnerCategoryDigests/dg1').set({ subjectUid: USER, partnerUid: PARTNER });
+  await db.doc('partnerCategoryDigests/dg2').set({ subjectUid: PARTNER, partnerUid: USER });
+  await db.doc('partnerCategoryDigests/dg3').set({ subjectUid: PARTNER, partnerUid: OTHER });
+  await db.doc('partnerSharingEvents/se1').set({ subjectUid: USER, partnerUid: PARTNER });
+  await db.doc('partnerSharingEvents/se2').set({ subjectUid: PARTNER, partnerUid: USER });
+  await db.doc('partnerSharingEvents/se3').set({ subjectUid: PARTNER, partnerUid: OTHER });
+  await db.doc('categoryDeviceEvents/ce1').set({ uid: USER });
+  await db.doc('categoryDailyAggregates/ca1').set({ uid: USER });
+  await db.doc('categoryConsentAudit/cc1').set({ uid: USER });
+  await db.doc('categoryNotifyOutbox/co1').set({ subjectUid: USER, partnerUid: PARTNER });
+  await db.doc('categoryNotifyOutbox/co2').set({ subjectUid: PARTNER, partnerUid: USER });
+  await db.doc('categoryNotifyOutbox/co3').set({ subjectUid: PARTNER, partnerUid: OTHER });
+  await db.doc(`categorySharingConsent/${USER}`).set({ categoryIds: [1] });
+  await db.doc(`categorySharingConsent/${PARTNER}`).set({ categoryIds: [1] });
+  await db.doc(`protectionStatus/${USER}`).set({ state: 'ACTIVE' });
+  await db.doc(`protectionStatus/${PARTNER}`).set({ state: 'ACTIVE' });
+  await db.doc('telemetryEvents/te1').set({ uid: USER, installId: 'inst1' });
+  await db.doc('telemetryEvents/te2').set({ uid: PARTNER, installId: 'inst2' });
+  await db.doc(`partnerEvents/${USER}/installations/inst1/events/ev1`).set({ ownerUid: USER, eventId: 'ev1' });
+  await db.doc(`partnerEvents/${PARTNER}/installations/inst2/events/ev2`).set({ ownerUid: PARTNER, eventId: 'ev2' });
+  await db.doc(`partnerMailboxes/${USER}/messages/pm1`).set({ ownerUid: PARTNER, eventId: 'ev2' });
+  await db.doc(`partnerMailboxes/${PARTNER}/messages/pm2`).set({ ownerUid: USER, eventId: 'ev1' });
+  await db.doc(`partnerNotificationWindows/${USER}:inst1`).set({ lastPushAt: nowMs });
+  await db.doc(`partnerNotificationWindows/${PARTNER}:inst2`).set({ lastPushAt: nowMs });
+  await db.doc(`partnerDeviceLiveness/${USER}:inst1`).set({ ownerUid: USER, installationId: 'inst1' });
+  await db.doc(`partnerDeviceLiveness/${PARTNER}:inst2`).set({ ownerUid: PARTNER, installationId: 'inst2' });
+
+  await db.doc(`browserAccounts/${USER}`).set({ policyEpoch: 'e1' });
+  await db.doc(`browserAccounts/${PARTNER}`).set({ policyEpoch: 'e2' });
+  await db.doc('browserDevices/bd1').set({ accountUid: USER, deviceStatus: 'paired' });
+  await db.doc('browserDevices/bd2').set({ accountUid: PARTNER, deviceStatus: 'paired' });
+  await db.doc('browserDevicePolicies/bd1').set({ deviceId: 'bd1' });
+  await db.doc('browserDevicePolicies/bd2').set({ deviceId: 'bd2' });
+  await db.doc('browserTelemetryBatches/bd1__b1').set({ accountUid: USER, deviceId: 'bd1' });
+  await db.doc('browserTelemetryBatches/bd2__b2').set({ accountUid: PARTNER, deviceId: 'bd2' });
+  await db.doc('browserTelemetryHourly/bd1__2027-01-01__10').set({ deviceId: 'bd1' });
+  await db.doc('browserTelemetryHourly/bd2__2027-01-01__10').set({ deviceId: 'bd2' });
+  await db.doc('browserTelemetryDeviceDaily/bd1__2027-01-01').set({ accountUid: USER, deviceId: 'bd1' });
+  await db.doc('browserTelemetryDeviceDaily/bd2__2027-01-01').set({ accountUid: PARTNER, deviceId: 'bd2' });
+  await db.doc(`browserTelemetryAccountDaily/${USER}__2027-01-01`).set({ accountUid: USER });
+  await db.doc(`browserTelemetryAccountDaily/${PARTNER}__2027-01-01`).set({ accountUid: PARTNER });
+  await db.doc(`browserBlockSites/${USER}__2027-01-01`).set({ accountUid: USER });
+  await db.doc(`browserBlockSites/${PARTNER}__2027-01-01`).set({ accountUid: PARTNER });
+  await db.doc(`browserBlockAlertCooldowns/${USER}`).set({ accountUid: USER, hosts: {} });
+  await db.doc(`browserBlockAlertCooldowns/${PARTNER}`).set({ accountUid: PARTNER, hosts: {} });
+  await db.doc('browserUninstallCapabilities/cap1').set({ accountUid: USER, deviceId: 'bd1' });
+  await db.doc('browserUninstallCapabilities/cap2').set({ accountUid: PARTNER, deviceId: 'bd2' });
+  await db.doc('browserUninstallNotifications/bd1').set({ accountUid: USER, deviceId: 'bd1' });
+  await db.doc('browserUninstallNotifications/bd2').set({ accountUid: PARTNER, deviceId: 'bd2' });
+  await db.doc('browserPermissionNotifications/pn1').set({ accountUid: USER, deviceId: 'bd1' });
+  await db.doc('browserPermissionNotifications/pn2').set({ accountUid: PARTNER, deviceId: 'bd2' });
+  await db.doc('browserPairingSessions/ps1').set({ deviceId: 'bd1' });
+  await db.doc('browserPairingSessions/ps2').set({ deviceId: 'bd2' });
+  await db.doc(`browserIdempotency/${sha256Hex(USER).slice(0, 24)}__req1`).set({ status: 200 });
+  await db.doc(`browserIdempotency/${sha256Hex('bd1').slice(0, 24)}__req2`).set({ status: 200 });
+  await db.doc(`browserIdempotency/${sha256Hex('bd2').slice(0, 24)}__req3`).set({ status: 200 });
+
+  // Legacy v1 remainders.
+  await db.doc('accountability_events/ae1').set({ authorUid: USER, partnerUid: PARTNER });
+  await db.doc('accountability_events/ae2').set({ authorUid: PARTNER, partnerUid: USER });
+  await db.doc('accountability_events/ae3').set({ authorUid: PARTNER, partnerUid: OTHER });
+  await db.doc('pairs/op1').set({ members: [USER, PARTNER], status: 'active' });
+  await db.doc('pairs/op2').set({ members: [PARTNER, OTHER], status: 'active' });
 }
 
 let fakeAuth;
@@ -450,6 +548,98 @@ test('the worker terminates pairs, scrubs uid fields and leaves the partner inta
   assert.strictEqual((await db.doc('nudgePushQueue/nudgeToUser').get()).exists, false);
   assert.strictEqual((await db.doc(`pairings/${PAIR_A}/nudgeSettings/${USER}`).get()).exists, false);
   assert.strictEqual((await db.doc(`pairings/${PAIR_A}/nudgeState/${USER}`).get()).exists, false);
+
+  // Post-§6.8.6 stores (owner audit 2027-01-01): every uid-keyed row is gone.
+  const gone = [
+    `partnerDeviceSigningRegistrations/${USER}:inst1`,
+    'partnerDeviceChallenges/ch1',
+    'partnerRecipientKeys/rk1',
+    'partnerNotificationOutbox/po1',
+    'partnerFanoutTasks/ft1',
+    'partnerCategoryDigests/dg1',
+    'partnerCategoryDigests/dg2',
+    'partnerSharingEvents/se1',
+    'partnerSharingEvents/se2',
+    'categoryDeviceEvents/ce1',
+    'categoryDailyAggregates/ca1',
+    'categoryConsentAudit/cc1',
+    'categoryNotifyOutbox/co1',
+    'categoryNotifyOutbox/co2',
+    `categorySharingConsent/${USER}`,
+    `protectionStatus/${USER}`,
+    'telemetryEvents/te1',
+    `partnerEvents/${USER}/installations/inst1/events/ev1`,
+    `partnerMailboxes/${USER}/messages/pm1`,
+    `partnerNotificationWindows/${USER}:inst1`,
+    `partnerDeviceLiveness/${USER}:inst1`,
+    `browserAccounts/${USER}`,
+    'browserDevices/bd1',
+    'browserDevicePolicies/bd1',
+    'browserTelemetryBatches/bd1__b1',
+    'browserTelemetryHourly/bd1__2027-01-01__10',
+    'browserTelemetryDeviceDaily/bd1__2027-01-01',
+    `browserTelemetryAccountDaily/${USER}__2027-01-01`,
+    `browserBlockSites/${USER}__2027-01-01`,
+    `browserBlockAlertCooldowns/${USER}`,
+    'browserUninstallCapabilities/cap1',
+    'browserUninstallNotifications/bd1',
+    'browserPermissionNotifications/pn1',
+    'browserPairingSessions/ps1',
+    `browserIdempotency/${sha256Hex(USER).slice(0, 24)}__req1`,
+    `browserIdempotency/${sha256Hex('bd1').slice(0, 24)}__req2`,
+    'accountability_events/ae1',
+    'accountability_events/ae2',
+    'pairs/op1',
+    `rate-limits/partnerIngest_${USER}_inst1`,
+    'rate-limits/browserChallengeDevice_bd1',
+    `rate-limits/categoryUpload_${USER}`,
+    `rate-limits/telemetryUpload_${USER}`,
+    `rate-limits/partnerChallenge_${USER}`,
+    `rate-limits/partnerRegistration_${USER}`,
+    `rate-limits/browserPairingApprove_${USER}`,
+    `rate-limits/invitation_${USER}`,
+    `rate-limits/guest_transition_${USER}`,
+  ];
+  for (const docPath of gone) {
+    assert.strictEqual((await db.doc(docPath).get()).exists, false, `should be gone: ${docPath}`);
+  }
+  const kept = [
+    `partnerDeviceSigningRegistrations/${PARTNER}:inst2`,
+    'partnerDeviceChallenges/ch2',
+    'partnerRecipientKeys/rk2',
+    'partnerNotificationOutbox/po2',
+    'partnerFanoutTasks/ft2',
+    'partnerCategoryDigests/dg3',
+    'partnerSharingEvents/se3',
+    'categoryNotifyOutbox/co3',
+    `categorySharingConsent/${PARTNER}`,
+    `protectionStatus/${PARTNER}`,
+    'telemetryEvents/te2',
+    `partnerEvents/${PARTNER}/installations/inst2/events/ev2`,
+    `partnerMailboxes/${PARTNER}/messages/pm2`,
+    `partnerNotificationWindows/${PARTNER}:inst2`,
+    `partnerDeviceLiveness/${PARTNER}:inst2`,
+    `browserAccounts/${PARTNER}`,
+    'browserDevices/bd2',
+    'browserDevicePolicies/bd2',
+    'browserTelemetryBatches/bd2__b2',
+    'browserTelemetryHourly/bd2__2027-01-01__10',
+    'browserTelemetryDeviceDaily/bd2__2027-01-01',
+    `browserTelemetryAccountDaily/${PARTNER}__2027-01-01`,
+    `browserBlockSites/${PARTNER}__2027-01-01`,
+    `browserBlockAlertCooldowns/${PARTNER}`,
+    'browserUninstallCapabilities/cap2',
+    'browserUninstallNotifications/bd2',
+    'browserPermissionNotifications/pn2',
+    'browserPairingSessions/ps2',
+    `browserIdempotency/${sha256Hex('bd2').slice(0, 24)}__req3`,
+    'accountability_events/ae3',
+    'pairs/op2',
+    `rate-limits/telemetryUpload_${PARTNER}`,
+  ];
+  for (const docPath of kept) {
+    assert.strictEqual((await db.doc(docPath).get()).exists, true, `should survive: ${docPath}`);
+  }
 
   // Storage prefix emptied at the generation that was listed.
   const [files] = await bucket.getFiles({ prefix: `backups/${USER}/` });

@@ -325,6 +325,31 @@ with a reason. "Where" names the primary surfaces, not every call site.
   metadata by design, a callable cold start can outlive the client's 60 s window (the job, not
   the client, is authoritative), and the partner purge covers the pair's cached content, not a
   partner that never syncs again.
+
+  **Extended purge (owner audit 2027-01-01, ADR #388).** The post-§6.8.6 feature stores had been
+  left out of `purgePrivateRows`; `purgeExtendedRows` (PRIVATE phase + the final sweep) now
+  deletes them and `verifyPurge` checks each one is empty before COMPLETED: partner pillar
+  `partnerDeviceSigningRegistrations` / `partnerDeviceChallenges` / `partnerRecipientKeys` /
+  `partnerDeviceLiveness` / `partnerFanoutTasks` (ownerUid), `partnerNotificationOutbox`
+  (recipientUid), `partnerNotificationWindows` (`${uid}:` doc-id prefix), the
+  `partnerEvents/{uid}` and `partnerMailboxes/{uid}` trees, `partnerIngest_${uid}_*` rate-limit
+  counters; category rows `partnerCategoryDigests` / `partnerSharingEvents` /
+  `categoryNotifyOutbox` (subjectUid and partnerUid), `categoryDeviceEvents` /
+  `categoryDailyAggregates` / `categoryConsentAudit` (uid), `categorySharingConsent/{uid}`,
+  `protectionStatus/{uid}`; `telemetryEvents` (uid); browser-extension rows
+  (`browserAccounts/{uid}`, `browserDevices` + device-keyed policies / telemetry / pairing
+  sessions / uninstall+permission notifications, and both `browserIdempotency` prefixes); the
+  newer per-uid rate-limit docs (`categoryUpload_`, `telemetryUpload_`, `partnerChallenge_`,
+  `partnerRegistration_`, `browserPairingApprove_`, `browserChallengeDevice_`); and the legacy
+  v1 remainders (`accountability_events` authorUid/partnerUid, `pairs` with the uid as member).
+  Retained by policy (§6.8.5 "the remaining partner may retain previously shared ciphertext"):
+  messages the deleted user sent into a partner's mailbox, partner-addressed notification
+  jobs and shared pair tombstones; `dms_ingestion_outages` (operator records) and the global
+  browser dataset packs are not user data. Emulator suite `account-deletion.emulator.js`
+  (13 cases) seeds a uid-owned and a partner-owned row in every store and asserts gone/kept
+  through the worker path. Local wipe unchanged: scoped Room DBs, legacy DB files, scoped
+  Keystore DEKs, upload sessions/restore marks/quarantine/staging (shared prefs are not
+  cleared — closed-vocabulary diagnostics only).
 - **E3. Firestore rules.** New profile doc; keep member-gating; keep App Check enforcement on
   Firestore (identitytoolkit stays unenforced by design).
 - **E4. Server-held names (only if DMS copy must name the person).** Minimal profile fields fetched

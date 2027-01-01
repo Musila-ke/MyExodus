@@ -349,12 +349,105 @@ async function purgePrivateRows(db, uid) {
     `rate-limits/pairing_${uid}`,
     `rate-limits/invitation_${uid}`,
     `rate-limits/guest_transition_${uid}`,
+    `rate-limits/categoryUpload_${uid}`,
+    `rate-limits/telemetryUpload_${uid}`,
+    `rate-limits/partnerChallenge_${uid}`,
+    `rate-limits/partnerRegistration_${uid}`,
+    `rate-limits/browserPairingApprove_${uid}`,
     `eventRateLimits/user_${uid}`,
   ]) {
     await db.doc(docPath).delete();
   }
   // `idempotency` records carry no uid field and are purged by their own 24h retention
   // (cleanup.js); they hold only hashes, a pair id and the committed status.
+  await purgeExtendedRows(db, uid);
+}
+
+// Feature stores added after §6.8.6 (partner pillar extras, category inbox, telemetry,
+// browser extension) each stamp the uid on the field named here by their writer.
+const EXTENDED_COLLECTION_FIELDS = Object.freeze([
+  ['partnerDeviceSigningRegistrations', 'ownerUid'],
+  ['partnerDeviceChallenges', 'ownerUid'],
+  ['partnerDeviceLiveness', 'ownerUid'],
+  ['partnerRecipientKeys', 'ownerUid'],
+  ['partnerNotificationOutbox', 'recipientUid'],
+  ['partnerFanoutTasks', 'ownerUid'],
+  ['partnerCategoryDigests', 'subjectUid'],
+  ['partnerCategoryDigests', 'partnerUid'],
+  ['partnerSharingEvents', 'subjectUid'],
+  ['partnerSharingEvents', 'partnerUid'],
+  ['categoryDeviceEvents', 'uid'],
+  ['categoryDailyAggregates', 'uid'],
+  ['categoryConsentAudit', 'uid'],
+  ['categoryNotifyOutbox', 'subjectUid'],
+  ['categoryNotifyOutbox', 'partnerUid'],
+  ['telemetryEvents', 'uid'],
+  ['browserTelemetryBatches', 'accountUid'],
+  ['browserTelemetryDeviceDaily', 'accountUid'],
+  ['browserTelemetryAccountDaily', 'accountUid'],
+  ['browserBlockSites', 'accountUid'],
+  ['browserBlockAlertCooldowns', 'accountUid'],
+  ['browserUninstallCapabilities', 'accountUid'],
+  ['browserUninstallNotifications', 'accountUid'],
+  ['browserPermissionNotifications', 'accountUid'],
+]);
+
+function docIdPrefixCollection(db, collection, prefix) {
+  return db.collection(collection)
+    .where(FieldPath.documentId(), '>=', prefix)
+    .where(FieldPath.documentId(), '<', `${prefix}\uf8ff`);
+}
+
+async function deleteByDocIdPrefix(db, collection, prefix) {
+  await deleteDocs(db, (await docIdPrefixCollection(db, collection, prefix).get()).docs);
+}
+
+/** Browser-extension idempotency rows are keyed by sha256(principal).slice(0, 24). */
+async function deleteBrowserIdempotency(db, principal) {
+  const prefix = crypto.createHash('sha256').update(String(principal)).digest('hex').slice(0, 24);
+  await deleteByDocIdPrefix(db, 'browserIdempotency', prefix);
+}
+
+/** Owner audit 2027-01-01: the post-§6.8.6 stores, purged by the field each writer stamps. */
+async function purgeExtendedRows(db, uid) {
+  for (const [collection, field] of EXTENDED_COLLECTION_FIELDS) {
+    await deleteDocs(db, (await db.collection(collection).where(field, '==', uid).get()).docs);
+  }
+
+  // Whole trees owned by the uid.
+  await db.recursiveDelete(db.doc(`partnerEvents/${uid}`));
+  await db.recursiveDelete(db.doc(`partnerMailboxes/${uid}`));
+  await db.doc(`categorySharingConsent/${uid}`).delete();
+  await db.doc(`protectionStatus/${uid}`).delete();
+
+  // Doc-id-keyed rows: notification windows are `${recipientUid}:${installationId}` and
+  // per-install partner-ingest counters are `partnerIngest_${uid}_${installationId}`.
+  await deleteByDocIdPrefix(db, 'partnerNotificationWindows', `${uid}:`);
+  await deleteByDocIdPrefix(db, 'rate-limits', `partnerIngest_${uid}_`);
+
+  // Browser extension: device-keyed rows disappear with the device list; idempotency rows
+  // are keyed by the hashed account uid or device id.
+  const devices = await db.collection('browserDevices').where('accountUid', '==', uid).get();
+  await deleteDocs(db, devices.docs);
+  await db.doc(`browserAccounts/${uid}`).delete();
+  await deleteBrowserIdempotency(db, uid);
+  for (const device of devices.docs) {
+    const deviceId = device.id;
+    await db.doc(`browserDevicePolicies/${deviceId}`).delete();
+    await db.doc(`rate-limits/browserChallengeDevice_${deviceId}`).delete();
+    for (const collection of ['browserTelemetryHourly', 'browserPairingSessions']) {
+      await deleteDocs(db, (await db.collection(collection).where('deviceId', '==', deviceId).get()).docs);
+    }
+    await deleteBrowserIdempotency(db, deviceId);
+  }
+
+  // Legacy v1 remainders (retired with the v2 partner pillar; no writer produces new rows).
+  for (const field of ['authorUid', 'partnerUid']) {
+    await deleteDocs(db, (await db.collection('accountability_events').where(field, '==', uid).get()).docs);
+  }
+  for (const pair of (await db.collection('pairs').where('members', 'array-contains', uid).get()).docs) {
+    await db.recursiveDelete(pair.ref);
+  }
 }
 
 async function deleteAuthUser(authAdmin, uid) {
@@ -387,6 +480,27 @@ async function verifyPurge(db, bucket, uid) {
   const outbox = await db.collection('dms_notification_outbox')
     .where('monitored_uid', '==', uid).limit(1).get();
   if (!outbox.empty) return false;
+
+  // Owner audit 2027-01-01: the post-§6.8.6 stores must be empty before COMPLETED.
+  for (const [collection, field] of EXTENDED_COLLECTION_FIELDS) {
+    const snap = await db.collection(collection).where(field, '==', uid).limit(1).get();
+    if (!snap.empty) return false;
+  }
+  for (const path of [
+    `partnerEvents/${uid}/installations`,
+    `partnerMailboxes/${uid}/messages`,
+  ]) {
+    const snap = await db.collection(path).limit(1).get();
+    if (!snap.empty) return false;
+  }
+  for (const docPath of [`categorySharingConsent/${uid}`, `protectionStatus/${uid}`, `browserAccounts/${uid}`]) {
+    if ((await db.doc(docPath).get()).exists) return false;
+  }
+  const browserDevices = await db.collection('browserDevices')
+    .where('accountUid', '==', uid).limit(1).get();
+  if (!browserDevices.empty) return false;
+  const windows = await docIdPrefixCollection(db, 'partnerNotificationWindows', `${uid}:`).limit(1).get();
+  if (!windows.empty) return false;
   return true;
 }
 
