@@ -8,7 +8,6 @@
 
 const { FieldValue } = require('firebase-admin/firestore');
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 
 const { hashForLog, logEvent } = require('./observe');
 const { COL } = require('./store');
@@ -194,13 +193,6 @@ function createPermissionNotifyTrigger({ db }) {
   );
 }
 
-function createPermissionNotifySweep({ db }) {
-  return onSchedule(
-    { schedule: 'every 5 minutes', region: REGION, maxInstances: 1, timeoutSeconds: 120 },
-    () => runPermissionNotifySweep({ db }),
-  );
-}
-
 module.exports = {
   MAX_INSTALLATIONS,
   MAX_ATTEMPTS,
@@ -221,5 +213,4 @@ module.exports = {
   runPermissionNotify,
   runPermissionNotifySweep,
   createPermissionNotifyTrigger,
-  createPermissionNotifySweep,
 };

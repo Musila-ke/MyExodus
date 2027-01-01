@@ -1,6 +1,7 @@
 package com.example.myexodus.di
 
 import android.content.Context
+import androidx.core.content.edit
 import com.example.myexodus.data.db.AppRulesStoreFactory
 import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.streaks.MilestoneAlerter
@@ -68,6 +69,14 @@ object StreaksModule {
             }
         },
         crossingCache = crossingCache,
+        backdateMigrationDone = {
+            context.getSharedPreferences(STREAK_MIGRATIONS_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(BACKDATE_CREDIT_MIGRATION_KEY, false)
+        },
+        markBackdateMigrationDone = {
+            context.getSharedPreferences(STREAK_MIGRATIONS_PREFS, Context.MODE_PRIVATE)
+                .edit { putBoolean(BACKDATE_CREDIT_MIGRATION_KEY, true) }
+        },
     )
 
     @Provides @Singleton
@@ -87,4 +96,6 @@ object StreaksModule {
     )
 
     private const val ANOMALY_LOG_FILE_NAME = "streak-anomaly.log"
+    private const val STREAK_MIGRATIONS_PREFS = "streak_migrations"
+    private const val BACKDATE_CREDIT_MIGRATION_KEY = "backdate_credit_v1"
 }

@@ -183,7 +183,6 @@ class NudgeHomeSurfaceInstrumentedTest {
                 onOpenRules = {},
                 onOpenRule = {},
                 habit = null,
-                onAcknowledgeMilestone = {},
                 onSwitchHabit = {},
                 streakResolved = false,
                 partnerNames = mapOf("pair-1" to "Sam"),

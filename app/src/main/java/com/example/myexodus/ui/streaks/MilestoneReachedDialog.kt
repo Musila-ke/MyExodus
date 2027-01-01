@@ -34,8 +34,9 @@ import com.example.myexodus.data.db.entity.MilestoneEvent
  * REQ-12 milestone celebration — a modal, not an inline card (owner directive 2026-10-21):
  * the milestone is an event, so it takes the screen for one dismiss-and-continue beat and then
  * leaves the day hero unobstructed. Still the guaranteed delivery path (independent of
- * notification permission or alarm delivery): Home renders it whenever a milestone is achieved
- * and unacknowledged; dismissing acknowledges every day in [milestoneDays] through
+ * notification permission or alarm delivery): AppShell hosts it from every habit's
+ * unacknowledged-achieved queue, so a milestone shows whichever habit is focused (owner device
+ * test 2027-01-02); dismissing acknowledges every day in [milestoneDays] through
  * [com.example.myexodus.streaks.HabitRepository.acknowledgeMilestone].
  */
 @Composable

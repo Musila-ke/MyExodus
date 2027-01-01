@@ -17,7 +17,7 @@ All commands run from the repo root. Nothing here is run automatically.
 | Callable | `sendNudge` (`us-central1`, `enforceAppCheck: true`, 15 s timeout) |
 | Queue (root, client-denied) | `nudgePushQueue/{nudgeId}` |
 | Dispatch trigger | `onNudgeQueueCreated` — Firestore `onDocumentCreated` on the queue, 60 s timeout |
-| Repair sweep | `resumePendingNudges` — Cloud Scheduler job `firebase-schedule-resumePendingNudges-us-central1`, **every 5 minutes**, `SWEEP_LIMIT = 50`, `maxInstances 1` |
+| Repair sweep | `resumePendingNudges` pass — run inside `schedulerDispatcher` (the one remaining Cloud Scheduler job, `firebase-schedule-schedulerDispatcher-us-central1`) **every 5 minutes**, `SWEEP_LIMIT = 50`, dispatcher `maxInstances 1`; since ADR #393 (2027-01-01) it is no longer its own function/job |
 | Nudge record | `pairings/{pairId}/nudges/{nudgeId}` |
 | Rate state | `pairings/{pairId}/nudgeState/{senderUid}` (cooldown + daily cap) |
 | Recipient block (legacy) | `pairings/{pairId}/nudgeSettings/{recipientUid}` → `blocked`; honored by the server, but no client has written it since v34 (ADR #311) |
@@ -92,7 +92,7 @@ The token recipe mints from firebase-tools' stored refresh token; never print or
 1. **Primary — flip the switch off** (§1). Takes effect on the very next callable; no deploy, no app update, no cache window. Already-accepted nudges remain in Firestore and either drain or expire by TTL.
 2. **Backend code rollback (only if the switch is insufficient).** Flip the switch off **first**, then redeploy the last tagged functions version:
    ```bash
-   firebase deploy --only functions:sendNudge,functions:onNudgeQueueCreated,functions:resumePendingNudges
+   firebase deploy --only functions:sendNudge,functions:onNudgeQueueCreated,functions:schedulerDispatcher
    ```
    run from the checkout of the last known-good tag.
 3. **Never delete the collections** (`nudges`, `nudgePushQueue`, `nudgeState`, `nudgeSettings`) to roll back application code — §13.3 forbids it; TTL owns retention.
@@ -170,15 +170,15 @@ Privacy: envelope content is ciphertext end-to-end and never logged; `pair_id` r
 
 ## 5. Manually invoking the push repair function
 
-The sweep is a Cloud Scheduler–driven function; there is no public HTTP endpoint. Trigger the **same** function manually through the scheduler job (verified present and `ENABLED`, schedule `every 5 minutes`, last attempt 2026-10-31T06:02:04Z):
+The sweep runs inside the every-minute `schedulerDispatcher` (ADR #393, 2027-01-01 — the old `firebase-schedule-resumePendingNudges-us-central1` job no longer exists); there is no public HTTP endpoint. The dispatcher runs the repair sweep on every five-minute UTC minute bucket (`minuteOfHour % 5 === 0`). **Run now** on the dispatcher job in a five-minute bucket to force one (minutes 00/05/10/… UTC) — on any other minute the tick runs only that minute's other passes:
 
-**Console:** Cloud Scheduler → `firebase-schedule-resumePendingNudges-us-central1` → **Run now**.
+**Console:** Cloud Scheduler → `firebase-schedule-schedulerDispatcher-us-central1` → **Run now**.
 
 **REST:**
 
 ```bash
 curl -s -X POST \
-  "https://cloudscheduler.googleapis.com/v1/projects/myexodus-53804/locations/us-central1/jobs/firebase-schedule-resumePendingNudges-us-central1:run" \
+  "https://cloudscheduler.googleapis.com/v1/projects/myexodus-53804/locations/us-central1/jobs/firebase-schedule-schedulerDispatcher-us-central1:run" \
   -H "Authorization: Bearer $TOKEN" -H "x-goog-user-project: myexodus-53804" \
   -H "Content-Length: 0"
 ```

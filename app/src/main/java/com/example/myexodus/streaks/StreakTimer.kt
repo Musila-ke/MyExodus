@@ -3,6 +3,8 @@ package com.example.myexodus.streaks
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Pure per-streak time engine (habit-streaks plan §8 Step 2 — the plan calls this the
@@ -39,6 +41,21 @@ object StreakTimer {
      *  negative-duration streak — rejected as invalid input at write time, not patched later. */
     fun isRelapseTimestampValid(recoveryStartAt: Long, tWallAtLogging: Long): Boolean =
         tWallAtLogging >= recoveryStartAt
+
+    /** Owner ruling 2027-01-01 (ADR #392): a start picked on an earlier local calendar day
+     *  credits the whole span since the picked instant (the picker sends local midnight of
+     *  the picked date); a same-day pick credits nothing — the streak counts from the exact
+     *  setup moment instead. Compared by local date, never by a fixed ms gap, so picking
+     *  today's midnight still credits 0. */
+    fun backdateCreditMs(
+        recoveryStartAt: Long,
+        nowWallMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val picked = Instant.ofEpochMilli(recoveryStartAt).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(nowWallMillis).atZone(zone).toLocalDate()
+        return if (picked.isBefore(today)) (nowWallMillis - recoveryStartAt).coerceAtLeast(0L) else 0L
+    }
 
     /** §8 Step 2 first-anchor sanity: defer the anchor (retry next foreground) if implausible. */
     fun firstAnchor(readings: TimeReadings): FirstAnchor = when {

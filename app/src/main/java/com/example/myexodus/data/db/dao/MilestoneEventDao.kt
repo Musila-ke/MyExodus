@@ -51,6 +51,16 @@ interface MilestoneEventDao {
     )
     suspend fun markAchieved(streakId: String, milestoneDay: Int, achievedAt: Long): Int
 
+    /** ADR #392: milestones a backdated start already crossed are history — achieved,
+     *  notified and acknowledged stamped together so no local notification, splash card or
+     *  partner journal ever surfaces them. */
+    @Query(
+        "UPDATE milestone_events SET achieved_at = :achievedAt, notification_sent_at = :achievedAt, " +
+            "acknowledged_at = :achievedAt WHERE streak_id = :streakId " +
+            "AND milestone_day = :milestoneDay AND achieved_at IS NULL",
+    )
+    suspend fun markAchievedQuietly(streakId: String, milestoneDay: Int, achievedAt: Long): Int
+
     /**
      * Atomic notification claim (§6, §8 Step 4.3): returns 1 only for the evaluation that
      * won the race, so overlapping evaluations post at most one notification.

@@ -130,6 +130,7 @@ import com.example.myexodus.ui.settings.UpdateNoticeDialog
 import com.example.myexodus.ui.settings.UpdateViewModel
 import com.example.myexodus.ui.insights.InsightsViewModel
 import com.example.myexodus.ui.streaks.HabitPickerSheet
+import com.example.myexodus.ui.streaks.MilestoneReachedDialog
 import com.example.myexodus.ui.streaks.StreaksScreen
 import com.example.myexodus.ui.streaks.StreaksViewModel
 import com.example.myexodus.ui.streaks.daysFree
@@ -295,6 +296,9 @@ fun AppShell(
     // Home hero, the splash cards, and the Streaks tab — never re-derived per screen.
     val habit by streaks.state.collectAsStateWithLifecycle()
     val habits by streaks.habits.collectAsStateWithLifecycle()
+    // Owner device test 2027-01-02: the milestone dialog belongs to the milestone, not to the
+    // focused habit — the shell hosts it from every habit's unacknowledged-achieved queue.
+    val pendingMilestones by streaks.pendingMilestones.collectAsStateWithLifecycle()
     val streakResolved by streaks.resolved.collectAsStateWithLifecycle()
     val streakLoadFailed by streaks.loadFailed.collectAsStateWithLifecycle()
     val addingHabit by streaks.addingHabit.collectAsStateWithLifecycle()
@@ -519,7 +523,6 @@ fun AppShell(
                         // Finding #19: a Home block row opens that rule's editor directly.
                         onOpenRule = { ruleId -> openRuleId = ruleId; tab = 1 },
                         habit = habit,
-                        onAcknowledgeMilestone = streaks::acknowledgeMilestones,
                         onSwitchHabit = { pickerOpen = true },
                         streakResolved = streakResolved,
                         onRetryStreak = streaks::refresh,
@@ -848,6 +851,18 @@ fun AppShell(
         },
         onDismiss = update::dismissAvailablePrompt,
     )
+
+    // REQ-12 splash dialog, shell-hosted (owner device test 2027-01-02): an achieved-and-
+    // unacknowledged milestone shows whichever habit is focused; acknowledging the queue
+    // head dequeues the next.
+    pendingMilestones.firstOrNull()?.let { milestone ->
+        MilestoneReachedDialog(
+            milestoneDays = milestone.milestoneDays,
+            achievedDays = milestone.achievedDays,
+            habitLabel = milestone.habitLabel,
+            onAcknowledge = { streaks.acknowledgeMilestones(milestone.habitId, milestone.milestoneDays) },
+        )
+    }
 
     // Home's urge quick action: the Recovery tab's sheet, saved through the same repository
     // path (terminal-born `none` row, never mirrored) and confirmed by a snackbar. It is

@@ -65,14 +65,16 @@ Deploy (`mxBrowserApi` + the uninstall wake trigger/sweep + hosting rewrites alr
 `firebase.json`; canary functions `mxCanaryHealth`/`mxCanaryProbe` are already live):
 
 ```
-firebase deploy --only functions:mxBrowserApi,functions:browserUninstallNotifyTrigger,functions:browserUninstallNotifySweep,hosting --project myexodus-53804
+firebase deploy --only functions:mxBrowserApi,functions:browserUninstallNotifyTrigger,functions:schedulerDispatcher,hosting --project myexodus-53804
 ```
 
 - `mxBrowserApi`: onRequest, us-central1, 512MiB, 120 s, maxInstances 10 — the `/api/v1/**`
   hosting rewrite target.
 - `browserUninstallNotifyTrigger`: Firestore `onDocumentCreated` on
   `uninstallNotifications/{deviceId}` (retry false, maxInstances 10).
-- `browserUninstallNotifySweep`: schedule every 5 minutes, us-central1, maxInstances 1.
+- The uninstall/permission notify sweeps are now passes inside `schedulerDispatcher` (every
+  5 minutes each) — since ADR #393 (2027-01-01) there is no `browserUninstallNotifySweep` /
+  `browserPermissionNotifySweep` function or scheduler job to deploy.
 
 ## 3. Post-deploy verification
 

@@ -114,11 +114,9 @@ import com.example.myexodus.ui.rules.RULES_CARD_MAX_HEIGHT
 import com.example.myexodus.ui.scheduleSummary
 import com.example.myexodus.ui.streaks.FreeSinceLine
 import com.example.myexodus.ui.streaks.HabitLabelRow
-import com.example.myexodus.ui.streaks.MilestoneReachedDialog
 import com.example.myexodus.ui.streaks.daysFree
 import com.example.myexodus.ui.streaks.daysUntil
 import com.example.myexodus.ui.streaks.nextMilestone
-import com.example.myexodus.ui.streaks.splashMilestones
 import com.example.myexodus.ui.theme.DisplayFamily
 import com.example.myexodus.ui.visibleRules
 import com.example.myexodus.vpn.VpnLifecycle
@@ -155,7 +153,6 @@ fun HomeScreen(
     onOpenRules: () -> Unit,
     onOpenRule: (String) -> Unit,
     habit: HabitState?,
-    onAcknowledgeMilestone: (List<Int>) -> Unit,
     onSwitchHabit: () -> Unit,
     streakResolved: Boolean,
     onRetryStreak: () -> Unit = {},
@@ -330,7 +327,6 @@ fun HomeScreen(
 
     val streakDays = habit?.let { daysFree(it.currentStreakElapsedMs) }
     val nextUp = habit?.let { nextMilestone(it) }
-    val splashDays = habit?.let { splashMilestones(it) }?.map { it.milestoneDay }.orEmpty()
     // SOS §8.14 (V1 Req 35): paired + notifications off.
     val checkInsAtRisk = partnerNames.isNotEmpty() && !partnerNotificationsEnabled
     // Owner request 2026-10-17: hidden across launches, because the whole point is that a
@@ -512,20 +508,6 @@ fun HomeScreen(
                 }
             }
         }
-    }
-    // REQ-12's guaranteed delivery path, now a modal (owner directive 2026-10-21): the
-    // milestone takes the screen for one dismiss-and-continue beat instead of occupying a
-    // permanent slot above the day hero. Same acknowledgement write either way.
-    if (splashDays.isNotEmpty() && habit != null) {
-        MilestoneReachedDialog(
-            milestoneDays = splashDays,
-            achievedDays = habit.milestones
-                .filter { it.achievedAt != null }
-                .map { it.milestoneDay }
-                .toSet(),
-            habitLabel = habit.targetLabel,
-            onAcknowledge = { onAcknowledgeMilestone(splashDays) },
-        )
     }
 }
 

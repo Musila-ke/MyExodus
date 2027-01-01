@@ -284,27 +284,29 @@ exports._createRefreshRecipientKeys = createRefreshRecipientKeys;
 exports._createIngestPartnerEvents = createIngestPartnerEvents;
 
 // §8.6 (Phase 5): partner notification dispatch — prompt trigger plus the every-minute
-// sweeper that also materializes fanout tasks and reclaims expired leases.
-const { createPartnerNotifyTrigger, createPartnerNotifySweep } = require('./partner-notify');
+// sweeper (run by schedulerDispatcher, ADR #393) that also materializes fanout tasks and
+// reclaims expired leases.
+const { createPartnerNotifyTrigger, runPartnerNotifySweep } = require('./partner-notify');
 exports.partnerNotifyTrigger = createPartnerNotifyTrigger();
-exports.partnerNotifySweep = createPartnerNotifySweep();
 
 // §8 Step 5 / AD-10: mailbox-create trigger → validation, pairing re-check, rate limits,
 // per-installation push dispatch. Re-exported so the deploy unit sees it at the root.
 const { relayMailboxMessage } = require('./relay');
 exports.relayMailboxMessage = relayMailboxMessage;
 
-// §8 Step 6 / AD-10c: every-2-minutes dispatch retry sweep (the single retry source).
-const { retryDispatchSweep } = require('./sweep');
-exports.retryDispatchSweep = retryDispatchSweep;
+// §8 Step 6 / AD-10c: every-2-minutes dispatch retry sweep (the single retry source; run by
+// schedulerDispatcher on even minutes, ADR #393).
+const { runRetryDispatchSweep } = require('./sweep');
 
 // AD-18b: daily mailbox retention job — the only deleter of mailbox documents.
 // §9 corrected ordering / ADR #98: daily pairing idempotency-record retention (24h).
-const { cleanupMailboxes, cleanupIdempotencyRecords, cleanupEventRateLimits, cleanupTelemetryEvents } = require('./cleanup');
-exports.cleanupMailboxes = cleanupMailboxes;
-exports.cleanupIdempotencyRecords = cleanupIdempotencyRecords;
-exports.cleanupEventRateLimits = cleanupEventRateLimits;
-exports.cleanupTelemetryEvents = cleanupTelemetryEvents;
+// ADR #393: all four daily cleanup passes run through schedulerDispatcher.
+const {
+  runCleanupMailboxes,
+  runCleanupIdempotencyRecords,
+  runCleanupEventRateLimits,
+  runCleanupTelemetryEvents,
+} = require('./cleanup');
 
 // V1 Req 35 / plan §8.4 Step 2: the SOS acceptance callable. The raw handler (injected db)
 // is exported for the emulator suite, same seam pattern as `_createRegisterPairing`.
@@ -321,13 +323,10 @@ const sosPushNudge = createPushNudge({ db, messaging: getMessaging() });
 exports.onNudgeQueueCreated = createOnNudgeQueueCreated({ pushNudge: sosPushNudge });
 exports._createPushNudge = createPushNudge;
 
-// V1 Req 35 / plan §8.11/§6.6 Step 4: the every-5-minute repair sweep over the root queue.
-// `_createResumePendingNudgesHandler` is the emulator suite's seam.
-const {
-  createResumePendingNudgesSchedule,
-  createResumePendingNudgesHandler,
-} = require('./partner-sos-scheduler');
-exports.resumePendingNudges = createResumePendingNudgesSchedule({ db, pushNudge: sosPushNudge });
+// V1 Req 35 / plan §8.11/§6.6 Step 4: the every-5-minute repair sweep over the root queue
+// (run by schedulerDispatcher, ADR #393). `_createResumePendingNudgesHandler` is the
+// emulator suite's seam.
+const { createResumePendingNudgesHandler } = require('./partner-sos-scheduler');
 exports._createResumePendingNudgesHandler = createResumePendingNudgesHandler;
 
 // Plan §7 Step 7 / §8.10: device-availability heartbeat. `_createSubmitHeartbeatHandler` is
@@ -349,9 +348,9 @@ exports.readPartnerStatus = readPartnerStatus;
 exports.recordIngestionOutage = recordIngestionOutage;
 
 // Plan §7 Step 8 / §8.11-§8.12: the every-5-minute bounded deadline processor + durable
-// notification dispatch. `_createDmsWorkerHandler` is the emulator suite's seam.
-const { dmsDeadlineWorker } = require('./dms-processor');
-exports.dmsDeadlineWorker = dmsDeadlineWorker;
+// notification dispatch (run by schedulerDispatcher, ADR #393). `_createDmsWorkerHandler`
+// is the emulator suite's seam.
+const { _createDmsWorkerHandler: createDmsWorkerHandler } = require('./dms-processor');
 
 // Plan §7 Phase 6 / §8.7: the signed liveness contact + five-minute evaluator. `_create*Handler`
 // are the emulator suite's seams.
@@ -359,10 +358,8 @@ const {
   createSubmitDeviceContact,
   createSubmitDeviceContactHandler,
   createDeviceLivenessWorkerHandler,
-  deviceLivenessWorker,
 } = require('./device-contact');
 exports.submitDeviceContact = createSubmitDeviceContact({ db });
-exports.deviceLivenessWorker = deviceLivenessWorker;
 exports._createSubmitDeviceContactHandler = createSubmitDeviceContactHandler;
 exports._createDeviceLivenessWorkerHandler = createDeviceLivenessWorkerHandler;
 
@@ -440,14 +437,13 @@ const {
   createBeginBackupRestoreHandler,
   createEndBackupRestoreHandler,
   createCommitBackupManifestHandler,
-  createCleanupBackupOrphans,
+  createCleanupBackupOrphansHandler,
 } = require('./backup-manifest');
 exports.beginBackup = createBeginBackup({ db });
 exports.extendBackupReservation = createExtendBackupReservation({ db });
 exports.beginBackupRestore = createBeginBackupRestore({ db });
 exports.endBackupRestore = createEndBackupRestore({ db });
 exports.commitBackupManifest = createCommitBackupManifest({ db });
-exports.cleanupBackupOrphans = createCleanupBackupOrphans({ db });
 exports._createBeginBackupHandler = createBeginBackupHandler;
 exports._createExtendBackupReservationHandler = createExtendBackupReservationHandler;
 exports._createBeginBackupRestoreHandler = createBeginBackupRestoreHandler;
@@ -461,7 +457,6 @@ const {
   createRequestAccountDeletion,
   createRequestGuestDataDeletion,
   createProcessAccountDeletion,
-  createReconcileDeletionJobs,
   createAuthDeletionBackstop,
   createRequestAccountDeletionHandler,
   createRequestGuestDataDeletionHandler,
@@ -472,7 +467,6 @@ const {
 exports.requestAccountDeletion = createRequestAccountDeletion({ db });
 exports.requestGuestDataDeletion = createRequestGuestDataDeletion({ db });
 exports.processAccountDeletion = createProcessAccountDeletion({ db });
-exports.reconcileDeletionJobs = createReconcileDeletionJobs({ db });
 exports.onAuthUserDeleted = createAuthDeletionBackstop({ db });
 exports._createRequestAccountDeletionHandler = createRequestAccountDeletionHandler;
 exports._createRequestGuestDataDeletionHandler = createRequestGuestDataDeletionHandler;
@@ -495,8 +489,6 @@ const {
   createDeleteMyCategoryData,
   createDeleteMyCategoryDataHandler,
   createCategoryNotifyTrigger,
-  createCategoryNotifySweep,
-  createCategoryRetentionSweep,
   runCategoryNotifySweep,
   runCategoryRetentionSweep,
 } = require('./category-inbox');
@@ -505,8 +497,6 @@ exports.submitCategoryEvents = createSubmitCategoryEvents({ db });
 exports.getCategoryInbox = createGetCategoryInbox({ db });
 exports.deleteMyCategoryData = createDeleteMyCategoryData({ db });
 exports.categoryNotifyTrigger = createCategoryNotifyTrigger({ db });
-exports.categoryNotifySweep = createCategoryNotifySweep({ db });
-exports.categoryRetentionSweep = createCategoryRetentionSweep({ db });
 exports._createSetCategoryConsentHandler = createSetCategoryConsentHandler;
 exports._createSubmitCategoryEventsHandler = createSubmitCategoryEventsHandler;
 exports._createGetCategoryInboxHandler = createGetCategoryInboxHandler;
@@ -526,8 +516,8 @@ exports._createSubmitProtectionHeartbeatHandler = createSubmitProtectionHeartbea
 
 // Observability directive §3D/§6 (owner directive 2026-12-22): the remote telemetry event
 // store behind the device diagnostics ledger — labeled closed-vocabulary batches, queryable
-// per installation. Retention: cleanupTelemetryEvents above. `_create*Handler` is the
-// emulator suite's seam.
+// per installation. Retention: runCleanupTelemetryEvents (schedulerDispatcher daily,
+// ADR #393). `_create*Handler` is the emulator suite's seam.
 const {
   createIngestTelemetry,
   createIngestTelemetryHandler,
@@ -553,12 +543,41 @@ exports.mxBrowserApi = onRequest(
   browserExtension.createBrowserApiRequest({ db, authAdmin: getAuth(), env: process.env }),
 );
 exports.browserUninstallNotifyTrigger = browserExtension.createUninstallNotifyTrigger({ db });
-exports.browserUninstallNotifySweep = browserExtension.createUninstallNotifySweep({ db });
 exports.browserPermissionNotifyTrigger = browserExtension.createPermissionNotifyTrigger({ db });
-exports.browserPermissionNotifySweep = browserExtension.createPermissionNotifySweep({ db });
 exports._depsFromEnv = browserExtension.depsFromEnv;
 exports._createBrowserApiHandler = browserExtension.createBrowserApiHandler;
 exports._runBrowserUninstallNotify = browserExtension.runUninstallNotify;
 exports._runBrowserUninstallNotifySweep = browserExtension.runUninstallNotifySweep;
 exports._runBrowserPermissionNotify = browserExtension.runPermissionNotify;
 exports._runBrowserPermissionNotifySweep = browserExtension.runPermissionNotifySweep;
+
+// ADR #393 (owner-approved cost cut 2027-01-01): one every-minute dispatcher replaces the
+// 15 per-sweep Cloud Scheduler jobs (they cost $1.20/mo; 3 jobs per billing account are
+// free). Every pass keeps its original cadence and UTC slot, and user-facing immediacy
+// still comes from the Firestore triggers and callables — these sweeps are only the
+// recovery backstop.
+const { createSchedulerDispatcher } = require('./scheduler-dispatcher');
+const { deferWhileIndexBuilds } = require('./index-build-guard');
+const { getStorage } = require('firebase-admin/storage');
+
+exports.schedulerDispatcher = createSchedulerDispatcher({
+  perTick: [
+    { name: 'partnerNotifySweep', cadence: 'minute', run: deferWhileIndexBuilds(() => runPartnerNotifySweep({ db })) },
+    { name: 'retryDispatchSweep', cadence: 'evenMinute', run: runRetryDispatchSweep },
+    { name: 'resumePendingNudges', cadence: 'fiveMinute', run: createResumePendingNudgesHandler({ db, pushNudge: sosPushNudge }) },
+    { name: 'deviceLivenessWorker', cadence: 'fiveMinute', run: deferWhileIndexBuilds(createDeviceLivenessWorkerHandler({ db })) },
+    { name: 'browserPermissionNotifySweep', cadence: 'fiveMinute', run: () => browserExtension.runPermissionNotifySweep({ db }) },
+    { name: 'browserUninstallNotifySweep', cadence: 'fiveMinute', run: () => browserExtension.runUninstallNotifySweep({ db }) },
+    { name: 'dmsDeadlineWorker', cadence: 'fiveMinute', run: deferWhileIndexBuilds(createDmsWorkerHandler({ db })) },
+    { name: 'categoryNotifySweep', cadence: 'fiveMinute', run: () => runCategoryNotifySweep({ db }) },
+    { name: 'reconcileDeletionJobs', cadence: 'fifteenMinute', run: createReconcileDeletionJobsHandler({ db, authAdmin: getAuth() }) },
+  ],
+  daily: [
+    { name: 'categoryRetentionSweep', minuteOfDay: 2 * 60 + 23, run: () => runCategoryRetentionSweep({ db }) },
+    { name: 'cleanupMailboxes', minuteOfDay: 3 * 60 + 23, run: runCleanupMailboxes },
+    { name: 'cleanupIdempotencyRecords', minuteOfDay: 3 * 60 + 37, run: runCleanupIdempotencyRecords },
+    { name: 'cleanupEventRateLimits', minuteOfDay: 3 * 60 + 53, run: runCleanupEventRateLimits },
+    { name: 'cleanupTelemetryEvents', minuteOfDay: 4 * 60 + 17, run: runCleanupTelemetryEvents },
+    { name: 'cleanupBackupOrphans', minuteOfDay: 4 * 60 + 43, run: createCleanupBackupOrphansHandler({ db, bucket: getStorage().bucket() }) },
+  ],
+});

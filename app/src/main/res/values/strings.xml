@@ -1863,7 +1863,7 @@
     <string name="streaks_setup_share_note">Partners you pick see this streak automatically. Disconnect them anytime in What you share.</string>
     <string name="streaks_setup_counting_from">Free since</string>
     <string name="streaks_setup_change">Change</string>
-    <string name="streaks_setup_date_note">Your count starts now, on this phone. Only tracked time adds days. The date is remembered as when you stopped; it doesn\'t add days by itself.</string>
+    <string name="streaks_setup_date_note">Pick today and your count runs from this moment. Pick an earlier day and it counts from that day.</string>
     <string name="streaks_setup_start">Start my streak</string>
     <string name="streaks_setup_error_future">That start date is in the future, so the count can\'t begin there. Pick today or an earlier date and try again.</string>
     <string name="streaks_setup_error_invalid">Something in the setup didn\'t look right. Check your answers and try again.</string>

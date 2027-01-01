@@ -93,19 +93,6 @@ class StreaksPresentationTest {
     }
 
     @Test
-    fun splashMilestones_onlyUnacknowledgedAchieved_sortedByDay() {
-        val s = state(
-            milestones = listOf(
-                milestone(90, achievedAt = 3L, acknowledgedAt = null),
-                milestone(7, achievedAt = 1L, acknowledgedAt = 9L),
-                milestone(30, achievedAt = 2L, acknowledgedAt = null),
-            ),
-        )
-        assertEquals(listOf(30, 90), splashMilestones(s).map { it.milestoneDay })
-        assertTrue(splashMilestones(state()).isEmpty())
-    }
-
-    @Test
     fun currentTimelineWeek_mapsDaysToWeek_andEndsAtTimeline() {
         assertEquals(1, currentTimelineWeek(state(elapsedMs = 0)))
         assertEquals(1, currentTimelineWeek(state(elapsedMs = 6 * day)))

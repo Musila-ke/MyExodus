@@ -13,10 +13,15 @@ import com.example.myexodus.data.db.DatabaseKeyManager
 import com.example.myexodus.data.db.KeyFailure
 import com.example.myexodus.data.db.RecoveryManager
 import com.example.myexodus.data.db.RulesStoreKeyManager
+import com.example.myexodus.data.db.entity.HabitProgress
+import com.example.myexodus.data.db.entity.MilestoneEvent
 import com.example.myexodus.data.db.entity.PairStreakSharing
+import com.example.myexodus.data.db.entity.RecoveryStreak
 import com.example.myexodus.data.db.entity.UserProfile
 import com.example.myexodus.streaks.HabitRepository.OnboardingResult.Rejected.Reason
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -148,10 +153,9 @@ class HabitRepositoryTest {
         val result = onboard(recoveryStartAt = T0 - StreakTimer.DAY_MS) as HabitRepository.OnboardingResult.Ready
         val state = result.state
 
-        assertEquals(0L, state.currentStreakElapsedMs)
-        assertEquals(0L, state.allTimeMaxElapsedMs)
-        // Display ordinal, never 0 (ADR #128): a backdated start still shows Day 1 — backdating
-        // sets the label, the accumulator still anchors at creation (§6.2).
+        // ADR #392: an earlier-day pick credits the whole span since the picked instant.
+        assertEquals(StreakTimer.DAY_MS, state.currentStreakElapsedMs)
+        assertEquals(StreakTimer.DAY_MS, state.allTimeMaxElapsedMs)
         assertEquals(1, state.currentDay)
         assertEquals(T0 - StreakTimer.DAY_MS, state.recoveryStartAt)
         assertEquals(WithdrawalSeverity.MODERATE, state.severity)
@@ -163,17 +167,149 @@ class HabitRepositoryTest {
         assertEquals(2, habit.habitDurationYears)
         assertEquals(0, habit.totalRelapses)
         assertNull(habit.lastRelapseTimestamp)
+        assertEquals(StreakTimer.DAY_MS, habit.allTimeMaxStreakElapsedMs)
 
         val streak = store.recoveryStreakDao().getActiveStreak(state.habitId)!!
         assertEquals(state.streakId, streak.streakId)
         assertEquals(T0, streak.tWallLastObserved)
         assertEquals(1_000L, streak.rBootLastObserved)
         assertEquals(7L, streak.bootCountLastObserved)
-        assertEquals(0L, streak.currentStreakElapsedMs)
+        assertEquals(StreakTimer.DAY_MS, streak.currentStreakElapsedMs)
 
         val milestones = store.milestoneEventDao().getForStreak(state.streakId)
         assertEquals(listOf(7, 30, 90, 180, 365), milestones.map { it.milestoneDay })
         assertTrue(milestones.all { it.achievedAt == null && it.notificationSentAt == null && it.acknowledgedAt == null })
+    }
+
+    @Test
+    fun onboard_sameDayPick_countsFromTheExactSetupMoment() = runBlocking {
+        seedProfile()
+        val result = onboard(recoveryStartAt = localStartOfDay(T0)) as HabitRepository.OnboardingResult.Ready
+        val state = result.state
+
+        // ADR #392: picking today (even the day's own midnight) does not credit midnight→now;
+        // the streak starts at the exact setup moment.
+        assertEquals(0L, state.currentStreakElapsedMs)
+        assertEquals(1, state.currentDay)
+        assertEquals(T0, state.recoveryStartAt)
+    }
+
+    @Test
+    fun onboard_backdatedPick_creditsWholeDays_andQuietStampsCrossedMilestones() = runBlocking {
+        seedProfile()
+        val pick = localStartOfDay(T0 - 31 * StreakTimer.DAY_MS)
+        val startedAt = (onboard(recoveryStartAt = pick) as HabitRepository.OnboardingResult.Ready).state
+        val habitId = startedAt.habitId
+        val streakId = startedAt.streakId
+
+        // Credit is the whole span since the picked instant — 31 whole days here.
+        assertEquals(T0 - pick, startedAt.currentStreakElapsedMs)
+        assertEquals(31, startedAt.currentDay)
+        assertEquals(pick, startedAt.recoveryStartAt)
+
+        // 7 and 30 were crossed by the backdate: stamped achieved+notified+acknowledged at once
+        // so neither the splash card nor the local notification ever surfaces them.
+        val milestones = store.milestoneEventDao().getForStreak(streakId)
+        val achieved = milestones.filter { it.achievedAt != null }
+        assertEquals(listOf(7, 30), achieved.map { it.milestoneDay })
+        assertTrue(achieved.all { it.achievedAt == T0 && it.notificationSentAt == T0 && it.acknowledgedAt == T0 })
+        assertTrue(milestones.filter { it.milestoneDay >= 90 }.all { it.achievedAt == null })
+        // Quiet-stamped rows never enter the splash-dialog queue either.
+        assertTrue(repository.pendingMilestoneDialogs().isEmpty())
+
+        // A sharing partner is never told about history: even with milestone sharing on,
+        // evaluating the credited streak journals no MILESTONE_REACHED.
+        seedStreakConsent(habitId, shareMilestones = true)
+        repository.evaluate(habitId)
+        assertTrue(journalRows().none { it.kind == EventPayload.TYPE_MILESTONE_REACHED })
+
+        // The next rung the streak has not reached yet still fires normally when its day comes.
+        now = TimeReadings(
+            tWallMillis = T0 + 59 * StreakTimer.DAY_MS,
+            rBootMillis = 1_000 + 59 * StreakTimer.DAY_MS,
+            bootCount = 7,
+        )
+        repository.evaluate(habitId)
+        val reached = journalRows().single { it.kind == EventPayload.TYPE_MILESTONE_REACHED }
+        // The snapshot carries the streak's whole achieved ladder: quiet 7/30 plus the new 90.
+        assertEquals("7,30,90", reached.milestonesReached)
+        val day90 = store.milestoneEventDao().get(streakId, 90)!!
+        assertEquals(now.tWallMillis, day90.achievedAt)
+        assertNull("a future rung is not quiet-stamped — the alerter still surfaces it", day90.notificationSentAt)
+        assertEquals(T0, store.milestoneEventDao().get(streakId, 7)!!.achievedAt)
+    }
+
+    @Test
+    fun logRelapse_backdated_creditsTheNewStreak_andQuietStampsItsMilestones() = runBlocking {
+        seedProfile()
+        onboard()
+        val habitId = habitIdOf()
+        seedStreakConsent(habitId, shareRelapses = true, shareMilestones = true)
+
+        now = TimeReadings(
+            tWallMillis = T0 + 40 * StreakTimer.DAY_MS,
+            rBootMillis = 1_000 + 40 * StreakTimer.DAY_MS,
+            bootCount = 7,
+        )
+        val result = repository.logRelapse(habitId, backdatedRelapseAt = T0 + 10 * StreakTimer.DAY_MS)
+            as HabitRepository.RelapseResult.RolledOver
+        val state = result.state
+
+        // The new streak starts at the relapse time and credits the 30 days since it.
+        assertEquals(T0 + 10 * StreakTimer.DAY_MS, state.recoveryStartAt)
+        assertEquals(30 * StreakTimer.DAY_MS, state.currentStreakElapsedMs)
+        assertEquals(30, state.currentDay)
+
+        val milestones = store.milestoneEventDao().getForStreak(state.streakId)
+        assertEquals(listOf(7, 30), milestones.filter { it.achievedAt != null }.map { it.milestoneDay })
+        assertTrue(
+            milestones.filter { it.achievedAt != null }
+                .all { it.notificationSentAt == now.tWallMillis && it.acknowledgedAt == now.tWallMillis },
+        )
+        assertTrue(milestones.filter { it.milestoneDay >= 90 }.all { it.achievedAt == null })
+
+        // The relapse event carries the ended streak's 40 displayed days and the new streak's 30.
+        val relapse = journalRows().single { it.kind == EventPayload.TYPE_RELAPSE_RECORDED }
+        assertEquals(40, relapse.endedDays)
+        assertEquals(30, relapse.daysFree)
+        // Only the old streak's ordinary 7/30 crossings journal (its catch-up evaluation at
+        // 40 days); the rollover streak's already-crossed milestones add no rows.
+        assertEquals(2, journalRows().count { it.kind == EventPayload.TYPE_MILESTONE_REACHED })
+    }
+
+    @Test
+    fun pendingMilestoneDialogs_coverEveryHabit_andAcknowledgeOfAnUnfocusedOneNeverSwapsDisplay() = runBlocking {
+        seedProfile()
+        val first = (onboard(recoveryStartAt = T0, label = "Instagram") as HabitRepository.OnboardingResult.Ready).state
+        val second = (onboard(recoveryStartAt = T0, label = "Betting apps") as HabitRepository.OnboardingResult.Ready).state
+        assertTrue(repository.pendingMilestoneDialogs().isEmpty())
+
+        now = TimeReadings(
+            tWallMillis = T0 + 7 * StreakTimer.DAY_MS,
+            rBootMillis = 1_000 + 7 * StreakTimer.DAY_MS,
+            bootCount = 7,
+        )
+        repository.evaluate(first.habitId)
+        repository.evaluate(second.habitId)
+
+        // The focused habit never changed while the unfocused one crossed its rung.
+        assertEquals(second.habitId, repository.state.value?.habitId)
+
+        // Every habit's achieved-but-unacknowledged milestone is queued, in DAO display order
+        // (target_identifier NOCASE — "Betting apps" sorts before "Instagram").
+        val pending = repository.pendingMilestoneDialogs()
+        assertEquals(listOf(second.habitId, first.habitId), pending.map { it.habitId })
+        assertEquals(listOf("Betting apps", "Instagram"), pending.map { it.habitLabel })
+        assertTrue(pending.all { it.milestoneDays == listOf(7) && it.achievedDays == setOf(7) })
+
+        // Acknowledging the unfocused habit's dialog clears it and never swaps the display.
+        repository.acknowledgeMilestone(first.habitId, 7)
+        assertEquals(listOf(second.habitId), repository.pendingMilestoneDialogs().map { it.habitId })
+        assertEquals(second.habitId, repository.state.value?.habitId)
+
+        repository.acknowledgeMilestone(second.habitId, 7)
+        assertTrue(repository.pendingMilestoneDialogs().isEmpty())
+        assertEquals(second.habitId, repository.state.value?.habitId)
     }
 
     @Test
@@ -1266,6 +1402,104 @@ class HabitRepositoryTest {
         assertEquals("pair-1", stopped.targetPairId)
         assertEquals(habitId, stopped.habitProgressId)
     }
+
+    // --- ADR #392 one-time retro-credit sweep for installs that predate the ruling --------
+
+    @Test
+    fun refreshActive_migratesOldEarlierDayPick_creditsDays_quietStampsMilestones_andEmitsOneSnapshot() = runBlocking {
+        seedProfile()
+        val pick = localStartOfDay(T0 - 40 * StreakTimer.DAY_MS)
+        insertLegacyStreak("legacy-habit", "legacy-streak", pick)
+        seedStreakConsent("legacy-habit", shareStreak = true, shareMilestones = true)
+
+        val state = repository.refreshActive()!!
+
+        assertEquals(T0 - pick, state.currentStreakElapsedMs)
+        assertEquals(40, state.currentDay)
+        val achieved = store.milestoneEventDao().getForStreak("legacy-streak").filter { it.achievedAt != null }
+        assertEquals(listOf(7, 30), achieved.map { it.milestoneDay })
+        assertTrue(achieved.all { it.achievedAt == T0 && it.notificationSentAt == T0 && it.acknowledgedAt == T0 })
+        // History is not re-announced; one silent STREAK_UPDATED fixes the partner's count.
+        assertEquals(listOf(EventPayload.TYPE_STREAK_UPDATED), journalRows().map { it.kind })
+        assertEquals(40, journalRows().single().daysFree)
+
+        // Re-running the sweep (defaulted test gate) is a no-op once credited.
+        assertEquals(T0 - pick, repository.refreshActive()!!.currentStreakElapsedMs)
+        assertEquals(1, journalRows().size)
+    }
+
+    @Test
+    fun refreshActive_migration_skipsLegacySameDayPick() = runBlocking {
+        seedProfile()
+        // Under the old rule a same-day pick stored that day's local midnight.
+        insertLegacyStreak("legacy-habit", "legacy-streak", localStartOfDay(T0))
+        seedStreakConsent("legacy-habit")
+
+        val state = repository.refreshActive()!!
+
+        assertEquals(0L, state.currentStreakElapsedMs)
+        assertEquals(1, state.currentDay)
+        assertTrue(journalRows().isEmpty())
+        assertTrue(store.milestoneEventDao().getForStreak("legacy-streak").all { it.achievedAt == null })
+    }
+
+    @Test
+    fun refreshActive_migration_isGatedOff_onceDone() = runBlocking {
+        seedProfile()
+        insertLegacyStreak("legacy-habit", "legacy-streak", localStartOfDay(T0 - 40 * StreakTimer.DAY_MS))
+        seedStreakConsent("legacy-habit")
+        val gated = HabitRepository(
+            storeFactory = factory,
+            anomalyLog = StreakAnomalyLog(anomalyFile),
+            readings = { now },
+            scheduler = MilestoneScheduler(context, factory, readings = { now }),
+            backdateMigrationDone = { true },
+        )
+
+        val state = gated.refreshActive()!!
+
+        assertEquals(0L, state.currentStreakElapsedMs)
+        assertTrue(journalRows().isEmpty())
+        assertTrue(store.milestoneEventDao().getForStreak("legacy-streak").all { it.achievedAt == null })
+    }
+
+    /** Seeds a streak the way the pre-ADR-#392 onboarding stored it: chosen start, elapsed 0. */
+    private suspend fun insertLegacyStreak(habitId: String, streakId: String, recoveryStartAt: Long) {
+        store.habitProgressDao().insert(
+            HabitProgress(
+                progressId = habitId,
+                profileId = PROFILE_ID,
+                targetIdentifier = "Legacy",
+                currentCleanDaysStreak = 0,
+                totalRelapses = 0,
+                accessAttemptsCount = 0,
+                habitDurationYears = 2,
+                onboardingSeverityLevel = WithdrawalSeverity.MODERATE.name,
+                lastRelapseTimestamp = null,
+                assignedPartnershipId = null,
+                isSelected = true,
+            ),
+        )
+        store.recoveryStreakDao().insert(
+            RecoveryStreak(
+                streakId = streakId,
+                habitId = habitId,
+                recoveryStartAt = recoveryStartAt,
+                tWallLastObserved = T0,
+                rBootLastObserved = 1_000,
+                bootCountLastObserved = 7,
+                currentStreakElapsedMs = 0,
+            ),
+        )
+        store.milestoneEventDao().insertAll(
+            MilestoneEvent.MILESTONE_DAYS.map { MilestoneEvent(streakId = streakId, milestoneDay = it) },
+        )
+    }
+
+    /** Local midnight of [at]'s calendar date in the JVM zone — what the picker sends. */
+    private fun localStartOfDay(at: Long): Long =
+        Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     private suspend fun journalRows() =
         store.partnerActivityDao().pendingForPair("pair-1", sinceMs = 0L, limit = 100)

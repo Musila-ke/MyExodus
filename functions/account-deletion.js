@@ -24,7 +24,6 @@ const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
 const { getFunctions } = require('firebase-admin/functions');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onTaskDispatched } = require('firebase-functions/v2/tasks');
 const functionsV1 = require('firebase-functions/v1');
 const { logger } = require('firebase-functions');
@@ -804,22 +803,6 @@ function createProcessAccountDeletion({ db, authAdmin, bucket } = {}) {
   );
 }
 
-function createReconcileDeletionJobs({ db, authAdmin } = {}) {
-  return onSchedule(
-    {
-      region: REGION,
-      schedule: '*/15 * * * *',
-      timeZone: 'UTC',
-      maxInstances: 1,
-      timeoutSeconds: 300,
-    },
-    createReconcileDeletionJobsHandler({
-      db: db || getFirestore(),
-      authAdmin: authAdmin || getAuth(),
-    }),
-  );
-}
-
 function createAuthDeletionBackstop({ db } = {}) {
   return functionsV1
     .runWith({ region: REGION })
@@ -831,7 +814,6 @@ module.exports = {
   createRequestAccountDeletion,
   createRequestGuestDataDeletion,
   createProcessAccountDeletion,
-  createReconcileDeletionJobs,
   createAuthDeletionBackstop,
   createRequestAccountDeletionHandler,
   createRequestGuestDataDeletionHandler,

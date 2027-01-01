@@ -1,5 +1,7 @@
 package com.example.myexodus.streaks
 
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -90,6 +92,25 @@ class StreakTimerTest {
             TimeReadings(tWallMillis = legitT + 5_000, rBootMillis = 100, bootCount = 7),
         ) as StreakEvaluation.Advance
         assertEquals(15_000L, stuckCase.currentStreakElapsedMs)
+    }
+
+    @Test
+    fun backdateCredit_creditsOnlyEarlierLocalDays_byLocalDate() {
+        val zone = ZoneId.of("Africa/Nairobi")
+        val nowMs = legitT
+        val todayMidnight = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+
+        // Same local day — including the day's own midnight — counts from the setup moment: 0.
+        assertEquals(0L, StreakTimer.backdateCreditMs(todayMidnight, nowMs, zone))
+        assertEquals(0L, StreakTimer.backdateCreditMs(nowMs - 3_600_000, nowMs, zone))
+
+        // Earlier local day: the whole span since the picked instant is credited.
+        val yesterdayMidnight = todayMidnight - StreakTimer.DAY_MS
+        assertEquals(
+            nowMs - yesterdayMidnight,
+            StreakTimer.backdateCreditMs(yesterdayMidnight, nowMs, zone),
+        )
     }
 
     @Test

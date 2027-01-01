@@ -28,7 +28,6 @@ const crypto = require('node:crypto');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { logger } = require('firebase-functions');
 
 const { requireBackupAccount } = require('./backup-key');
@@ -654,29 +653,12 @@ function createCommitBackupManifest({ db, bucket } = {}) {
   );
 }
 
-function createCleanupBackupOrphans({ db, bucket } = {}) {
-  return onSchedule(
-    {
-      region: REGION,
-      schedule: '43 4 * * *',
-      timeZone: 'UTC',
-      maxInstances: 1,
-      timeoutSeconds: 300,
-    },
-    createCleanupBackupOrphansHandler({
-      db: db || getFirestore(),
-      bucket: bucket || getStorage().bucket(),
-    }),
-  );
-}
-
 module.exports = {
   createBeginBackup,
   createExtendBackupReservation,
   createBeginBackupRestore,
   createEndBackupRestore,
   createCommitBackupManifest,
-  createCleanupBackupOrphans,
   createBeginBackupHandler,
   createExtendBackupReservationHandler,
   createBeginBackupRestoreHandler,

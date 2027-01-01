@@ -22,7 +22,6 @@ const { randomUUID } = require('node:crypto');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { logger } = require('firebase-functions');
 
 const { consumeLimit } = require('./rate-window');
@@ -1023,13 +1022,6 @@ async function runCategoryNotifySweep({ db, send = defaultSend(), now = () => Da
   return { examined: snap.size, sent };
 }
 
-function createCategoryNotifySweep({ db = getFirestore() } = {}) {
-  return onSchedule(
-    { schedule: 'every 5 minutes', region: REGION, maxInstances: 1, timeoutSeconds: 120 },
-    () => runCategoryNotifySweep({ db }),
-  );
-}
-
 // ---------------------------------------------------------------------------------------
 // 30-day retention (AR-09)
 
@@ -1054,13 +1046,6 @@ async function runCategoryRetentionSweep({ db, now = () => Date.now() }) {
   return { deleted };
 }
 
-function createCategoryRetentionSweep({ db = getFirestore() } = {}) {
-  return onSchedule(
-    { schedule: '23 2 * * *', timeZone: 'UTC', region: REGION, maxInstances: 1, timeoutSeconds: 300 },
-    () => runCategoryRetentionSweep({ db }),
-  );
-}
-
 module.exports = {
   createSetCategoryConsent,
   createSetCategoryConsentHandler,
@@ -1071,8 +1056,6 @@ module.exports = {
   createDeleteMyCategoryData,
   createDeleteMyCategoryDataHandler,
   createCategoryNotifyTrigger,
-  createCategoryNotifySweep,
-  createCategoryRetentionSweep,
   runCategoryNotifySweep,
   runCategoryRetentionSweep,
   dispatchOutboxEntry,

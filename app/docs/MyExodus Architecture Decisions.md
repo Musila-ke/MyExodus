@@ -8391,3 +8391,103 @@ recorded because the plan is silent or ambiguous on each:
 **Verified.** `PartnerPresentationTest` 39/39 (7 `currentRuleSummaries` tests incl. the new `currentRuleSummaries_enablePastTheSharedEnd_dropsTheLapsedEnd`). X6532 device leg on the exact artifact: Current rules block renders 5 rules — Chrome "10:00 PM–9:00 AM (overnight)", DLS27 "Schedule not shared", Instagram "10:00 PM–10:00 AM (overnight)" (no stale end), NFS No Limits "Schedule not shared", WhatsApp "Paused · 10:00 PM–7:00 AM (overnight)"; 214 updates history intact below; Instagram sheet: "Instagram / App rule / Active", Block "10:00 PM–10:00 AM (overnight)", Days "every day", Daily limit "Off", Ends "Never", Last change "Rule turned on · 2d ago"; WhatsApp sheet: "Paused", Block "10:00 PM–7:00 AM (overnight)", Last change "Rule turned off · 2d ago". Rotation guard clean. Session wrap: full JVM suite 3,335/0/0/0 (344 classes), lint alone "No issues found.", security scans at baseline — ledger `security-scans-2027-01-01-evening.md`.
 
 **Open.** None.
+
+---
+
+## #392 — Streak backdating credits whole days; backdated milestones quiet-stamped (owner directive 2027-01-01)
+
+**Status.** Implemented in code, JVM-verified (`StreakTimerTest`, `HabitRepositoryTest`, `MilestoneSchedulerTest` green — new cases: `backdateCredit_creditsOnlyEarlierLocalDays_byLocalDate`, `onboard_sameDayPick_countsFromTheExactSetupMoment`, `onboard_backdatedPick_creditsWholeDays_andQuietStampsCrossedMilestones`, `logRelapse_backdated_creditsTheNewStreak_andQuietStampsItsMilestones`, three `refreshActive_migration_*` cases; `MilestoneSchedulerTest.reconcile_projectsTriggerTimesFromTheAccumulator_includingTheBackdateCredit`). Unpublished (rides v102); **X6532 device leg passed on the final v102 artifact** (2027-01-02 00:50:41 `install -r`, data preserved): a new habit backdated to Dec 1, 2026 credited **32 days** immediately (7- and 30-day rungs Reached, 90-day 58 days away) with no milestone dialog and no milestone notification (dumpsys notification: channel definition only, no `streak_milestone` record); the post-update Support report shows the single `streaks: streak_create (ok)` row and no milestone journal emission. Full JVM suite 3,343/0 (344 classes); lint clean. This entry supersedes the "identity, never credit" rule of §6.2 / ADR #132 / ADR #176.
+
+**Context.** Owner ruling 2027-01-01: "go by what the user chose" — "not only the date but that specific time too… unless they choose a previous or earlier day then we can just take the entire of that day." Existing streaks on other phones must be credited retroactively on update, and a backdated start that crosses 7/30/90/180 milestones at once must NOT "bombard the partner… or even the user himself. Those happened way back, you know, we focus on the future."
+
+**Decision.**
+1. `StreakTimer.backdateCreditMs(recoveryStartAt, nowWallMillis, zone = ZoneId.systemDefault())`: an earlier LOCAL calendar day credits the whole span `nowWallMillis − recoveryStartAt` (the picker sends local midnight of the picked date); a same-day pick credits `0` and the stored start becomes the exact setup moment.
+2. `HabitRepository.onboard()`: `storedStartAt = recoveryStartAt` when credit > 0 else `readings.tWallMillis`; `currentStreakElapsedMs = creditMs`; `raiseAllTimeMax` + quiet stamping when credit > 0.
+3. Quiet milestone stamping via new `MilestoneEventDao.markAchievedQuietly` (sets `achieved_at`, `notification_sent_at`, `acknowledged_at` together; guard `achieved_at IS NULL`): no local notification (alerter filters `achievedAt != null && notificationSentAt == null`), no splash card (`acknowledgedAt` set), no partner `MILESTONE_REACHED` (no journal row emitted). Later rungs still fire normally.
+4. One-time retro-credit sweep `maybeMigrateBackdateCredit` inside `refreshActive()`'s mutex: discards nothing, only credits. Discriminator: `tWallLastObserved − currentStreakElapsedMs − recoveryStartAt >= DAY_MS` (anchor-derived absolute gap — a timezone change cannot misread it; after credit the anchor invariant `tWallLastObserved − elapsed == recoveryStartAt` makes a re-run a no-op). Gated by SharedPreferences `streak_migrations/backdate_credit_v1` (wired in `StreaksModule`; defaults let tests run the sweep directly). Per credited habit it emits exactly ONE `STREAK_UPDATED` journal row — notification-silent (`PartnerNotifications` early-returns on `TYPE_STREAK_UPDATED`; `PartnerPresentation.alertOf` drops it) — so the partner dashboard day count corrects immediately, no alert.
+5. Backdated relapse: the new streak starts at `backdatedRelapseAt` with `freshElapsedMs = now − relapsedAt`; same quiet attribute for crossed milestones; `raiseAllTimeMax` when > 0.
+6. `MilestoneScheduler` keeps projecting from the accumulator: quiet-stamped rungs are already achieved → cancelled; unscored rungs ahead keep exact projected times (a backdated start can never fire an alarm immediately).
+
+**Alternatives considered.** Local-date comparison in the migration sweep — rejected: travelling across timezones could misread an earlier pick as same-day (or credit wrongly). Fixed 24h gap for same-day detection — rejected: picker sends local midnight, so "today" can be up to 24h ago. Replaying `MILESTONE_REACHED` for credited rungs — rejected (owner: no bombardment, focus on the future). No partner signal on migration — rejected: partner dashboard would show the old day count until the next event.
+
+**Verified.** `./gradlew :app:testDebugUnitTest --tests "com.example.myexodus.streaks.HabitRepositoryTest"` → BUILD SUCCESSFUL (1m11s); broader streaks + StreaksViewModelTest + PartnerActivityJournalTest run: 125 tests, 1 failure fixed (journal snapshot `milestonesReached` is the comma-encoded list of ALL achieved days of the active streak — `"7,30,90"`, not just the new rung). DST edge accepted: a 25h local day can over-credit a late same-day pick by <1 day, a 23h day can miss an earlier-day pick (miss beats false credit).
+
+**Open.** None — device leg, full JVM suite and lint recorded in Status/Verified (test habit deleted, focus restored to momentum, rotation-guard 0/0). Old backup restored post-migration on the same device stays uncredited (accepted — flag never resets).
+
+## #393 — Scheduler consolidation: 15 Cloud Scheduler jobs → 1 every-minute dispatcher (owner-approved cost cut 2027-01-01)
+
+**Status:** implemented (code + tests), **deployed 2027-01-02 (EAT) and verified**: Cloud Scheduler REST job list shows exactly ONE job — `projects/myexodus-53804/locations/us-central1/jobs/firebase-schedule-schedulerDispatcher-us-central1`, ENABLED, every 1 minutes, lastAttemptTime 2027-01-01T21:40:16Z, lastAttemptStatus code 0 — and the 15 old per-sweep jobs are gone; Cloud Logging (cloud_run_revision, severity>=WARNING, 40 min) shows 0 entries. Unpublished (rides v102).
+**Supersedes:** the per-sweep `onSchedule` exports named in the table below.
+
+**Context.** The Dec 2026 bill was $4.73: ≈ $3.19 reads (5.98M, 5.14M of it Dec 31 tooling full-collection scans) + **$1.20 Cloud Scheduler** (15 jobs; 3 jobs per billing account free, then $0.10/job/month) + Artifact Registry cents. The owner approved collapsing the scheduler jobs: "Collapse the 15 scheduler jobs into 1 dispatcher job → saves up to $1.20/mo, same cadence, zero latency change."
+
+**Decision.** One Cloud Scheduler job → `schedulerDispatcher` (onSchedule `every 1 minutes`, UTC, region us-central1, maxInstances 1, timeoutSeconds 540). Each former job is a named entry run inside the dispatcher, gated on the UTC minute bucket of the tick (`Math.round(nowMs / 60000)` — ±30 s jitter tolerance):
+
+| sweep name | cadence gate | original cron |
+|---|---|---|
+| partnerNotifySweep | minute | `every 1 minutes` |
+| retryDispatchSweep | evenMinute | `*/2 * * * *` |
+| resumePendingNudges | fiveMinute | `every 5 minutes` |
+| deviceLivenessWorker | fiveMinute | `*/5 * * * *` |
+| browserPermissionNotifySweep | fiveMinute | `every 5 minutes` |
+| browserUninstallNotifySweep | fiveMinute | `every 5 minutes` |
+| dmsDeadlineWorker | fiveMinute | `*/5 * * * *` |
+| categoryNotifySweep | fiveMinute | `every 5 minutes` |
+| reconcileDeletionJobs | fifteenMinute | `*/15 * * * *` |
+| categoryRetentionSweep | daily, minuteOfDay 143 (02:23 UTC) | `23 2 * * *` |
+| cleanupMailboxes | daily, minuteOfDay 203 (03:23) | `23 3 * * *` |
+| cleanupIdempotencyRecords | daily, minuteOfDay 217 (03:37) | `37 3 * * *` |
+| cleanupEventRateLimits | daily, minuteOfDay 233 (03:53) | `53 3 * * *` |
+| cleanupTelemetryEvents | daily, minuteOfDay 257 (04:17) | `17 4 * * *` |
+| cleanupBackupOrphans | daily, minuteOfDay 283 (04:43) | `43 4 * * *` |
+
+- Daily passes run on the first tick inside a 10-minute window `[minuteOfDay, minuteOfDay+10)`; the once-per-day mark is an in-memory Map (a cold instance inside the window re-runs the pass at most once — passes only delete already-expired/orphaned rows, idempotent).
+- The sweeps run concurrently via `Promise.allSettled`; a rejected pass logs `scheduled sweep failed` with closed tokens `{sweep, code}` and the dispatcher throws one aggregate error (`scheduled sweeps failed: name:code,...`) so failures stay visible.
+- The index-build guard (`deferWhileIndexBuilds`) stays on partnerNotifySweep, retryDispatchSweep (already wrapped in sweep.js), deviceLivenessWorker and dmsDeadlineWorker — the same four it defended before.
+- Sweep passes became plain runner exports (`runPartnerNotifySweep`, `runRetryDispatchSweep`, `runCleanupMailboxes/IdempotencyRecords/EventRateLimits/TelemetryEvents`, `runCategoryNotifySweep`, `runCategoryRetentionSweep`, `runUninstallNotifySweep`, `runPermissionNotifySweep`, `createResumePendingNudgesHandler`, `createDeviceLivenessWorkerHandler`, `createDmsWorkerHandler`, `createReconcileDeletionJobsHandler`, `createCleanupBackupOrphansHandler`); the 15 per-pass `onSchedule` factories were deleted.
+
+**Why users notice nothing.** User-facing immediacy never came from the schedule: partner push/SOS/DMS/category notify all ride Firestore `onDocumentCreated` triggers plus callables; the scheduled passes were only the recovery backstop (lease expiry, retry sweeps, retention). Cadence and UTC slots are identical; the only difference is a tick can land in the neighbouring minute bucket on jitter, which merely defers a backstop pass to its next slot.
+
+**Alternatives considered.** (a) 3 dispatcher jobs (allowed by the owner's ≤3) — unnecessary; 1 job is free and one minute-gate table is simpler. (b) Leave daily jobs separate — 6 more paid jobs (~$0.60/mo) for no benefit. (c) Per-sweep error isolation without surfacing failures — rejected; a silent dead backstop is a defect.
+
+**Verified.** `functions/test/scheduler-dispatcher.test.js` (7 tests: minute/evenMinute/fiveMinute/fifteenMinute gates, ±30 s rounding, daily window + once-per-day + cold-instance re-run); `cd functions && npm test` 342/342 pass; `node --check` on every edited module. Deploy + Cloud Scheduler job-list verification recorded at ship time (deploy logs in the progress note).
+
+**Open.** None — deploy and REST job-list verification are recorded in Status above (2027-01-02). The dispatcher sweep logs confirm the five-minute passes tick on cadence (permission_alert_sweep / uninstall_sweep logs every 5 min).
+
+---
+
+## #394 — Milestone dialog is shell-hosted across every habit; acknowledging an unfocused habit never swaps the display (owner device test 2027-01-02)
+
+**Status.** Implemented in code, JVM-verified (`HabitRepositoryTest.pendingMilestoneDialogs_coverEveryHabit_andAcknowledgeOfAnUnfocusedOneNeverSwapsDisplay` + backdate quiet-stamp exclusion assertion; `StreaksPresentationTest` updated — `splashMilestones` deleted); unpublished (rides v102); full JVM suite 3,343/0 + lint clean. Device leg PARTIAL: the quiet-stamp path (no dialog after the ADR #392 backdated credit) is verified on X6532 with the final v102 artifact, but a live focus-independent dialog could not be seeded there (no debug harness in release; a milestone needs 7 elapsed days or a quiet-stamp, and the device clock cannot be moved without root) — that path is pinned by the JVM test; AppShell hosting is a thin `firstOrNull()` render. Extends ADR #392 / REQ-12.
+
+**Context.** Owner device test 2027-01-02: the 40-day "testing" habit showed its milestone dialog when it was the focused habit, but the dialog logic read only the displayed habit's state (`HomeScreen`'s `splashDays = splashMilestones(habit)`), so a milestone achieved on any other habit never surfaced while a different streak was focused. Owner mandate: "the behavior should be regardless of what streak is focused on; if a milestone is achieved show the user that milestone dialog and what streak".
+
+**Decision.**
+1. `HabitRepository.pendingMilestoneDialogs(): List<PendingMilestoneDialog>` — every active habit's active-streak milestones filtered `achievedAt != null && acknowledgedAt == null`, returned in DAO display order (`target_identifier COLLATE NOCASE`); each entry carries `habitId`, `habitLabel` (`targetIdentifier`), `milestoneDays`, and the achieved ladder `achievedDays` for the rung grid. Quiet-stamped rows (ADR #392) carry `acknowledged_at` and stay excluded.
+2. `StreaksViewModel.pendingMilestones: StateFlow<List<PendingMilestoneDialog>>` — refreshed after every list-changing path (`refresh`, `selectHabit`, `renameHabit`, `deleteHabit`, `onboard`, relapse rollover, `acknowledgeMilestones`).
+3. `AppShell` hosts `MilestoneReachedDialog` from `pendingMilestones.firstOrNull()` — shown whichever habit is focused and named with the owning habit's label; acknowledging the head dequeues the next. `HomeScreen` no longer takes `onAcknowledgeMilestone`; `splashMilestones` deleted (dead).
+4. `HabitRepository.acknowledgeMilestone` republishes the displayed snapshot only when the acknowledged habit IS the displayed one (`_state.value?.habitId == habitId`) — acknowledging an unfocused habit's celebration must never swap what the UI shows.
+
+**Alternatives considered.** (a) A per-habit dialog flag in the selected-habit state — still blind to unfocused habits; rejected. (b) Move the dialog to each habit's card — the milestone is an event, not a card (owner directive 2026-10-21); rejected. (c) Keep `splashMilestones` as a second path — one query decides; rejected.
+
+**Verified.** Targeted run `./gradlew :app:testDebugUnitTest --tests "com.example.myexodus.streaks.HabitRepositoryTest" --tests "com.example.myexodus.ui.streaks.StreaksPresentationTest"` — BUILD SUCCESSFUL (4m 39s). New test: two habits ("Instagram", "Betting apps"), both reach day 7 with the second focused; the queue returns both in NOCASE order; acknowledging the unfocused habit's dialog clears it and `state.value.habitId` stays the second habit; acknowledging the second empties the queue. The backdate test now asserts `pendingMilestoneDialogs()` is empty after quiet stamping.
+
+**Open.** Live cross-habit dialog on a physical device stays unseeded (see Status — JVM-pinned; a dev-only seeding harness would be the way to close it).
+
+---
+
+## #395 — Support-report ledger flood fixed: VPN flow rows become 6 h clamped counters; push_registration ok rows flip-guarded (owner overnight audit 2027-01-02)
+
+**Status.** Implemented in code, JVM-verified (`PushInstallationRegistrarTest.register_successRow_emitsOnFirstSuccess_flipAndRecoveryOnly`); unpublished (rides v102); **X6532 device leg passed on the final v102 artifact**: the post-update Support report (2027-01-02 00:53:45, App 1.1.100 (102)) shows post-update rows 00:50:54–00:53:08 containing exactly ONE `partner: push_registration (ok_eligible)` (00:51:02) and ZERO new `flow_unknown_rst` rows, against 323 `flow_unknown_rst` + 66 `ok_eligible` in the same 500-row window from the old build. Full JVM suite 3,343/0 + lint clean. Enforces the `diagnostics-coverage.md` flood-control rule ("the ledger must never cycle itself out within its 30-day window").
+
+**Context.** The X6532 Support report (2027-01-02 00:29, v102) held exactly 500 rows spanning only 3 h (oldest 2027-01-01 21:22:33) — the ledger was cycling out within hours, evicting the days of history the report promises. Tally: `vpn flow_unknown_rst` 344, `partner push_registration ok_eligible` 63, `vpn flow_swept` 34, `vpn flow_relay_reset` 10, `partner push_wake_received generic` 12, `domain_intel category_inbox_ok` 11. Root causes in code: (1) `sendUnknownRst` recorded a row per RST segment (every retransmit of an untracked flow) and `resetFlow` recorded every sweep/relay/write reset; (2) `PushInstallationRegistrar.register()` — called on every sync pass (15-min periodic worker, pushes, wakes, activity-emitted collector) — recorded an ok row on each success. `push_wake_received` (one per real FCM wake) and `category_inbox_ok` (one per user page-open fetch) are event-bounded and stay as-is.
+
+**Decision.**
+1. `DnsSinkholeVpnService`: `flow_unknown_rst`, `flow_swept`, `flow_relay_reset`, `flow_write_reset` increment AtomicLong counters instead of recording per event. On the existing 6 h `dns_counters` tick a new `flow_counters` row carries the window totals — `ur<n>_sw<n>_rr<n>_rw<n>`, each clamped 0..99999, skipped when all zero (same contract as `dns_counters`). The first occurrence per reset code per process still records its detail row (exception class preserved for relay/write resets; `flow_unknown_rst` is count-only).
+2. `PushInstallationRegistrar`: `@Volatile lastRegisteredEligible: Boolean?` latch — the ok row (`ok_eligible`/`ok_ineligible`) emits only on first success, an eligibility flip, or recovery after a failed pass. Terminal failures (`no_uid`, `no_fid`, `no_token`, `session_changed`, `exception_*`) clear the latch via `emitFailed` so the next good pass re-emits its ok row once (each recovery pair stays 1:1 with its failure row). Partial-failure rows (`recipient_*`, `legacy_cleanup_failed`) stay per event and do not clear the latch.
+
+**Steady-state row budget:** VPN flow events ≤ 1 `flow_counters` row per 6 h plus ≤ 3 first-occurrence detail rows per process; push registration ≤ 1 ok row per process plus one per eligibility flip or failure recovery. 30-day retention now holds for normal use.
+
+**Verified.** `PushInstallationRegistrarTest` new case pins: 3 consecutive successes → 1 ok_eligible; flip → ok_ineligible once; flip back → ok_eligible; token failure → no_token then success → ok_eligible once more. VPN counters have no JVM seam (service internals, same as `dns_counters`); the device leg checks the Support report after the update shows no per-event flow rows under the same traffic.
+
+**Open.** None — device leg, full suite and lint recorded in Status/Verified. The 6 h `flow_counters` row itself first lands on a tick after the 00:50 update (same emit path as `dns_counters`; to be observed on the next tick).

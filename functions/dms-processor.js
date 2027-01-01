@@ -22,13 +22,11 @@
 
 const crypto = require('node:crypto');
 const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { logger } = require('firebase-functions');
 
 require('./fcm-transport'); // registers the 'fcm' transport (token classification reuse)
 const { isTokenInvalid } = require('./dispatch');
 const { selectInstallations } = require('./relay-logic');
-const { deferWhileIndexBuilds } = require('./index-build-guard');
 const {
   normalizeConfig,
   noticeDocId,
@@ -61,7 +59,6 @@ const {
   isLivenessNoticeType,
 } = require('./device-liveness-logic');
 
-const REGION = 'us-central1';
 const DMS_CONFIG_DOC = 'config/dms';
 const OUTBOX = 'dms_notification_outbox';
 const MAX_RELATIONSHIPS_PER_INSTALL = 50;
@@ -890,21 +887,6 @@ function createDmsWorkerHandler({
     };
   };
 }
-
-exports.dmsDeadlineWorker = onSchedule(
-  {
-    region: REGION,
-    schedule: '*/5 * * * *',
-    timeZone: 'UTC',
-    // Singleton: overlapping runs would waste transactions; CAS still makes them safe, which
-    // the emulator suite proves independently of this setting.
-    maxInstances: 1,
-    timeoutSeconds: 300,
-  },
-  // Lazy `getFirestore()`: the module is required by test processes before any app exists,
-  // and the default app is initialized after require in the emulator suites.
-  deferWhileIndexBuilds((event) => createDmsWorkerHandler({ db: getFirestore() })(event)),
-);
 
 // Shared with the Phase 6 liveness worker: one outbox, one dispatcher (§8.7 "no second
 // parallel heartbeat system").

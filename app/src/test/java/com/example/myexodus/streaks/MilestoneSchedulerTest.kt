@@ -76,15 +76,15 @@ class MilestoneSchedulerTest {
     }
 
     @Test
-    fun reconcile_projectsTriggerTimesFromTheAccumulator_notTheBackdatedStart() = runBlocking {
+    fun reconcile_projectsTriggerTimesFromTheAccumulator_includingTheBackdateCredit() = runBlocking {
         seedProfile()
-        // 5 days backdated: projecting from recovery_start_at would fire Day 7 in 2 days and
-        // could fire "immediately" for an older backdate. The accumulator starts at 0, so
-        // every milestone is a full milestone-day span from the first anchor.
+        // ADR #392: a 5-day backdated start credits 5 days into the accumulator; each rung
+        // still ahead is projected from the accumulator (day − elapsed), so no alarm fires
+        // immediately for history and the remaining span is exact.
         onboard(recoveryStartAt = T0 - 5 * DAY)
 
         assertEquals(
-            listOf(T0 + 7 * DAY, T0 + 30 * DAY, T0 + 90 * DAY, T0 + 180 * DAY, T0 + 365 * DAY),
+            listOf(T0 + 2 * DAY, T0 + 25 * DAY, T0 + 85 * DAY, T0 + 175 * DAY, T0 + 360 * DAY),
             triggers(),
         )
         // Decision 10: inexact + doze-permitted, no exact-alarm permission.

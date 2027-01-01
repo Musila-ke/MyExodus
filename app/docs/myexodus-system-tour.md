@@ -263,8 +263,9 @@ plan Appendix D.4.
   installId)` generation+1, 30 s server floor, `next_deadline_at` +6 h. Liveness piggybacks the
   enforcement FGS (10-min ticks) with a 15-min WorkManager fallback.
 - Availability consent is a server callable (`setAvailabilityConsent`); status reads go through
-  `readPartnerStatus`; ingestion outages through `recordIngestionOutage`. `dmsDeadlineWorker`
-  runs every 5 minutes, writes a transactional notification outbox, and trips a circuit breaker
+  `readPartnerStatus`; ingestion outages through `recordIngestionOutage`. The `dmsDeadlineWorker`
+  pass (inside `schedulerDispatcher` since ADR #393) runs every 5 minutes, writes a
+  transactional notification outbox, and trips a circuit breaker
   (`config/dms.dispatch_hold=true`) on fleet-wide late bursts. All callables enforce App Check.
 
 ### 6.7 Notifications
@@ -292,7 +293,8 @@ missing consent stops the mirror (not the local journal).
 inside the transaction), writes a durable queue doc, and FCM pushes to the chosen partner's
 installations. `NudgeInboxRepository` renders the card, acknowledge writes `ackedAt`, clears the
 tray. The Reach-out FAB is structural (Home + live pair) — the client Remote Config gate was
-removed (ADR #158). The scheduler `resumePendingNudges` and leased queue retries keep delivery
+removed (ADR #158). The `resumePendingNudges` repair sweep (a 5-minute pass inside
+`schedulerDispatcher` since ADR #393) and leased queue retries keep delivery
 honest. The inbox test (`NudgeInboxDeviceInstrumentedTest`) proves the pull path independent of
 FCM.
 

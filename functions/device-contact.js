@@ -16,7 +16,6 @@
 const crypto = require('node:crypto');
 const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { logger } = require('firebase-functions');
 
 const { canonicalJson } = require('./pairing-guards');
@@ -41,7 +40,6 @@ const {
   sendDmsPush,
 } = require('./dms-processor');
 const { isTokenInvalid } = require('./dispatch');
-const { deferWhileIndexBuilds } = require('./index-build-guard');
 const {
   PROBE_AFTER_MS,
   PROBE_WINDOW_MS,
@@ -656,17 +654,5 @@ function createDeviceLivenessWorkerHandler({
 exports.createSubmitDeviceContact = createSubmitDeviceContact;
 exports.createSubmitDeviceContactHandler = createSubmitDeviceContactHandler;
 exports.createDeviceLivenessWorkerHandler = createDeviceLivenessWorkerHandler;
-exports.deviceLivenessWorker = onSchedule(
-  {
-    region: REGION,
-    schedule: '*/5 * * * *',
-    timeZone: 'UTC',
-    // Singleton like the DMS worker; transaction CAS makes overlaps safe either way.
-    maxInstances: 1,
-    timeoutSeconds: 300,
-  },
-  deferWhileIndexBuilds((event) =>
-    createDeviceLivenessWorkerHandler({ db: getFirestore() })(event)),
-);
 exports._buildContactProbeMessage = buildContactProbeMessage;
 exports._evaluateOne = evaluateOne;

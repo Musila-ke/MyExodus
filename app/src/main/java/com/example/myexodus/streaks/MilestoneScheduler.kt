@@ -18,9 +18,10 @@ import com.example.myexodus.data.db.entity.RecoveryStreak
  * `BOOT_COMPLETED` ([reconcileAll]).
  *
  * Trigger time is projected from the accumulator, not the raw start date:
- * `t_wall_last_observed + (milestone day − current_streak_elapsed_ms)`. A backdated
- * `recovery_start_at` therefore cannot fire an alarm immediately — the accumulator starts
- * at 0 regardless (see [HabitRepository]).
+ * `t_wall_last_observed + (milestone day − current_streak_elapsed_ms)`. A backdated start
+ * credits its crossed days into the accumulator and quiet-stamps the milestones it already
+ * passed (ADR #392, [HabitRepository]), so only the rungs still ahead are scheduled — an
+ * alarm can never fire immediately for history.
  *
  * A milestone whose projected time has already passed but is not yet achieved is left
  * untouched: if its alarm is still pending it will fire and the receiver re-verifies from

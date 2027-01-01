@@ -220,6 +220,18 @@ class DnsSinkholeVpnService : VpnService() {
     /** ADR #356: answers accepted from an earlier candidate after the retry moved on. */
     private val dnsLate = AtomicLong()
     @Volatile private var dnsCountersSinceMs = SystemClock.elapsedRealtime()
+
+    /**
+     * Support report 2027-01-02: per-segment flow rows (`flow_unknown_rst` 344 in 3 h) cycled
+     * the 500-entry ledger out and evicted weeks of history. Resets are counted and emitted
+     * once per [DNS_COUNTERS_PERIOD_MS] window as `flow_counters` (counts only); the first
+     * occurrence of each reset code per process still records its detail row.
+     */
+    private val flowUnknownRstCount = AtomicLong()
+    private val flowSweptCount = AtomicLong()
+    private val flowRelayResetCount = AtomicLong()
+    private val flowWriteResetCount = AtomicLong()
+    private val flowDetailLogged: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Set when a query exhausted every upstream candidate; cleared after a clean recovery window (ADR #339). */
@@ -885,12 +897,27 @@ class DnsSinkholeVpnService : VpnService() {
         val hit = dnsNetCacheHits.getAndSet(0)
         val miss = dnsNetCacheMisses.getAndSet(0)
         val late = dnsLate.getAndSet(0)
-        if (q == 0L && rt == 0L && ex == 0L) return
-        val avg = if (latN > 0) latSum / latN else 0L
+        fun c(v: Long) = v.coerceIn(0, 99999)
+        if (q != 0L || rt != 0L || ex != 0L) {
+            val avg = if (latN > 0) latSum / latN else 0L
+            diagnostics?.record(
+                DiagnosticArea.VPN, "dns_counters",
+                "q${c(q)}_ok${c(ok)}_rt${c(rt)}_ex${c(ex)}_avg${c(avg)}_ch${c(hit)}_cm${c(miss)}_lt${c(late)}",
+            )
+        }
+        emitFlowCounters()
+    }
+
+    private fun emitFlowCounters() {
+        val ur = flowUnknownRstCount.getAndSet(0)
+        val sw = flowSweptCount.getAndSet(0)
+        val rr = flowRelayResetCount.getAndSet(0)
+        val rw = flowWriteResetCount.getAndSet(0)
+        if (ur == 0L && sw == 0L && rr == 0L && rw == 0L) return
         fun c(v: Long) = v.coerceIn(0, 99999)
         diagnostics?.record(
-            DiagnosticArea.VPN, "dns_counters",
-            "q${c(q)}_ok${c(ok)}_rt${c(rt)}_ex${c(ex)}_avg${c(avg)}_ch${c(hit)}_cm${c(miss)}_lt${c(late)}",
+            DiagnosticArea.VPN, "flow_counters",
+            "ur${c(ur)}_sw${c(sw)}_rr${c(rr)}_rw${c(rw)}",
         )
     }
 
@@ -1235,7 +1262,7 @@ class DnsSinkholeVpnService : VpnService() {
         }
         val written = writeTun(rst)
         engine.onRstNudge(written)
-        if (written) diagnostics?.record(DiagnosticArea.VPN, "flow_unknown_rst")
+        if (written) flowUnknownRstCount.incrementAndGet()
     }
 
     private fun connectUpstream(flow: TcpFlow) {
@@ -1363,7 +1390,7 @@ class DnsSinkholeVpnService : VpnService() {
             // reconnects now instead of retransmitting into a flow the relay has forgotten.
             // A teardown the relay initiated itself has closed=true (or running=false) already.
             if (running && !flow.closed.get()) {
-                resetFlow(flow, "flow_relay_reset", e.javaClass.simpleName)
+                resetFlow(flow, "flow_relay_reset", flowRelayResetCount, e.javaClass.simpleName)
             }
         } finally {
             teardown(flow)
@@ -1413,11 +1440,14 @@ class DnsSinkholeVpnService : VpnService() {
      * socket retransmitting into a flow the relay no longer tracks — a silent stall that only
      * ends when the app's own TCP timeout fires.
      */
-    private fun resetFlow(flow: TcpFlow, code: String, detail: String? = null) {
+    private fun resetFlow(flow: TcpFlow, code: String, count: AtomicLong, detail: String? = null) {
         if (flow.closed.get()) return
         sendRst(flow)
         teardown(flow)
-        diagnostics?.record(DiagnosticArea.VPN, code, detail)
+        count.incrementAndGet()
+        // First occurrence per code per process keeps its detail row (exception class); the
+        // 6 h flow_counters row carries the totals (support report 2027-01-02).
+        if (flowDetailLogged.add(code)) diagnostics?.record(DiagnosticArea.VPN, code, detail)
     }
 
     private fun teardown(flow: TcpFlow) {
@@ -1449,7 +1479,7 @@ class DnsSinkholeVpnService : VpnService() {
                 if (now - flow.lastActivity > FLOW_IDLE_SWEEP_MS) {
                     // A connected flow is still ESTABLISHED on the device: RST it (and record
                     // the sweep) so the app reconnects instead of writing into the void.
-                    if (flow.connected.get()) resetFlow(flow, "flow_swept")
+                    if (flow.connected.get()) resetFlow(flow, "flow_swept", flowSweptCount)
                     else teardown(flow)
                 }
             }
@@ -1645,7 +1675,7 @@ class DnsSinkholeVpnService : VpnService() {
                 // Upstream write died while the flow was live: RST the device (it still
                 // believes the socket is ESTABLISHED) instead of going silent.
                 if (running && !flow.closed.get()) {
-                    resetFlow(flow, "flow_write_reset", e.javaClass.simpleName)
+                    resetFlow(flow, "flow_write_reset", flowWriteResetCount, e.javaClass.simpleName)
                 }
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()

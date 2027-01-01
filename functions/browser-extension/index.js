@@ -18,13 +18,11 @@ const {
   runUninstallNotify,
   runUninstallNotifySweep,
   createUninstallNotifyTrigger,
-  createUninstallNotifySweep,
 } = require('./uninstall');
 const {
   runPermissionNotify,
   runPermissionNotifySweep,
   createPermissionNotifyTrigger,
-  createPermissionNotifySweep,
 } = require('./browser-alerts');
 
 const DEFAULT_PUBLIC_BASE_URL = 'https://myexodus-53804.web.app';
@@ -167,9 +165,7 @@ module.exports = {
   runUninstallNotify,
   runUninstallNotifySweep,
   createUninstallNotifyTrigger,
-  createUninstallNotifySweep,
   runPermissionNotify,
   runPermissionNotifySweep,
   createPermissionNotifyTrigger,
-  createPermissionNotifySweep,
 };

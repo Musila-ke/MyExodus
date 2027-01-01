@@ -12,11 +12,9 @@
 
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { logger } = require('firebase-functions');
 
 const { dispatchViaProvider, isTokenInvalid, UnknownProviderError } = require('./dispatch');
-const { deferWhileIndexBuilds } = require('./index-build-guard');
 const { COLLECTIONS } = require('./partner-events');
 const {
   STATUS,
@@ -288,20 +286,7 @@ function createPartnerNotifyTrigger({ db = getFirestore() } = {}) {
   );
 }
 
-function createPartnerNotifySweep({ db = getFirestore() } = {}) {
-  return onSchedule(
-    {
-      schedule: 'every 1 minutes',
-      region: REGION,
-      maxInstances: 1,
-      timeoutSeconds: 300,
-    },
-    deferWhileIndexBuilds(() => runPartnerNotifySweep({ db })),
-  );
-}
-
 exports.dispatchJob = dispatchJob;
 exports.materializeFanoutTask = materializeFanoutTask;
 exports.runPartnerNotifySweep = runPartnerNotifySweep;
 exports.createPartnerNotifyTrigger = createPartnerNotifyTrigger;
-exports.createPartnerNotifySweep = createPartnerNotifySweep;

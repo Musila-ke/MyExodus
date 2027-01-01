@@ -52,8 +52,12 @@ import kotlinx.coroutines.sync.withLock
  * `BOOT_COMPLETED`.
  *
  * Deviations/decisions recorded here:
- * - A backdated `recoveryStartAt` sets only the streak's start label; the accumulator still
- *   starts at 0 (§6.2), so backdating cannot mint streak days or milestones.
+ * - Backdated starts credit whole days (owner ruling 2027-01-01, ADR #392 — supersedes the
+ *   "identity, never credit" rule of §6.2): a start picked on an earlier local calendar day
+ *   credits the span since the picked instant (the picker sends local midnight of the picked
+ *   date), while a same-day pick counts from the exact setup moment. Milestones such a start
+ *   has already crossed are stamped quietly — achieved, notified and acknowledged at once,
+ *   no partner journal — because "those happened way back; we focus on the future".
  * - The first anchor is taken from [StreakTimer.firstAnchor]; an implausible device clock
  *   rejects the whole onboarding write (§6.5 rolls it back) instead of persisting a bad anchor.
  * - Milestone stamping also runs on the held (backward-clock) evaluation path: the accumulator
@@ -69,6 +73,16 @@ import kotlinx.coroutines.sync.withLock
 
 /** One row of the habit switcher. */
 data class HabitSummary(val habitId: String, val label: String, val isSelected: Boolean)
+
+/** One habit's achieved-but-unacknowledged milestone celebration, for the shell-level splash
+ *  dialog. Built across every active habit: the dialog belongs to the milestone, not to the
+ *  displayed habit (owner device test 2027-01-02). */
+data class PendingMilestoneDialog(
+    val habitId: String,
+    val habitLabel: String,
+    val milestoneDays: List<Int>,
+    val achievedDays: Set<Int>,
+)
 
 /** One pair's three consent switches for one habit (v16/ADR #135). */
 data class StreakSharingFlags(
@@ -122,6 +136,12 @@ class HabitRepository(
     /** Owner-approved freshness design (owner-issues register #17): non-vault next-day-crossing
      *  hints the periodic sender pass reads. Null in unwired construction — writes then no-op. */
     private val crossingCache: PartnerStreakCrossingCache? = null,
+    /** ADR #392 one-time retro-credit sweep gate (a SharedPreferences flag wired in DI):
+     *  installs that predate the ruling get their backdated starts credited on the first
+     *  foreground refresh. Defaulted so tests run the sweep directly — the sweep's own gap
+     *  check makes a repeated run a no-op. */
+    private val backdateMigrationDone: () -> Boolean = { false },
+    private val markBackdateMigrationDone: () -> Unit = {},
 ) {
 
     private val evaluationMutex = Mutex()
@@ -281,10 +301,12 @@ class HabitRepository(
 
     /**
      * §6 onboarding: validates the `recovery_start_at` constraints, then writes the habit
-     * row, the first streak with its anchor (`current_streak_elapsed_ms = 0`), and the
-     * pre-created 7/30/90 milestone rows in one transaction. The "not earlier than any
-     * previously logged relapse" constraint is structural here — a brand-new habit has no
-     * relapses, and [logRelapse] keeps every relapse ≥ its streak's start.
+     * row, the first streak and the pre-created 7/30/90 milestone rows in one transaction.
+     * ADR #392: a start picked on an earlier local calendar day credits the span since the
+     * picked instant into `current_streak_elapsed_ms` (milestones already crossed are
+     * quiet-stamped); a same-day pick anchors at the exact setup moment. The "not earlier
+     * than any previously logged relapse" constraint is structural here — a brand-new habit
+     * has no relapses, and [logRelapse] keeps every relapse ≥ its streak's start.
      */
     suspend fun onboard(
         profileId: String,
@@ -314,6 +336,11 @@ class HabitRepository(
 
             val habitId = UUID.randomUUID().toString()
             val streakId = UUID.randomUUID().toString()
+            // ADR #392: an earlier-day pick credits the whole span since the picked instant
+            // and keeps that instant as the start; a same-day pick (including the picker's
+            // local midnight of today) counts from the exact setup moment instead.
+            val creditMs = StreakTimer.backdateCreditMs(recoveryStartAt, readings.tWallMillis)
+            val storedStartAt = if (creditMs > 0) recoveryStartAt else readings.tWallMillis
             // Under the evaluation mutex: the selection flag is written here and read by
             // [refreshActive], and flag writes must be serialized with flag reads so a
             // concurrently-running refresh can never emit a stale displayed habit last.
@@ -345,14 +372,18 @@ class HabitRepository(
                             RecoveryStreak(
                                 streakId = streakId,
                                 habitId = habitId,
-                                recoveryStartAt = recoveryStartAt,
+                                recoveryStartAt = storedStartAt,
                                 tWallLastObserved = anchor.tWallMillis,
                                 rBootLastObserved = anchor.rBootMillis,
                                 bootCountLastObserved = anchor.bootCount,
-                                currentStreakElapsedMs = 0,
+                                currentStreakElapsedMs = creditMs,
                             ),
                         )
                         db.milestoneEventDao().insertAll(milestoneRows(streakId))
+                        if (creditMs > 0) {
+                            db.habitProgressDao().raiseAllTimeMax(habitId, creditMs)
+                            stampAchievedMilestonesQuietly(db, streakId, creditMs, anchor.tWallMillis)
+                        }
                         loadState(db, habitId)
                     }
                 },
@@ -373,8 +404,10 @@ class HabitRepository(
     /**
      * §6 relapse logging: rolls the active streak over in one transaction — stamp the old
      * streak ended, raise the all-time record, bump the habit counters, start the new streak
-     * (accumulator back to 0) and pre-create its milestone rows. [backdatedRelapseAt] is the
-     * user-entered time when the relapse is logged retrospectively; it defaults to now.
+     * and pre-create its milestone rows. [backdatedRelapseAt] is the time the relapse
+     * happened when logged retrospectively; it defaults to now, and the new streak starts
+     * from it — a backdated relapse credits the time since that moment (ADR #392), with any
+     * milestones it already crossed quiet-stamped like a backdated start.
      */
     suspend fun logRelapse(habitId: String, backdatedRelapseAt: Long? = null): RelapseResult {
         val db = openStore() ?: return relapseOutcome(RelapseResult.StoreUnavailable)
@@ -423,6 +456,7 @@ class HabitRepository(
                 return@guardingStore null
             }
             evaluationMutex.withLock {
+                maybeMigrateBackdateCredit(db)
                 val habit = db.habitProgressDao().getSelected(profile.userId)
                     ?: db.habitProgressDao().getFirstForProfile(profile.userId)
                 if (habit == null) {
@@ -445,6 +479,37 @@ class HabitRepository(
             val profile = db.userProfileDao().getActive() ?: return@guardingStore emptyList()
             db.habitProgressDao().getForProfile(profile.userId)
                 .map { HabitSummary(it.progressId, it.targetIdentifier, it.isSelected) }
+        }
+    }
+
+    /**
+     * Achieved-but-unacknowledged milestone celebrations across every active habit, display-
+     * ordered — the shell-level splash dialog queue, independent of which habit is displayed
+     * (owner device test 2027-01-02: a milestone reached on another habit never surfaced).
+     * Quiet-stamped rows (ADR #392) carry acknowledged_at and stay excluded.
+     */
+    suspend fun pendingMilestoneDialogs(): List<PendingMilestoneDialog> {
+        val db = openStore() ?: return emptyList()
+        return guardingStore({ emptyList() }) {
+            val profile = db.userProfileDao().getActive() ?: return@guardingStore emptyList()
+            db.habitProgressDao().getForProfile(profile.userId).mapNotNull { habit ->
+                val streak = db.recoveryStreakDao().getActiveStreak(habit.progressId)
+                    ?: return@mapNotNull null
+                val milestones = db.milestoneEventDao().getForStreak(streak.streakId)
+                val pendingDays = milestones
+                    .filter { it.achievedAt != null && it.acknowledgedAt == null }
+                    .map { it.milestoneDay }
+                if (pendingDays.isEmpty()) return@mapNotNull null
+                PendingMilestoneDialog(
+                    habitId = habit.progressId,
+                    habitLabel = habit.targetIdentifier,
+                    milestoneDays = pendingDays,
+                    achievedDays = milestones
+                        .filter { it.achievedAt != null }
+                        .map { it.milestoneDay }
+                        .toSet(),
+                )
+            }
         }
     }
 
@@ -796,7 +861,10 @@ class HabitRepository(
                 val streak = db.recoveryStreakDao().getActiveStreak(habitId) ?: return@withWriteTransaction
                 db.milestoneEventDao().acknowledge(streak.streakId, milestoneDay, readings().tWallMillis)
             }
-            loadState(db, habitId)?.let { publishState(it) }
+            // An acknowledged milestone belongs to any habit (owner device test 2027-01-02 — the
+            // dialog is no longer limited to the displayed one): only the displayed habit's
+            // snapshot is republished, so the ack never swaps what the UI shows.
+            if (_state.value?.habitId == habitId) loadState(db, habitId)?.let { publishState(it) }
         }
     }
 
@@ -926,6 +994,76 @@ class HabitRepository(
             }
     }
 
+    /**
+     * ADR #392: milestones a backdated start (or backdated relapse, or the migration sweep)
+     * has already crossed are history — stamped achieved, notified and acknowledged together
+     * so the local notification, the splash card and the partner journal all stay silent
+     * ("we focus on the future"). Rungs not yet reached stay null and fire through the
+     * normal [stampAchievedMilestones] path when their day comes.
+     */
+    private suspend fun stampAchievedMilestonesQuietly(
+        db: AppRulesStore,
+        streakId: String,
+        currentStreakElapsedMs: Long,
+        tWallMillis: Long,
+    ) {
+        db.milestoneEventDao().insertMissing(milestoneRows(streakId))
+        db.milestoneEventDao().getForStreak(streakId)
+            .filter {
+                it.achievedAt == null && currentStreakElapsedMs >= it.milestoneDay * StreakTimer.DAY_MS
+            }
+            .forEach {
+                db.milestoneEventDao().markAchievedQuietly(streakId, it.milestoneDay, tWallMillis)
+            }
+    }
+
+    /**
+     * ADR #392 one-time sweep for streaks created under the old "identity, never credit" rule:
+     * a stored start sitting a full day or more before its setup instant
+     * (`t_wall_last_observed − current_streak_elapsed_ms`) was an earlier-day pick — the old
+     * picker stored that day's local midnight, while a same-day pick sits under a day before
+     * setup — so the credit the user chose is granted now. Absolute gap, not local dates: a
+     * timezone change between setup and update cannot misread a pick. Tested against DST
+     * days, a 25-hour day can over-credit a late same-day pick by under a day and a 23-hour
+     * day can miss an earlier-day pick — a miss beats a false credit.
+     *
+     * Runs once per install behind [backdateMigrationDone]; after the credit the anchor
+     * invariant `t_wall_last_observed − elapsed == recovery_start_at` makes a re-run a no-op
+     * (which is what lets the defaulted test gate call it freely). No MILESTONE_REACHED
+     * journal rows — history is not re-announced — but one STREAK_UPDATED snapshot per
+     * credited habit so a sharing partner's dashboard shows the true day count immediately
+     * (that kind is notification-silent and dropped from the partner feed).
+     */
+    private suspend fun maybeMigrateBackdateCredit(db: AppRulesStore) {
+        if (backdateMigrationDone()) return
+        val now = readings()
+        db.withWriteTransaction<Unit> {
+            for (habitId in db.recoveryStreakDao().activeHabitIds()) {
+                val streak = db.recoveryStreakDao().getActiveStreak(habitId) ?: continue
+                val setupWallMs = streak.tWallLastObserved - streak.currentStreakElapsedMs
+                if (setupWallMs - streak.recoveryStartAt < StreakTimer.DAY_MS) continue
+                val credited = (now.tWallMillis - streak.recoveryStartAt)
+                    .coerceAtLeast(streak.currentStreakElapsedMs)
+                if (credited <= streak.currentStreakElapsedMs) continue
+                val updated = db.recoveryStreakDao().compareAndUpdateAnchor(
+                    streakId = streak.streakId,
+                    tWallLastObserved = now.tWallMillis,
+                    rBootLastObserved = now.rBootMillis,
+                    bootCountLastObserved = now.bootCount,
+                    currentStreakElapsedMs = credited,
+                    expectedRowVersion = streak.rowVersion,
+                )
+                if (updated == 0) continue
+                db.habitProgressDao().raiseAllTimeMax(habitId, credited)
+                stampAchievedMilestonesQuietly(db, streak.streakId, credited, now.tWallMillis)
+                PartnerActivityJournal.emitForHabit(
+                    db, habitId, EventPayload.TYPE_STREAK_UPDATED, now.tWallMillis,
+                )
+            }
+        }
+        markBackdateMigrationDone()
+    }
+
     /** Caller must already hold [evaluationMutex] and be inside a write transaction. */
     private suspend fun relapseOnce(
         db: AppRulesStore,
@@ -967,21 +1105,27 @@ class HabitRepository(
         )
         db.habitProgressDao().recordRelapse(habitId, relapsedAt)
 
-        // §6.3: the new streak starts now — a backdated relapse stamp ends the old streak
-        // but never mints days for the new one.
+        // ADR #392: the new streak starts at the relapse time — a same-day relapse behaves
+        // as before (starts now, elapsed 0); a backdated relapse credits the time since
+        // that moment, its already-crossed milestones stamped quietly.
+        val freshElapsedMs = (readings.tWallMillis - relapsedAt).coerceAtLeast(0L)
         val newStreakId = UUID.randomUUID().toString()
         db.recoveryStreakDao().insert(
             RecoveryStreak(
                 streakId = newStreakId,
                 habitId = habitId,
-                recoveryStartAt = readings.tWallMillis,
+                recoveryStartAt = relapsedAt,
                 tWallLastObserved = readings.tWallMillis,
                 rBootLastObserved = readings.rBootMillis,
                 bootCountLastObserved = readings.bootCount,
-                currentStreakElapsedMs = 0,
+                currentStreakElapsedMs = freshElapsedMs,
             ),
         )
         db.milestoneEventDao().insertAll(milestoneRows(newStreakId))
+        if (freshElapsedMs > 0) {
+            db.habitProgressDao().raiseAllTimeMax(habitId, freshElapsedMs)
+            stampAchievedMilestonesQuietly(db, newStreakId, freshElapsedMs, readings.tWallMillis)
+        }
 
         // Appendix A.3: post-rollover snapshot (fresh streak, empty milestone list, bumped
         // count) plus wire v2's [endedDays] — the streak's displayed day-count when it ended:
@@ -1034,8 +1178,9 @@ class HabitRepository(
     /**
      * Register [state]'s next whole-day instant for the periodic sender pass — only while some
      * pair shares the streak (the same consent the emission itself needs). The instant comes
-     * from the accumulator's own clock plus the wall time of this write, so a backdated start
-     * date never mints or shifts a crossing (§6.2).
+     * from the accumulator's own clock plus the wall time of this write; the accumulator is
+     * the only crossing source, whether it grew by evaluation or holds a backdated start's
+     * credit (ADR #392).
      */
     private suspend fun refreshCrossingHint(db: AppRulesStore, state: HabitState) {
         val cache = crossingCache ?: return

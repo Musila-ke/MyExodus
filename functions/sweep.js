@@ -7,7 +7,6 @@
 // The pass decision lives in dispatch-logic.js (pure, node-tested); this file is wiring.
 
 const { getFirestore } = require('firebase-admin/firestore');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { logger } = require('firebase-functions');
 
 const { attemptDispatch, markPushInstallationGone } = require('./dispatch-record');
@@ -16,7 +15,6 @@ const { MAX_ATTEMPTS } = require('./relay-logic');
 const { createSweepPass } = require('./dispatch-logic');
 const { deferWhileIndexBuilds } = require('./index-build-guard');
 
-const REGION = 'us-central1';
 const db = getFirestore();
 // Bounds per-run cost; the next run two minutes later picks up any remainder (AD-20a spirit).
 const SWEEP_BATCH = 200;
@@ -51,13 +49,6 @@ const runSweep = createSweepPass({
   logger,
 });
 
-exports.retryDispatchSweep = onSchedule(
-  {
-    region: REGION,
-    schedule: '*/2 * * * *',
-    timeZone: 'UTC',
-    maxInstances: 1, // singleton sweep; overlapping runs would dispatch the same records twice
-    timeoutSeconds: 120,
-  },
-  deferWhileIndexBuilds(runSweep),
-);
+// ADR #393: the every-minute schedulerDispatcher runs this pass on even minutes (it used
+// to be its own */2 Cloud Scheduler job). The index-build deferral stays on the handler.
+exports.runRetryDispatchSweep = deferWhileIndexBuilds(runSweep);

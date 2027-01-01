@@ -240,7 +240,7 @@ the lock screen by explicit owner override). Owner report 2026-12-19: both wakes
 routing `pairId` so the tap opens that pair's reports page and the unlocked digest copy names
 the partner from the local pairing label (lockscreen copy stays generic); backend deployed
 2026-12-19 (`categoryNotifyTrigger`, `categoryNotifySweep`).
-`categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day server retention.
+`categoryRetentionSweep` (daily 02:23 UTC) enforces the 30-day server retention. (Since ADR #393, 2027-01-01, both sweeps run as passes inside the every-minute `schedulerDispatcher` on their original cadences — the pass names and cadences are unchanged; they are no longer separate deployed functions.)
 
 **v71 server changes (deployed 2026-12-15, byte-diffed identical from the GCS source bucket).**
 *Schema 2 dual basis.* `validateEvent` accepts schema 1 (`blockedDnsRequestCount`) and

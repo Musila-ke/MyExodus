@@ -66,12 +66,26 @@ class PushInstallationRegistrar(
         runCatching { onOutcome("push_registration", detail) }
     }
 
+    /**
+     * Support report 2027-01-02: registration runs on every sync pass, and the ok row per
+     * pass produced 63 rows in 3 h — cycling the 500-entry ledger out. The success row is the
+     * state change (first success, an eligibility flip, or recovery after a failed pass); a
+     * terminal failure clears the latch so the next good pass re-emits it, keeping each
+     * recovery pair 1:1 with its own failure row.
+     */
+    @Volatile private var lastRegisteredEligible: Boolean? = null
+
+    private fun emitFailed(detail: String) {
+        lastRegisteredEligible = null
+        emit(detail)
+    }
+
     suspend fun register(): Boolean {
         return try {
             val uid = ensureUid()
             if (uid == null) {
                 Log.w(TAG, "registration skipped: no uid (auth unavailable)")
-                emit("no_uid")
+                emitFailed("no_uid")
                 return false
             }
             // FID after auth: the first fetch may need network, and there is no point
@@ -80,19 +94,19 @@ class PushInstallationRegistrar(
             val installationId = ensureInstallationId()
             if (installationId == null) {
                 Log.w(TAG, "registration skipped: no installation id (FID unavailable)")
-                emit("no_fid")
+                emitFailed("no_fid")
                 return false
             }
             partnerSyncPhase = "push_installation_token"
             val token = fetchToken()?.takeIf { it.isNotBlank() }
             if (token == null) {
                 Log.w(TAG, "registration skipped: no FCM token")
-                emit("no_token")
+                emitFailed("no_token")
                 return false
             }
             if (!sessionActive()) {
                 Log.i(TAG, "registration skipped: the session changed while resolving")
-                emit("session_changed")
+                emitFailed("session_changed")
                 return false
             }
             partnerSyncPhase = "push_installation_write"
@@ -123,7 +137,10 @@ class PushInstallationRegistrar(
                     }
             }
             Log.i(TAG, "push installation registered")
-            emit(if (eligible) "ok_eligible" else "ok_ineligible")
+            if (lastRegisteredEligible != eligible) {
+                lastRegisteredEligible = eligible
+                emit(if (eligible) "ok_eligible" else "ok_ineligible")
+            }
             // Only after the replacement landed: removing the legacy row first would leave
             // the device unregistered if this write then failed. Best-effort from here on.
             val legacyId = legacyInstallationId
@@ -137,7 +154,7 @@ class PushInstallationRegistrar(
             true
         } catch (e: Exception) {
             Log.w(TAG, "push installation registration failed", e)
-            emit("exception_${e.javaClass.simpleName}")
+            emitFailed("exception_${e.javaClass.simpleName}")
             false
         }
     }

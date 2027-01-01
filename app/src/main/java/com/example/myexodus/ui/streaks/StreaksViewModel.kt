@@ -7,6 +7,7 @@ import com.example.myexodus.streaks.HabitRepository
 import com.example.myexodus.streaks.HabitState
 import com.example.myexodus.streaks.HabitSummary
 import com.example.myexodus.streaks.MilestoneAlerter
+import com.example.myexodus.streaks.PendingMilestoneDialog
 import com.example.myexodus.streaks.WithdrawalSeverity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -59,6 +60,17 @@ class StreaksViewModel @Inject constructor(
     /** All habits of the active profile (display-ordered) — the switcher's read model. */
     val habits: StateFlow<List<HabitSummary>> = _habits.asStateFlow()
 
+    private val _pendingMilestones = MutableStateFlow<List<PendingMilestoneDialog>>(emptyList())
+
+    /** Achieved-but-unacknowledged milestone celebrations across every habit, display-ordered
+     *  — the shell hosts the dialog from this queue, so a milestone shows whichever habit is
+     *  focused (owner device test 2027-01-02). */
+    val pendingMilestones: StateFlow<List<PendingMilestoneDialog>> = _pendingMilestones.asStateFlow()
+
+    private suspend fun refreshPendingMilestones() {
+        _pendingMilestones.value = repository.pendingMilestoneDialogs()
+    }
+
     private val _addingHabit = MutableStateFlow(false)
 
     /** True while the setup form is open to add another habit (a habit already exists). */
@@ -104,6 +116,7 @@ class StreaksViewModel @Inject constructor(
                 // §14 sweep for every active habit (finding #22) — see the class KDoc.
                 milestoneAlerter.catchUpAll()
                 _habits.value = repository.habits()
+                refreshPendingMilestones()
                 // The repository's own truth, not an unconditional true: a store-open failure
                 // returns without a definite answer, and claiming resolved would show "no habit
                 // tracked" over data that was merely unreachable.
@@ -126,6 +139,7 @@ class StreaksViewModel @Inject constructor(
             // ADR #341: select evaluates and reconcile cancels a stamped milestone's alarm.
             milestoneAlerter.deliverUnclaimedFor(listOf(habitId))
             _habits.value = repository.habits()
+            refreshPendingMilestones()
             _relapseFeedback.value = null
         }
     }
@@ -211,6 +225,7 @@ class StreaksViewModel @Inject constructor(
                 when (repository.renameHabit(habitId, label)) {
                     is HabitRepository.RenameResult.Renamed -> {
                         _habits.value = repository.habits()
+                        refreshPendingMilestones()
                         _manageFeedback.value = ManageFeedback.Renamed
                     }
 
@@ -243,6 +258,7 @@ class StreaksViewModel @Inject constructor(
                         // a milestone that evaluation stamped before its alarm was cancelled.
                         result.state?.let { milestoneAlerter.deliverUnclaimedFor(listOf(it.habitId)) }
                         _habits.value = repository.habits()
+                        refreshPendingMilestones()
                         _relapseFeedback.value = null
                         _manageFeedback.value = ManageFeedback.Deleted
                     }
@@ -315,6 +331,7 @@ class StreaksViewModel @Inject constructor(
                         _relapseFeedback.value = null
                         _addingHabit.value = false
                         _habits.value = repository.habits()
+                        refreshPendingMilestones()
                     }
 
                     is HabitRepository.OnboardingResult.Rejected -> {
@@ -346,10 +363,13 @@ class StreaksViewModel @Inject constructor(
     }
 
     /** Splash-card dismissal (§8 Step 4); the single combined card acknowledges all its
-     *  days. The repository's DAO guard (`achieved_at IS NOT NULL`) makes each write safe. */
-    fun acknowledgeMilestones(milestoneDays: List<Int>) {
-        val habitId = state.value?.habitId ?: return
-        viewModelScope.launch(Dispatchers.IO) { milestoneDays.forEach { repository.acknowledgeMilestone(habitId, it) } }
+     *  days for the habit that owns them. The repository's DAO guard
+     *  (`achieved_at IS NOT NULL`) makes each write safe. */
+    fun acknowledgeMilestones(habitId: String, milestoneDays: List<Int>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            milestoneDays.forEach { repository.acknowledgeMilestone(habitId, it) }
+            refreshPendingMilestones()
+        }
     }
 
     /** §6 relapse logging; the debounce flag is the first line of §9 duplicate-tap defense. */
@@ -365,8 +385,11 @@ class StreaksViewModel @Inject constructor(
                 val endedDays = habitDays(current.currentStreakElapsedMs)
                 val bestDays = habitDays(current.allTimeMaxElapsedMs)
                 when (repository.logRelapse(current.habitId)) {
-                    is HabitRepository.RelapseResult.RolledOver ->
+                    is HabitRepository.RelapseResult.RolledOver -> {
                         _relapseFeedback.value = RelapseFeedback.Support(endedDays, bestDays)
+                        // The rollover ends the old streak — its unacknowledged card goes with it.
+                        refreshPendingMilestones()
+                    }
 
                     HabitRepository.RelapseResult.RejectedBeforeStreakStart ->
                         _relapseFeedback.value = RelapseFeedback.RejectedBeforeStart

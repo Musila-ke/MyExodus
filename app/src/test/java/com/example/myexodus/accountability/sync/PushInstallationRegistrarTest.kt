@@ -27,8 +27,8 @@ class PushInstallationRegistrarTest {
     private class Fake(
         val uid: String? = "uid-a",
         val fid: String? = "fid-1",
-        val token: String? = "tok-1",
-        val eligible: Boolean = true,
+        var token: String? = "tok-1",
+        var eligible: Boolean = true,
     ) {
         val writes = mutableListOf<Write>()
         val recipientWrites = mutableListOf<Write>()
@@ -48,7 +48,9 @@ class PushInstallationRegistrarTest {
             recipientId: String? = "svc-inst-1",
             recipientThrows: Boolean = false,
             writeRecipientFails: Boolean = false,
+            outcomes: MutableList<Pair<String, String?>>? = null,
         ) = PushInstallationRegistrar(
+            onOutcome = { code, detail -> outcomes?.add(code to detail) },
             ensureInstallationId = {
                 fidCalls++
                 if (fidThrows) throw IllegalStateException("installations down")
@@ -158,6 +160,49 @@ class PushInstallationRegistrarTest {
         val fake = Fake(eligible = false)
         assertTrue(fake.registrar().register())
         assertEquals(false, fake.writes.single().data["pushEligible"])
+    }
+
+    @Test
+    fun register_successRow_emitsOnFirstSuccess_flipAndRecoveryOnly() = runBlocking {
+        // Support report 2027-01-02: one ok row per sync pass put 63 rows in the 500-entry
+        // ledger in 3 h; the success row belongs to the state change, not to each pass.
+        val outcomes = mutableListOf<Pair<String, String?>>()
+        val fake = Fake()
+        val registrar = fake.registrar(outcomes = outcomes)
+
+        assertTrue(registrar.register())
+        assertTrue(registrar.register())
+        assertTrue(registrar.register())
+        assertEquals(listOf("push_registration" to "ok_eligible"), outcomes)
+
+        fake.eligible = false
+        assertTrue(registrar.register())
+        assertTrue(registrar.register())
+        assertEquals(
+            listOf("push_registration" to "ok_eligible", "push_registration" to "ok_ineligible"),
+            outcomes,
+        )
+
+        fake.eligible = true
+        assertTrue(registrar.register())
+        assertEquals("ok_eligible", outcomes.last().second)
+
+        // A terminal failure clears the latch: the next good pass re-emits its ok row once.
+        fake.token = null
+        assertFalse(registrar.register())
+        fake.token = "tok-1"
+        assertTrue(registrar.register())
+        assertTrue(registrar.register())
+        assertEquals(
+            listOf(
+                "push_registration" to "ok_eligible",
+                "push_registration" to "ok_ineligible",
+                "push_registration" to "ok_eligible",
+                "push_registration" to "no_token",
+                "push_registration" to "ok_eligible",
+            ),
+            outcomes,
+        )
     }
 
     @Test

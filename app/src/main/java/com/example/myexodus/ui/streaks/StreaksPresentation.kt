@@ -58,12 +58,6 @@ private val MILESTONE_WINDOWS = listOf(
 fun milestoneWindow(day: Int): MilestoneWindow =
     MILESTONE_WINDOWS.firstOrNull { day <= it.endDay } ?: MILESTONE_WINDOWS.last()
 
-/** Unacknowledged milestone cards for the splash surface (REQ-12), day-ordered. */
-fun splashMilestones(state: HabitState): List<MilestoneEvent> =
-    state.milestones
-        .filter { it.achievedAt != null && it.acknowledgedAt == null }
-        .sortedBy { it.milestoneDay }
-
 /** Splash-card headline per plan milestone day (REQ-12); unknown days stay literal. */
 private fun milestoneHeadline(milestoneDay: Int): String = when (milestoneDay) {
     7 -> "One week free"

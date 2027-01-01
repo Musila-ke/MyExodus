@@ -308,7 +308,7 @@ browser's blocked-page error, and the block-page display is not counted there.
 
 Owner signed in on the X6532 as `kevinmaingi470@gmail.com` (Firebase uid `WRtLqZ96…`, app 1.1.91)
 and paired the browser extension from the phone. The phone's partner is uid `T0Xos…`
-("Ceo Arsene", Samsung) — pairing `T0XosROZtddr8ZHX3jsHeMJihto2_WRtLqZ96…`, status active.
+("Alpha", Samsung; Arsene is `aE9Ai…`) — pairing `T0XosROZtddr8ZHX3jsHeMJihto2_WRtLqZ96…`, status active.
 
 - **Pair (browser side, then phone approval):** browser device `64738971-6178-4309-a860-73aa99eecd0a`
   (Chrome 150, `Chrome on macOS`) created and first synced 2026-12-28 20:18:50–51 UTC, paired to
@@ -336,7 +336,7 @@ and paired the browser extension from the phone. The phone's partner is uid `T0X
   every category. That is the correct reading: `routes-partner.js` returns the **other**
   pairing member's (`T0Xos…`) daily counts, and `T0Xos…` has no browser; the counts above
   belong to `WRtLqZ96…` and would be shown on the partner's device.
-- **Not verified:** positive-count display on the partner's own device (`T0Xos…`, Arsene's
+- **Not verified:** positive-count display on the partner's own device (`T0Xos…`, Alpha's
   Samsung) — no access to that device.
 - **Unpair request → Android Deny (2026-12-29 01:42–01:46 local, 22:42–22:46 UTC):** the extension
   options page "Request unpair" sent `MX_UNPAIR_REQUEST` → server `pendingUnpairRequest` created

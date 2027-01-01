@@ -7,7 +7,6 @@
 
 const { randomUUID } = require('node:crypto');
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 
 const { base64urlEncode, randomBytes, sha256Hex } = require('./crypto');
 const { hashForLog, logEvent } = require('./observe');
@@ -147,13 +146,6 @@ function createUninstallNotifyTrigger({ db }) {
   );
 }
 
-function createUninstallNotifySweep({ db }) {
-  return onSchedule(
-    { schedule: 'every 5 minutes', region: REGION, maxInstances: 1, timeoutSeconds: 120 },
-    () => runUninstallNotifySweep({ db }),
-  );
-}
-
 module.exports = {
   UNINSTALL_LANDING_HTML,
   issueUninstallCapability,
@@ -161,5 +153,4 @@ module.exports = {
   runUninstallNotify,
   runUninstallNotifySweep,
   createUninstallNotifyTrigger,
-  createUninstallNotifySweep,
 };

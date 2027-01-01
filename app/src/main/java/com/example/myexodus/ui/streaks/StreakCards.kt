@@ -82,11 +82,11 @@ internal fun HabitLabelRow(text: String, onSwitch: (() -> Unit)?) {
 }
 
 /**
- * The stop date as a statement of fact, never a second counter: "Free since Oct 1". The
- * verified day count above it starts at setup — the picked date is remembered and shown, but
- * credits nothing (anti-minting keeps the partner-visible number evidence-backed; owner
- * decision 2026-10-03). After a logged relapse it reads the relapse date, which is exactly
- * when the current free period began. Shared by both streak cards so the two cannot drift.
+ * The stop date as a statement of fact: "Free since Oct 1" — the anchor the day count above
+ * it is measured from. An earlier-day pick credits the span since that day (ADR #392); a
+ * same-day pick stores the exact setup moment, so the line still reads today's date. After a
+ * logged relapse it reads the relapse date, which is when the current free period began.
+ * Shared by both streak cards so the two cannot drift.
  */
 @Composable
 internal fun FreeSinceLine(recoveryStartAtEpochMillis: Long) {

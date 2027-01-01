@@ -78,7 +78,7 @@ One writer path feeds every exits — do not add a second sink:
   validation (one invalid row is rejected + counted without sinking its batch of valid rows);
   rate limit 30 calls / 10 min per uid; account-deletion tombstone rejects; documents land in
   `telemetryEvents/{installId}__{eventId}` (deterministic id = idempotent retry) with a
-  30-day `expiresAtMs`; daily `cleanupTelemetryEvents` schedule deletes expired rows;
+  30-day `expiresAtMs`; daily `cleanupTelemetryEvents` pass (inside `schedulerDispatcher`, ADR #393) deletes expired rows;
   `firestore.rules` denies all client reads/writes. Worker self-observation rows live in the
   `telemetry` area (`upload_timeout`, `upload_failed`, `no_install_id`, `upload_deferred`,
   `batch_rejected`, `upload_recovered`) with a once-per-episode latch.

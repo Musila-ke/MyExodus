@@ -6,12 +6,10 @@
 // trigger or a slow previous sweep is harmless; this module never deletes or mutates a
 // queue document itself.
 
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { logger } = require('firebase-functions');
 
 const { hashForLog } = require('./partner-sos');
 
-const REGION = 'us-central1';
 const SWEEP_LIMIT = 50; // §8.11: limit 50 per sweep
 
 /**
@@ -86,20 +84,4 @@ function createResumePendingNudgesHandler({ db, pushNudge, now = () => Date.now(
   };
 }
 
-/** §8.11 function configuration: 5-minute schedule, maxInstances 1, low concurrency. */
-function createResumePendingNudgesSchedule({ db, pushNudge }) {
-  return onSchedule(
-    {
-      schedule: 'every 5 minutes',
-      region: REGION,
-      memory: '256MiB',
-      timeoutSeconds: 60,
-      maxInstances: 1,
-      concurrency: 1,
-      retryCount: 0,
-    },
-    createResumePendingNudgesHandler({ db, pushNudge }),
-  );
-}
-
-module.exports = { createResumePendingNudgesHandler, createResumePendingNudgesSchedule };
+module.exports = { createResumePendingNudgesHandler };
