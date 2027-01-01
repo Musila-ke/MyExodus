@@ -346,10 +346,18 @@ with a reason. "Where" names the primary surfaces, not every call site.
   messages the deleted user sent into a partner's mailbox, partner-addressed notification
   jobs and shared pair tombstones; `dms_ingestion_outages` (operator records) and the global
   browser dataset packs are not user data. Emulator suite `account-deletion.emulator.js`
-  (13 cases) seeds a uid-owned and a partner-owned row in every store and asserts gone/kept
-  through the worker path. Local wipe unchanged: scoped Room DBs, legacy DB files, scoped
-  Keystore DEKs, upload sessions/restore marks/quarantine/staging (shared prefs are not
-  cleared — closed-vocabulary diagnostics only).
+  (14 cases, incl. a stress case: 450-row batch past BATCH=400, prefix-neighbour survival,
+  non-BMP doc id) seeds a uid-owned and a partner-owned row in every store and asserts
+  gone/kept through the worker path. Review round (same day): `browserPairingSessions`
+  approved sessions are also purged by `androidUid` (they can carry the uid with no
+  browserDevices row); each device's deviceId-keyed children are deleted before the device
+  document (a killed run leaves the device row for the retry — the children carry no uid and
+  are unreachable once it is gone); the relay v1 pair counter `rate-limits/{pairId}` (its
+  `senders` map is uid-keyed) is deleted in `purgePairs`; `verifyPurge` also checks the
+  `partnerIngest_` and `browserIdempotency` uid prefixes and the legacy
+  `accountability_events`/`pairs` remainders. Local wipe unchanged: scoped Room DBs, legacy
+  DB files, scoped Keystore DEKs, upload sessions/restore marks/quarantine/staging (shared
+  prefs are not cleared — closed-vocabulary diagnostics only).
 - **E3. Firestore rules.** New profile doc; keep member-gating; keep App Check enforcement on
   Firestore (identitytoolkit stays unenforced by design).
 - **E4. Server-held names (only if DMS copy must name the person).** Minimal profile fields fetched

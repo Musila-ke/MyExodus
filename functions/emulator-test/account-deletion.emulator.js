@@ -256,6 +256,11 @@ async function seedWorld() {
   ]) {
     await db.doc(doc).set({ window: 1 });
   }
+  // Relay v1 pair counters: keyed by pairId, senders map keyed by uid. PAIR_A/PAIR_B hold
+  // USER; PAIR_C (partner + other) must survive.
+  await db.doc(`rate-limits/${PAIR_A}`).set({ pair: { count: 1 }, senders: { [USER]: { count: 1 } } });
+  await db.doc(`rate-limits/${PAIR_B}`).set({ pair: { count: 1 }, senders: { [USER]: { count: 1 } } });
+  await db.doc(`rate-limits/${PAIR_C}`).set({ pair: { count: 1 }, senders: { [PARTNER]: { count: 1 } } });
 
   // Post-§6.8.6 feature stores (owner audit 2027-01-01): uid-keyed rows for USER plus
   // partner/unrelated rows that must survive.
@@ -322,6 +327,9 @@ async function seedWorld() {
   await db.doc('browserPermissionNotifications/pn2').set({ accountUid: PARTNER, deviceId: 'bd2' });
   await db.doc('browserPairingSessions/ps1').set({ deviceId: 'bd1' });
   await db.doc('browserPairingSessions/ps2').set({ deviceId: 'bd2' });
+  // Approved-but-never-completed sessions carry androidUid and no browserDevices row.
+  await db.doc('browserPairingSessions/ps3').set({ deviceId: 'bd-ghost', androidUid: USER, state: 'approved' });
+  await db.doc('browserPairingSessions/ps4').set({ deviceId: 'bd-partner2', androidUid: PARTNER, state: 'approved' });
   await db.doc(`browserIdempotency/${sha256Hex(USER).slice(0, 24)}__req1`).set({ status: 200 });
   await db.doc(`browserIdempotency/${sha256Hex('bd1').slice(0, 24)}__req2`).set({ status: 200 });
   await db.doc(`browserIdempotency/${sha256Hex('bd2').slice(0, 24)}__req3`).set({ status: 200 });
@@ -585,6 +593,7 @@ test('the worker terminates pairs, scrubs uid fields and leaves the partner inta
     'browserUninstallNotifications/bd1',
     'browserPermissionNotifications/pn1',
     'browserPairingSessions/ps1',
+    'browserPairingSessions/ps3',
     `browserIdempotency/${sha256Hex(USER).slice(0, 24)}__req1`,
     `browserIdempotency/${sha256Hex('bd1').slice(0, 24)}__req2`,
     'accountability_events/ae1',
@@ -599,6 +608,8 @@ test('the worker terminates pairs, scrubs uid fields and leaves the partner inta
     `rate-limits/browserPairingApprove_${USER}`,
     `rate-limits/invitation_${USER}`,
     `rate-limits/guest_transition_${USER}`,
+    `rate-limits/${PAIR_A}`,
+    `rate-limits/${PAIR_B}`,
   ];
   for (const docPath of gone) {
     assert.strictEqual((await db.doc(docPath).get()).exists, false, `should be gone: ${docPath}`);
@@ -632,10 +643,12 @@ test('the worker terminates pairs, scrubs uid fields and leaves the partner inta
     'browserUninstallNotifications/bd2',
     'browserPermissionNotifications/pn2',
     'browserPairingSessions/ps2',
+    'browserPairingSessions/ps4',
     `browserIdempotency/${sha256Hex('bd2').slice(0, 24)}__req3`,
     'accountability_events/ae3',
     'pairs/op2',
     `rate-limits/telemetryUpload_${PARTNER}`,
+    `rate-limits/${PAIR_C}`,
   ];
   for (const docPath of kept) {
     assert.strictEqual((await db.doc(docPath).get()).exists, true, `should survive: ${docPath}`);
@@ -650,6 +663,34 @@ test('the worker terminates pairs, scrubs uid fields and leaves the partner inta
   const job = (await db.doc(`deletionJobs/${USER}`).get()).data();
   assert.strictEqual(job.phase, PHASES.COMPLETED);
   assert.ok(job.completedAt);
+});
+
+test('stress: batching past BATCH, prefix neighbours and unicode doc ids', async () => {
+  await seedWorld();
+  // > BATCH (400) rows in one field-keyed collection: deleteDocs must batch cleanly.
+  const bulk = db.batch();
+  for (let i = 0; i < 450; i += 1) bulk.set(db.doc(`telemetryEvents/bulk${i}`), { uid: USER });
+  await bulk.commit();
+  // Doc ids that share the uid text but are other principals' rows: the doc-id range
+  // deletes must not touch them.
+  await db.doc(`partnerNotificationWindows/${USER}x:inst`).set({ lastPushAt: 1 });
+  await db.doc(`rate-limits/partnerIngest_${USER}x_inst`).set({ window: 1 });
+  // A non-BMP character after the uid separator is still inside the range upper bound.
+  await db.doc(`partnerNotificationWindows/${USER}:inst\u{1F600}`).set({ lastPushAt: 1 });
+
+  const { requestAccount, process } = handlers();
+  await requestAccount(request(USER, encodeToken(USER, { authTime: nowSec() }), {
+    confirmation: ACCOUNT_CONFIRMATION,
+  }));
+  await process({ data: { uid: USER } });
+
+  const remaining = await db.collection('telemetryEvents').where('uid', '==', USER).get();
+  assert.strictEqual(remaining.size, 0);
+  assert.strictEqual((await db.doc(`partnerNotificationWindows/${USER}x:inst`).get()).exists, true);
+  assert.strictEqual((await db.doc(`rate-limits/partnerIngest_${USER}x_inst`).get()).exists, true);
+  assert.strictEqual((await db.doc(`partnerNotificationWindows/${USER}:inst\u{1F600}`).get()).exists, false);
+  const job = (await db.doc(`deletionJobs/${USER}`).get()).data();
+  assert.strictEqual(job.phase, PHASES.COMPLETED);
 });
 
 test('the worker is idempotent and treats a missing Auth user as completed', async () => {

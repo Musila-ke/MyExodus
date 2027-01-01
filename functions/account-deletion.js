@@ -303,6 +303,8 @@ async function purgePairs(db, uid, kind) {
       }
     }
     await db.doc(`eventRateLimits/pair_${pairId}`).delete();
+    // Relay v1 pair counter: its `senders` map is keyed by sender uid.
+    await db.doc(`rate-limits/${pairId}`).delete();
   }
 }
 
@@ -390,6 +392,7 @@ const EXTENDED_COLLECTION_FIELDS = Object.freeze([
   ['browserUninstallCapabilities', 'accountUid'],
   ['browserUninstallNotifications', 'accountUid'],
   ['browserPermissionNotifications', 'accountUid'],
+  ['browserPairingSessions', 'androidUid'],
 ]);
 
 function docIdPrefixCollection(db, collection, prefix) {
@@ -403,9 +406,12 @@ async function deleteByDocIdPrefix(db, collection, prefix) {
 }
 
 /** Browser-extension idempotency rows are keyed by sha256(principal).slice(0, 24). */
+function browserIdempotencyPrefix(principal) {
+  return crypto.createHash('sha256').update(String(principal)).digest('hex').slice(0, 24);
+}
+
 async function deleteBrowserIdempotency(db, principal) {
-  const prefix = crypto.createHash('sha256').update(String(principal)).digest('hex').slice(0, 24);
-  await deleteByDocIdPrefix(db, 'browserIdempotency', prefix);
+  await deleteByDocIdPrefix(db, 'browserIdempotency', browserIdempotencyPrefix(principal));
 }
 
 /** Owner audit 2027-01-01: the post-§6.8.6 stores, purged by the field each writer stamps. */
@@ -425,10 +431,11 @@ async function purgeExtendedRows(db, uid) {
   await deleteByDocIdPrefix(db, 'partnerNotificationWindows', `${uid}:`);
   await deleteByDocIdPrefix(db, 'rate-limits', `partnerIngest_${uid}_`);
 
-  // Browser extension: device-keyed rows disappear with the device list; idempotency rows
-  // are keyed by the hashed account uid or device id.
+  // Browser extension: each device's deviceId-keyed children go first and the device
+  // document last, so a run killed midway leaves the device row for the retry to
+  // re-enumerate (the children carry no uid and become unreachable once it is gone).
+  // Idempotency rows are keyed by the hashed account uid or device id.
   const devices = await db.collection('browserDevices').where('accountUid', '==', uid).get();
-  await deleteDocs(db, devices.docs);
   await db.doc(`browserAccounts/${uid}`).delete();
   await deleteBrowserIdempotency(db, uid);
   for (const device of devices.docs) {
@@ -439,6 +446,7 @@ async function purgeExtendedRows(db, uid) {
       await deleteDocs(db, (await db.collection(collection).where('deviceId', '==', deviceId).get()).docs);
     }
     await deleteBrowserIdempotency(db, deviceId);
+    await device.ref.delete();
   }
 
   // Legacy v1 remainders (retired with the v2 partner pillar; no writer produces new rows).
@@ -501,6 +509,16 @@ async function verifyPurge(db, bucket, uid) {
   if (!browserDevices.empty) return false;
   const windows = await docIdPrefixCollection(db, 'partnerNotificationWindows', `${uid}:`).limit(1).get();
   if (!windows.empty) return false;
+  const ingest = await docIdPrefixCollection(db, 'rate-limits', `partnerIngest_${uid}_`).limit(1).get();
+  if (!ingest.empty) return false;
+  const idem = await docIdPrefixCollection(db, 'browserIdempotency', browserIdempotencyPrefix(uid)).limit(1).get();
+  if (!idem.empty) return false;
+  for (const field of ['authorUid', 'partnerUid']) {
+    const legacy = await db.collection('accountability_events').where(field, '==', uid).limit(1).get();
+    if (!legacy.empty) return false;
+  }
+  const legacyPairs = await db.collection('pairs').where('members', 'array-contains', uid).limit(1).get();
+  if (!legacyPairs.empty) return false;
   return true;
 }
 
