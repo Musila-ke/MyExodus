@@ -8343,7 +8343,7 @@ recorded because the plan is silent or ambiguous on each:
 
 ## #389 — Streak creation form: multi-select accountability partners (owner-approved 2027-01-01)
 
-**Status.** Implemented 2027-01-01 (working tree; batched into the next app release). Supersedes the single-pick part of ADR #286 (4) only — the share-on-pick contract, all three switches on, and the failure contract are unchanged.
+**Status.** PUBLISHED 2027-01-01 — v101/1.1.99 (`artifact-v101` + `policy-000074`, publisher state {74, 101}). Supersedes the single-pick part of ADR #286 (4) only — the share-on-pick contract, all three switches on, and the failure contract are unchanged.
 
 **Context.** The audit of the four owner questions (2026-12-31/2027-01-01) found the streak creation form's "Share with" chips were single-select (`partnerPairId: String?` — "No one" plus one partner), while the Manage spoke's chips were already multi-select toggles (`setHabitSharing` per pair). A user paired with two partners could share a new streak with only one of them at creation and had to add the second afterwards in Manage / What you share.
 
@@ -8356,4 +8356,4 @@ recorded because the plan is silent or ambiguous on each:
 
 **Rejected.** (a) *Keeping a "No one" chip beside multi-select chips* — mixes selection and clearing into two controls; M3 guidance is toggle chips for multi-select, and Manage already teaches unselect-to-stop. (b) *Sharing only with the first pick and deferring the rest to Manage* — the reported gap itself. (c) *Per-partner flag pickers in the creation form* — duplicates What you share (ADR #286 rejected the same for rules).
 
-**Verified.** JVM: `StreaksViewModelTest` 3/3 (new `onboardWithSeveralPartners_sharesTheNewStreakWithAll` — one habit created, both pairs carry `shareStreak/shareRelapses/shareMilestones` all true via `sharingMatrix()`). Device leg: pending the next release's X6532 leg.
+**Verified.** JVM: `StreaksViewModelTest` 3/3 (new `onboardWithSeveralPartners_sharesTheNewStreakWithAll` — one habit created, both pairs carry `shareStreak/shareRelapses/shareMilestones` all true via `sharingMatrix()`). Device leg (2027-01-01, X6532, exact artifact): Streaks → Switch habit → Add habit → setup form "Share with" shows toggle chips Ceo Arsene + Alpha; tap Ceo Arsene → checked, tap Alpha → BOTH checked=true simultaneously, tap Ceo Arsene again → deselects only it (Alpha stays checked); KEYCODE_BACK cancels with no habit created (screenshots `/tmp/v101-evidence/`).

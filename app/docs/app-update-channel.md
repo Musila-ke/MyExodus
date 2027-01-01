@@ -39,11 +39,62 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2027-01-01):** `policy-000072` (sequence 72, OFFER 100/1.1.98, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v100` is the matching APK; publisher state
-`{highestPolicySequence: 72, highestVersionCode: 100}`. `policy-000058` is burned (wrong
-asset name, see the v87 record). Dated publication records appear inline below and in
+**Current head (2027-01-01):** `policy-000074` (sequence 74, OFFER 101/1.1.99, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v101` is the matching APK; publisher state
+`{highestPolicySequence: 74, highestVersionCode: 101}`. Burned policy tags:
+`policy-000058` (wrong asset name, see the v87 record) and `policy-000073` (manifest-only
+publish deleted after the immutable-release 422 on asset upload; the tag name is
+permanently burned by GitHub immutable releases — see the v101 record). Dated publication
+records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2027-01-01 (v101/1.1.99).** Carries ADR #388 (account-deletion
+worker purge extended to the post-§6.8.6 feature stores) and ADR #389 (streak creation
+form multi-select accountability partners), plus the CLAUDE.md adaptive-UI rule bullet.
+Release notes "v101 (1.1.99): Share a new streak with more than one partner at once. When
+you create a streak you can now pick several partners, and each one you pick shares the
+new streak automatically — disconnect anyone anytime in What you share. Account deletion
+now also clears the newer data stores (partner device status, category reports, telemetry
+and browser-extension records), so nothing of a deleted account is left behind. No action
+needed." Gates before publish: full JVM suite BUILD SUCCESSFUL (3,328 tests / 0 failures /
+0 errors / 0 skipped, 344 classes, 10m 27s, includes
+`StreaksViewModelTest.onboardWithSeveralPartners_sharesTheNewStreakWithAll`);
+`:app:lintDebug` alone "No issues found." (11m 37s); Opengrep 0 findings (677 files, 7
+rules); Gitleaks 0 leaks (367 commits / 27.70 MB; dir flags only the gitignored
+`functions/.env.*` ×2); Trivy app lockfile 47 (43H/4C, baseline identical), functions 0,
+browser-extension 0; Cloudflare security-audit diff-review 0 findings / 0 blocking (exit
+0) (`security-scans-2027-01-01-v101.md`). Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`: versionCode 101 / versionName
+1.1.99, APK 56,109,650 bytes, SHA-256
+`b1074ac7999308e119ae0bd99578aaabede2521264c975b9481a76dc26f753ca`. `artifact-v101`
+published as an immutable prerelease (`app-release.apk`, 56,109,650 B); `policy-000074`
+published as latest with all five assets attached in the create call —
+`update-manifest.json` (1,486 B, SHA-256
+`71c95aa0ceb1f9dfdb8a89a9a795145bd97130e8a9d8faee9589612e03af3669`, payload `policySequence`
+74, mode OFFER, cohort salt `f3286898955dcff15248f56a684f36a5`, rollout 100,
+issuedAtEpochSeconds 1798823457) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000072 (`dataset-root.json` 2,187 B `fd6ae602…`,
+`dataset-snapshot.json` 551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`,
+`dataset-timestamp.json` 555 B `aead84ca…`; sequence-5 envelopes). Incident: the first
+signing (sequence 73, envelope SHA-256 `8934ec6d…`) was published as `policy-000073`
+manifest-only; the dataset upload got HTTP 422 "Cannot upload assets to an immutable
+release", the release was deleted and the tag name could not be reused (GitHub immutable
+releases permanently burn a published tag name), so the same offer was re-signed as
+sequence 74 and published as `policy-000074`; the brief seq-73 envelope named the same
+`artifact-v101` offer (no client impact). Verified anonymously: the live
+`/releases/latest/download/update-manifest.json` is policy-000074 and byte-identical to
+the local envelope (decode: sequence 74, OFFER 101/1.1.99, rollout 100); the anonymous
+`artifact-v101` download is 56,109,650 bytes with SHA-256 `b1074ac7…53ca`; the four
+dataset assets download byte-identical. **X6532 device leg (pre-publish, on the exact
+artifact):** v100/1.1.98 → `install -r` v101 (lastUpdateTime 2027-01-01 20:00:30 EAT,
+data preserved) → post-update dialog 1.1.99; Streaks → "Switch habit" → "Add habit" →
+setup form "Share with" shows toggle chips Ceo Arsene + Alpha — tap one, tap the other →
+both checked=true simultaneously (screenshot), tap again → deselects only that chip;
+KEYCODE_BACK cancels with no habit created; protection state FGS `authority=FULL` ticks
+(20:07:23/20:07:53/20:08:23), appops USAGE/OVERLAY/VPN allow, tun0 up, Home chip
+"Protecting" (screencap; uiautomator dump showed the known transient "Limited");
+rotation-guard `accelerometer_rotation=0`. Ledger:
+`security-scans-2027-01-01-v101.md`.
 
 **Publication record, 2027-01-01 (v100/1.1.98).** Carries ADR #387 (owner report: the
 automatic phone-status notice read like a requested check-in): availability notice copy —
