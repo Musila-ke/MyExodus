@@ -39,14 +39,65 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2027-01-01):** `policy-000074` (sequence 74, OFFER 101/1.1.99, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v101` is the matching APK; publisher state
-`{highestPolicySequence: 74, highestVersionCode: 101}`. Burned policy tags:
+**Current head (2027-01-02):** `policy-000075` (sequence 75, OFFER 102/1.1.100, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v102` is the matching APK; publisher state
+`{highestPolicySequence: 75, highestVersionCode: 102}`. Burned policy tags:
 `policy-000058` (wrong asset name, see the v87 record) and `policy-000073` (manifest-only
 publish deleted after the immutable-release 422 on asset upload; the tag name is
 permanently burned by GitHub immutable releases — see the v101 record). Dated publication
 records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2027-01-02 (v102/1.1.100).** Carries ADR #392 (backdated streak
+starts credit whole days; existing streaks retro-credited once on update; crossed
+milestones quiet-stamped), ADR #393 (15 Cloud Scheduler jobs → one every-minute
+`schedulerDispatcher`, deployed 2027-01-02), ADR #394 (milestone celebration dialog
+shell-hosted across every habit, names the streak), ADR #395 (VPN flow rows become 6 h
+clamped counters; push_registration ok rows flip-guarded), plus the two unpublished
+2027-01-01 evening ADRs now shipping (#390 relapse `endedDays` scale fix; #391 partner
+Rules & blocks "Current rules" fold + details sheet). Release notes "v102 (1.1.100):
+Streaks you date in the past now count every day since that day, and your existing
+streaks are credited automatically on this update. A milestone celebration now shows up
+whichever streak reached it, and names that streak. Partner rules show their current
+state, with a tap for full details. Fixed the relapse history scale. No action needed."
+Gates before publish (all on the final tree): full JVM suite BUILD SUCCESSFUL (3,343
+tests / 0 failures / 0 errors / 0 skipped, 344 classes, 4m 25s); `:app:lintDebug` alone
+"No issues found." (10m 59s); Opengrep 0 findings (677 files, 7 rules, 34 partial);
+Gitleaks 0 leaks (370 commits / 27.76 MB; dir flags only the gitignored
+`functions/.env.*` ×2); Trivy app lockfile 47 (43H/4C baseline), functions 0,
+browser-extension 0; Cloudflare security-audit diff-review base e21aef7→WORKTREE (56
+changed files, 29 diffed, coverage complete) 0 findings / 0 blocking exit 0
+(`security-scans-2027-01-02.md`). Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`: versionCode 102 / versionName
+1.1.100, APK 56,129,930 bytes, SHA-256
+`5286c8edaf1fd6bb6438e44aeb8db5bbf193597849245fc9989f4b3e6e5c4c1a`. `artifact-v102`
+published as an immutable prerelease (`app-release.apk`, 56,129,930 B); `policy-000075`
+published as latest with all five assets attached in the create call —
+`update-manifest.json` (1,374 B, SHA-256
+`63ffb17af7d2c82f56ae576321c8c44a062f26c40be9d2567f4252b05be075f8`, payload `policySequence`
+75, mode OFFER, cohort salt `6f1bba43b6ce1afa833d8baa04164233`, rollout 100,
+issuedAtEpochSeconds 1798841299) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000074 (`dataset-root.json` 2,187 B `fd6ae602…`,
+`dataset-snapshot.json` 551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`,
+`dataset-timestamp.json` 555 B `aead84ca…`; sequence-5 envelopes). Verified anonymously:
+the live `/releases/latest/download/update-manifest.json` is policy-000075 and
+byte-identical to the local envelope (decode: sequence 75, OFFER 102/1.1.100, rollout
+100); the anonymous `artifact-v102` download is 56,129,930 bytes with SHA-256
+`5286c8ed…5c4c1a`; the four dataset assets download byte-identical. **X6532 device leg
+(pre-publish, on the exact artifact):** fold-fix 1.1.99 build → `install -r` v102
+(lastUpdateTime 2027-01-02 00:50:41 EAT, data preserved, firstInstallTime 2026-11-15
+17:13:06) → Home "Good evening", momentum card "3 days, Free since Dec 30, 2026, Next
+milestone: 7-day mark. 4 days to go."; Streaks switcher 3 habits; testing "1 day, Free
+since Jan 2, Best run: 40 days"; ADR #392 backdated onboard "legtest" (Free since
+Dec 1, 2026) → "32 days", 7 days ✓ Reached, 30 days ✓ Reached, 90 days 58 days away,
+NO milestone dialog and NO milestone notification (dumpsys notification: channel
+definition only) — quiet stamping verified; Support report 00:53:45 App 1.1.100 (102)
+500 rows: post-update window holds exactly ONE `partner: push_registration
+(ok_eligible)` (00:51:02) and ZERO new `flow_unknown_rst` rows (old build: 323
+`flow_unknown_rst` + 66 `ok_eligible` in the same window); legtest deleted, focus
+restored to momentum; rotation-guard `accelerometer_rotation=0`; end-of-leg health pid
+alive, a11y bound, tun0 UP 192.0.2.1/32, crash buffer empty. Ledger:
+`security-scans-2027-01-02.md`.
 
 **Publication record, 2027-01-01 (v101/1.1.99).** Carries ADR #388 (account-deletion
 worker purge extended to the post-§6.8.6 feature stores) and ADR #389 (streak creation
