@@ -39,14 +39,57 @@ the app fetches them through `latest/download/dataset-*.json` (established with 
 2026-12-11). The envelope asset must be named exactly `update-manifest.json`; GitHub immutable
 releases refuse asset renames after upload (policy-000033 incident).
 
-**Current head (2027-01-02):** `policy-000075` (sequence 75, OFFER 102/1.1.100, rollout 100,
-sequence-5 dataset metadata) is latest, `artifact-v102` is the matching APK; publisher state
-`{highestPolicySequence: 75, highestVersionCode: 102}`. Burned policy tags:
+**Current head (2027-01-02):** `policy-000076` (sequence 76, OFFER 103/1.1.101, rollout 100,
+sequence-5 dataset metadata) is latest, `artifact-v103` is the matching APK; publisher state
+`{highestPolicySequence: 76, highestVersionCode: 103}`. Burned policy tags:
 `policy-000058` (wrong asset name, see the v87 record) and `policy-000073` (manifest-only
 publish deleted after the immutable-release 422 on asset upload; the tag name is
 permanently burned by GitHub immutable releases — see the v101 record). Dated publication
 records appear inline below and in
 `app/docs/device-evidence-2026-12-11-domain-intelligence.md`.
+
+**Publication record, 2027-01-02 (v103/1.1.101).** Carries ADR #396 (VPN upstream DNS
+sockets rebound on network change — ConnectivityManager callback INTERNET+NOT_VPN plus one
+self-heal rebind per upstream-exhaustion episode; fixes the all-app DNS outage after a
+Wi-Fi switch) and ADR #397 (`push_registration` failure rows flip-guarded per distinct
+detail — the outage's 26-row first hour becomes one episode row). Release notes "v103
+(1.1.101): Fixed an issue where apps could not load anything after the phone changed
+Wi-Fi networks. The VPN's DNS filter now rebinds itself automatically when the network
+changes, so the internet recovers on its own. A repeated diagnostic entry no longer fills
+the app's event log while offline. No action needed." Gates before publish (all on the
+final tree): full JVM suite BUILD SUCCESSFUL (3,345 tests / 0 failures / 0 errors, 345
+classes, 8m 40s); `:app:lintDebug` alone "No issues found." (16m 8s); Opengrep 0 findings
+(677 files); Gitleaks 0 leaks (372 commits; dir flags only the gitignored
+`functions/.env.*` ×2); Trivy app lockfile 47 (43H/4C baseline), functions 0,
+browser-extension 0; Cloudflare security-audit diff-review base 81e336f→WORKTREE (16
+changed files, both production files diffed full, coverage complete) 0 findings / 0
+blocking exit 0 (`security-scans-2027-01-02-v103.md`). Built with
+`-Pmyexodus.updateRepository=Musila-ke/MyExodus-Releases`: versionCode 103 / versionName
+1.1.101, APK 56,146,314 bytes, SHA-256
+`48543337771a8903a96009ea80377839387af5080a37296ec5a349ee1ea67191`. `artifact-v103`
+published as an immutable prerelease (`app-release.apk`, 56,146,314 B); `policy-000076`
+published as latest with all five assets attached in the create call —
+`update-manifest.json` (1,322 B, SHA-256
+`fb694734c4309b1764502965b0e8cda7c0c73ef07cb0c89288cea28fec6d5f79`, payload `policySequence`
+76, mode OFFER, cohort salt `001492751361ec1ea0c0719decb7ba52`, rollout 100,
+issuedAtEpochSeconds 1798884314) plus the four `dataset-*.json` assets re-attached
+byte-identical from policy-000075 (`dataset-root.json` 2,187 B `fd6ae602…`,
+`dataset-snapshot.json` 551 B `abe622c0…`, `dataset-targets.json` 1,115 B `c7253a3b…`,
+`dataset-timestamp.json` 555 B `aead84ca…`; sequence-5 envelopes). Verified anonymously:
+the live `/releases/latest/download/update-manifest.json` is policy-000076 and
+byte-identical to the local envelope (decode: sequence 76, OFFER 103/1.1.101, rollout
+100); the anonymous `artifact-v103` download is 56,146,314 bytes with SHA-256
+`48543337…7191`; the four dataset assets download byte-identical. **X6532 device leg
+(pre-publish, on the exact artifact):** `install -r` 2027-01-02 12:50:18 EAT (data
+preserved) → VPN auto-restart 12:50:35 → `dns_sockets_rebound (network)` 12:50:37 →
+`active`; Wi-Fi off/on toggle 12:57:11 `dns_upstream_exhausted (v4)` →
+`dns_sockets_rebound (exhausted)` → 12:57:49 `dns_sockets_rebound (network)` → 12:58:19
+`active`; 3-cycle stress 13:00:00–13:01:26: one exhausted rebound (episode latch held) +
+one network rebound per reconnection (13:00:04 / 13:00:27 / 13:00:50) → `active`; hostnames
+resolved after every cycle (example.com / whatsapp.com / google.com / github.com /
+wikipedia.org); exactly one `partner: push_registration (ok_eligible)` row at 12:50:53
+after the 26-row pre-install failure spam; zero crashes (crash buffer empty);
+rotation-guard 0/0. Ledger: `security-scans-2027-01-02-v103.md`.
 
 **Publication record, 2027-01-02 (v102/1.1.100).** Carries ADR #392 (backdated streak
 starts credit whole days; existing streaks retro-credited once on update; crossed
