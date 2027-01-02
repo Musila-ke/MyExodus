@@ -7,7 +7,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -271,6 +273,8 @@ class DnsSinkholeVpnService : VpnService() {
     @Volatile private var tunOut: FileOutputStream? = null
     @Volatile private var dnsSocket4: DatagramSocket? = null
     @Volatile private var dnsSocket6: DatagramSocket? = null
+    /** ADR #396: watches for a new underlying network so the DNS sockets can be rebound. */
+    @Volatile private var dnsRebindCallback: ConnectivityManager.NetworkCallback? = null
 
     /** Bumped by every [stopAll]; a start worker captured it before its establish (finding #21). */
     @Volatile private var stopGeneration = 0L
@@ -390,10 +394,11 @@ class DnsSinkholeVpnService : VpnService() {
             }
             replaceRevokeNotificationIfShowing()
             thread(name = "vpn-tun") { pump(fd) }
-            thread(name = "vpn-dns4") { dnsReceiveLoop(s4, isV6 = false) }
-            thread(name = "vpn-dns6") { dnsReceiveLoop(s6, isV6 = true) }
+            thread(name = "vpn-dns4") { dnsReceiveLoop(isV6 = false) }
+            thread(name = "vpn-dns6") { dnsReceiveLoop(isV6 = true) }
             thread(name = "vpn-dns-retry") { dnsRetryLoop() }
             thread(name = "vpn-sweep") { sweepLoop() }
+            registerDnsRebindCallback()
             launchDomainUsage()
             observePolicy()
             evaluateHealth()
@@ -852,6 +857,69 @@ class DnsSinkholeVpnService : VpnService() {
     }
 
     /**
+     * ADR #396: the upstream sockets are bound to the network that was default at establish; a
+     * Wi-Fi/network switch leaves them timing out on every query (all-app DNS outage, 2027-01-02:
+     * extender switch at 10:04, DNS dead until protection was restarted). Watch for a new
+     * underlying network and rebind the sockets to it — the VPN's own network is excluded by
+     * NOT_VPN (a VPN network is the default while the tunnel is up).
+     */
+    private fun registerDnsRebindCallback() {
+        if (dnsRebindCallback != null) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { rebindDnsSockets("network") }
+        }
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        try {
+            cm.registerNetworkCallback(request, cb)
+        } catch (e: Exception) {
+            Log.w(TAG, "dns rebind callback register failed: ${e.javaClass.simpleName}")
+            return
+        }
+        dnsRebindCallback = cb
+        if (!running) {
+            // stopAll raced the registration: release the callback it never saw.
+            runCatching { cm.unregisterNetworkCallback(cb) }
+            dnsRebindCallback = null
+        }
+    }
+
+    /**
+     * ADR #396: swap both upstream sockets for fresh protect()-ed ones bound to the current
+     * network and drop the cached network DNS. The receive loops re-read [dnsSocket4]/[dnsSocket6]
+     * — the closed socket's blocked receive() throws and the loop continues on the new one.
+     * Triggers are closed tokens: "network" (onAvailable) and "exhausted" (outage trip, once per
+     * episode — the self-heal for any path onAvailable misses).
+     */
+    @Synchronized
+    private fun rebindDnsSockets(trigger: String) {
+        if (!running) return
+        val s4: DatagramSocket
+        val s6: DatagramSocket
+        try {
+            s4 = DatagramSocket().also { protect(it) }
+            s6 = DatagramSocket().also { protect(it) }
+        } catch (e: Exception) {
+            // Broad like startSinkhole's catch: onAvailable runs on a ConnectivityManager thread,
+            // where an escaped exception would kill the process (and the tunnel with it).
+            diagnostics?.record(DiagnosticArea.VPN, "dns_sockets_rebind_failed", trigger)
+            return
+        }
+        val old4 = dnsSocket4
+        val old6 = dnsSocket6
+        dnsSocket4 = s4
+        dnsSocket6 = s6
+        networkDnsCache = null
+        old4.closeQuietly()
+        old6.closeQuietly()
+        diagnostics?.record(DiagnosticArea.VPN, "dns_sockets_rebound", trigger)
+        Log.i(TAG, "dns upstream sockets rebound trigger=$trigger")
+    }
+
+    /**
      * Bounded retransmission (ADR #318, ADR #350): the first re-send goes out after
      * [DnsUpstreamPolicy.FIRST_RETRY_HEDGE_MS], later ones every [DnsUpstreamPolicy.RETRY_INTERVAL_MS]
      * ([DnsUpstreamPolicy.retryDelayMs]) — an unanswered pending query advances to the next
@@ -948,10 +1016,13 @@ class DnsSinkholeVpnService : VpnService() {
             // clears only after a clean window with no exhaustion (ADR #339).
             diagnostics?.record(DiagnosticArea.VPN, "dns_upstream_exhausted", "v${if (pending.transportV6) 6 else 4}")
             evaluateHealth()
+            // ADR #396: one rebind per outage episode — self-heals a stale socket on paths the
+            // network callback missed.
+            rebindDnsSockets("exhausted")
         }
     }
 
-    private fun dnsReceiveLoop(socket: DatagramSocket, isV6: Boolean) {
+    private fun dnsReceiveLoop(isV6: Boolean) {
         if (isV6) dnsLoop6Alive = true else dnsLoop4Alive = true
         evaluateHealth() // the loop is up now — may flip an early DEGRADED(DNS_LOOP_DOWN) to ACTIVE
         // EDNS0 answers can exceed any MTU-sized buffer (DNSSEC records); a short buffer truncates
@@ -959,8 +1030,14 @@ class DnsSinkholeVpnService : VpnService() {
         val buf = ByteArray(VpnPacket.MAX_UDP_DATAGRAM)
         try {
             while (running) {
+                val socket = (if (isV6) dnsSocket6 else dnsSocket4) ?: break
                 val dp = DatagramPacket(buf, buf.size)
-                try { socket.receive(dp) } catch (e: IOException) { break }
+                try { socket.receive(dp) } catch (e: IOException) {
+                    // ADR #396: a rebind closes the socket this call was blocked on — continue on
+                    // the current one. A failure on the current socket still ends the loop.
+                    if (dnsReceiveLoopContinues(running, socket, if (isV6) dnsSocket6 else dnsSocket4)) continue
+                    break
+                }
                 if (dp.length < 12) continue
                 val id = VpnPacket.readShort(buf, 0) and 0xFFFF
                 val key = "${if (isV6) 6 else 4}:$id"
@@ -1542,6 +1619,10 @@ class DnsSinkholeVpnService : VpnService() {
         // publishing the tunnel fields (finding #21).
         stopGeneration++
         running = false
+        dnsRebindCallback?.let { cb ->
+            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) }
+        }
+        dnsRebindCallback = null
         scope.cancel()
         // §6.9: the Engine's single shutdown — bounded final flush, monitor unregister and the
         // "Website limits paused" notification. Reached from onDestroy, onRevoke, STOP, fail and
@@ -1778,3 +1859,10 @@ class DnsSinkholeVpnService : VpnService() {
         @Volatile var lastSentTo: InetAddress? = null
     }
 }
+
+/**
+ * ADR #396: after receive() threw on [failed], the loop survives only when a rebind already
+ * swapped a different socket in; a failure on the current socket still ends the loop.
+ */
+internal fun dnsReceiveLoopContinues(running: Boolean, failed: DatagramSocket, current: DatagramSocket?): Boolean =
+    running && current != null && failed !== current

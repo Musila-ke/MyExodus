@@ -8491,3 +8491,39 @@ recorded because the plan is silent or ambiguous on each:
 **Verified.** `PushInstallationRegistrarTest` new case pins: 3 consecutive successes → 1 ok_eligible; flip → ok_ineligible once; flip back → ok_eligible; token failure → no_token then success → ok_eligible once more. VPN counters have no JVM seam (service internals, same as `dns_counters`); the device leg checks the Support report after the update shows no per-event flow rows under the same traffic.
 
 **Open.** None — device leg, full suite and lint recorded in Status/Verified. The 6 h `flow_counters` row itself first lands on a tick after the 00:50 update (same emit path as `dns_counters`; to be observed on the next tick).
+
+---
+
+## #396 — VPN upstream DNS sockets rebind on network change; exhaustion trip self-heals once per episode (owner report 2027-01-02 — all-app DNS outage after Wi-Fi switch)
+
+**Status.** Implemented in code; JVM-verified (`DnsSocketRebindTest`); unpublished (rides v103); **X6532 device leg passed on the v103 artifact** (vc 103 / 1.1.101, 56,146,314 B, sha256 `48543337…7191`, `install -r` 12:50:18, data kept): VPN auto-restarted 12:50:35 → `dns_sockets_rebound (network)` 12:50:37 → `active`; Wi-Fi off/on toggle 12:57:11 `dns_upstream_exhausted (v4)` → `dns_sockets_rebound (exhausted)` → 12:57:49 `dns_sockets_rebound (network)` → 12:58:19 `active`; 3 rapid toggle stress cycles 13:00:00–13:01:26 gave one exhausted rebound (episode latch held) + one network rebound per reconnection (13:00:04 / 13:00:27 / 13:00:50) → `active`; example.com / whatsapp.com / google.com / github.com / wikipedia.org all resolved after every cycle; zero crashes.
+
+**Context.** Owner report 2027-01-02: a WhatsApp send stalled ~a long time. Investigation on X6532: the phone had moved to the Wi-Fi extender subnet (new network id 260 at 10:04:59 EAT; the tunnel dated from 00:50:56). Logcat: `dns upstream exhausted v4 attempts=5 servfail-written=true` continuously; `ping example.com` → unknown host; an in-tunnel DNS query answered SERVFAIL (rcode 2); all 4 upstream candidates (8.8.8.8, the extender's 192.168.100.1, 1.1.1.1, 9.9.9.9) timed out. The internet path itself was fine: `ping -I wlan0 8.8.8.8` 20/20 (extender link jittery but functional) and a fresh protect()-ed TCP DNS query (63 B reply) plus UDP NTP (48 B) through the same tunnel succeeded. Root cause in code: `dnsSocket4`/`dnsSocket6` are created once in `startSinkhole()` (DatagramSocket().also { protect(it) }) and never rebound; the service registered no connectivity callback, so the Wi-Fi switch left both sockets bound to the previous network — every DNS lookup for every app failed (WhatsApp was only where the owner noticed). State was DEGRADED/DNS_UPSTREAM_UNREACHABLE with no automatic recovery (the recovery hold needs an answer). Recovery required restarting protection.
+
+**Decision.**
+1. `DnsSinkholeVpnService.registerDnsRebindCallback()` — a `ConnectivityManager.NetworkCallback` registered at establish with a `NetworkRequest` for `NET_CAPABILITY_INTERNET` + `NET_CAPABILITY_NOT_VPN` (the VPN network is the default while the tunnel is up, so the VPN itself is excluded). `onAvailable` → `rebindDnsSockets("network")`. Registration failure is logged closed-token and the old behaviour stands; unregistered in `stopAll` (with a stop-race check).
+2. `rebindDnsSockets(trigger)` — `@Synchronized`; creates a fresh protect()-ed DatagramSocket pair, swaps the volatile refs, invalidates `networkDnsCache`, closes the old sockets. Ledger rows: `dns_sockets_rebound` on success and `dns_sockets_rebind_failed` on any socket-creation exception (broad catch like `startSinkhole`'s — the callback runs on a ConnectivityManager thread where an escaped exception would crash the process), detail = closed-token trigger (`network` | `exhausted`).
+3. `dnsReceiveLoop(isV6)` takes only the family and re-reads the volatile socket ref each iteration; when `receive()` throws on a socket a rebind has replaced (`dnsReceiveLoopContinues(running, failed, current)` true) the loop continues on the new socket; a failure on the current socket, or a stop, still ends the loop as before. No loop-alive flag flips during a swap (no DEGRADED flap, no heartbeat/partner noise). `sendPending` already reads the volatile refs per send.
+4. Self-heal for paths the callback misses: in `dnsExhausted`, the existing outage trip (`!wasDown && tripped`) also calls `rebindDnsSockets("exhausted")` — one rebind per outage episode (the gate re-arms only after an accepted answer).
+
+**Alternatives considered.** (a) A fresh socket per query — per-query socket churn, no. (b) Re-call protect() on the existing sockets — not guaranteed to rebind them to the new network; fresh sockets are the pattern already proven here (forwardUdp creates a protect()-ed socket per 5-tuple and those worked during the outage). (c) Time-based socket refresh — churns sockets on healthy networks and still races the event. (d) Exhaustion-trip rebind only — recovery waits for the full retry chain and gate; the callback gives an immediate rebind. The trip stays as the bounded backstop.
+
+**Verified.** `DnsSocketRebindTest.receiveLoopSurvivesOnlyWhenARebindSwappedTheSocket` pins the receive-loop continuation decision (swapped socket → continue; same socket, null, or stopped → exit). Device leg (X6532, v103 artifact): pre-install baseline `ping example.com` → unknown host; post-install the triggers above fired exactly once per trigger with DNS resolving after each; no crash (`logcat -b crash` empty); Wi-Fi subnet flip (192.168.100.16 → 192.168.0.106) also survived with zero exhaustion rows.
+
+**Open.** Post-publish monitoring only.
+
+---
+
+## #397 — `push_registration` failure rows are flip-guarded per distinct detail (ledger flood during the 2027-01-02 DNS outage)
+
+**Status.** Implemented in code; JVM-verified (`PushInstallationRegistrarTest`); unpublished (rides v103); **X6532 device leg passed on the v103 artifact**: after install (12:50:18) the ledger carried exactly one `partner: push_registration (ok_eligible)` row (12:50:53) — no repeat per sync pass — against the 26-row failure spam recorded pre-install during the outage.
+
+**Context.** The X6532 support report taken during the 2027-01-02 DNS outage (11:59 EAT) showed `push_registration (exception_TimeoutCancellationException)` rows on every sync pass — 26 rows in the first hour of the outage. ADR #395 introduced the ok-row latch, but terminal failures still emit per pass: during an upstream outage the identical failure repeats on every pass and would cycle the 500-entry ledger out within hours (the same flood class ADR #395 fixed on the ok side).
+
+**Decision.** `PushInstallationRegistrar`: `@Volatile lastFailureDetail: String?` — `emitFailed(detail)` and the side failures (`emitSideFailed`: `recipient_resolve_failed`, `recipient_write_failed`, `legacy_cleanup_failed`) emit only when the detail differs from the last emitted failure detail; the ok-row emission (first success, eligibility flip, or recovery after a failed pass) clears the latch. A different detail is a new episode row; recovery still emits its ok row once.
+
+**Alternatives considered.** (a) Do nothing and wait out the outage — no: one hour already produced 26 rows, a day of outage cycles 30-day evidence out. (b) A global ledger rate limiter — bigger change that would suppress distinct diagnostics; the per-site episode latch is the house pattern (ADR #339/#395).
+
+**Verified.** `PushInstallationRegistrarTest.register_repeatedIdenticalFailure_emitsOncePerEpisode` pins: repeated identical failure (`no_token` ×3) → 1 row; different detail (`exception_IllegalStateException` ×2) → 1 row; success → 1 ok row; the same failure after recovery → emits again. Existing `register_successRow_emitsOnFirstSuccess_flipAndRecoveryOnly` unchanged.
+
+**Open.** None.

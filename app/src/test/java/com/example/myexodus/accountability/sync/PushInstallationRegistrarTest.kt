@@ -206,6 +206,45 @@ class PushInstallationRegistrarTest {
     }
 
     @Test
+    fun register_repeatedIdenticalFailure_emitsOncePerEpisode() = runBlocking {
+        // ADR #397: during the 2027-01-02 DNS outage every sync pass failed identically —
+        // 26 rows in the first hour; a repeated identical failure is one episode row.
+        val outcomes = mutableListOf<Pair<String, String?>>()
+        val fake = Fake()
+        val registrar = fake.registrar(outcomes = outcomes)
+
+        fake.token = null
+        assertFalse(registrar.register())
+        assertFalse(registrar.register())
+        assertFalse(registrar.register())
+        assertEquals(listOf("push_registration" to "no_token"), outcomes)
+
+        // A different failure detail is a new episode row.
+        val failingWrite = Fake().registrar(writeFails = true, outcomes = outcomes)
+        assertFalse(failingWrite.register())
+        assertEquals("exception_IllegalStateException", outcomes.last().second)
+        assertFalse(failingWrite.register())
+        assertEquals(2, outcomes.size)
+
+        // Recovery emits its ok row once (clearing the latch); the same failure after it emits again.
+        fake.token = "tok-1"
+        assertTrue(registrar.register())
+        assertTrue(registrar.register())
+        assertEquals(
+            listOf(
+                "push_registration" to "no_token",
+                "push_registration" to "exception_IllegalStateException",
+                "push_registration" to "ok_eligible",
+            ),
+            outcomes,
+        )
+        fake.token = null
+        assertFalse(registrar.register())
+        assertEquals("no_token", outcomes.last().second)
+        assertEquals(4, outcomes.size)
+    }
+
+    @Test
     fun register_withoutUid_skipsTheWriteWithoutFetchingAnythingElse() = runBlocking {
         val fake = Fake(uid = null)
         assertFalse(fake.registrar().register())

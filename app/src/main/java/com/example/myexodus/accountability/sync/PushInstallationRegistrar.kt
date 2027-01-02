@@ -75,8 +75,25 @@ class PushInstallationRegistrar(
      */
     @Volatile private var lastRegisteredEligible: Boolean? = null
 
+    /**
+     * ADR #397: the same flood on the failure side — during an upstream outage every sync
+     * pass failed identically (26 rows in the first hour of the 2027-01-02 DNS outage). A
+     * repeated identical failure detail is one episode row; a different detail is a new
+     * episode, and a successful registration clears the latch.
+     */
+    @Volatile private var lastFailureDetail: String? = null
+
     private fun emitFailed(detail: String) {
         lastRegisteredEligible = null
+        if (lastFailureDetail == detail) return
+        lastFailureDetail = detail
+        emit(detail)
+    }
+
+    /** A per-pass side failure (mirror/recipient/legacy cleanup): same episode latch. */
+    private fun emitSideFailed(detail: String) {
+        if (lastFailureDetail == detail) return
+        lastFailureDetail = detail
         emit(detail)
     }
 
@@ -126,19 +143,20 @@ class PushInstallationRegistrar(
             val recipientId = runCatching { recipientInstallationId(uid) }
                 .onFailure {
                     Log.w(TAG, "recipient installation resolve failed", it)
-                    emit("recipient_resolve_failed")
+                    emitSideFailed("recipient_resolve_failed")
                 }
                 .getOrNull()
             if (recipientId != null && recipientId != installationId) {
                 runCatching { writeRecipient(uid, recipientId, data) }
                     .onFailure {
                         Log.w(TAG, "recipient push registration failed", it)
-                        emit("recipient_write_failed")
+                        emitSideFailed("recipient_write_failed")
                     }
             }
             Log.i(TAG, "push installation registered")
             if (lastRegisteredEligible != eligible) {
                 lastRegisteredEligible = eligible
+                lastFailureDetail = null
                 emit(if (eligible) "ok_eligible" else "ok_ineligible")
             }
             // Only after the replacement landed: removing the legacy row first would leave
@@ -148,7 +166,7 @@ class PushInstallationRegistrar(
                 runCatching { deleteLegacy(uid, legacyId) }
                     .onFailure {
                         Log.w(TAG, "legacy installation cleanup failed", it)
-                        emit("legacy_cleanup_failed")
+                        emitSideFailed("legacy_cleanup_failed")
                     }
             }
             true
